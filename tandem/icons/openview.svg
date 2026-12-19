@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <defs>
+    <linearGradient id="rim" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#4C8DFF"/><stop offset="0.5" stop-color="#9E66FF"/><stop offset="1" stop-color="#FF6B9E"/>
+    </linearGradient>
+    <linearGradient id="body" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#23262E"/><stop offset="1" stop-color="#0E0F13"/>
+    </linearGradient>
+    <linearGradient id="eye" gradientUnits="userSpaceOnUse" x1="21" y1="30" x2="107" y2="98">
+      <stop offset="0" stop-color="#4C8DFF"/><stop offset="0.5" stop-color="#9E66FF"/><stop offset="1" stop-color="#FF6B9E"/>
+    </linearGradient>
+    <filter id="glow" x="-1" y="-1" width="3" height="3"><feGaussianBlur stdDeviation="1.6"/></filter>
+  </defs>
+  <rect x="2" y="2" width="124" height="124" rx="28" fill="url(#body)" stroke="url(#rim)" stroke-width="3.2"/>
+  <g fill="none" stroke="url(#eye)" stroke-width="4.8" stroke-linecap="round">
+    <path d="M22 57.7 Q64 10.7 106 57.7"/>
+    <path d="M22 70.3 Q64 117.3 106 70.3"/>
+  </g>
+  <circle cx="33.5" cy="64" r="4" fill="#34C759" opacity="0.6" filter="url(#glow)"/>
+  <circle cx="33.5" cy="64" r="3.3" fill="#34C759"/>
+  <g stroke-linecap="round" stroke-width="5">
+    <line x1="64" y1="45" x2="64" y2="83" stroke="#C9B8FF" opacity="0.55" filter="url(#glow)"/>
+    <line x1="45.9" y1="57.4" x2="45.9" y2="70.6" stroke="#F4F5F8"/>
+    <line x1="54.9" y1="51" x2="54.9" y2="77" stroke="#F4F5F8"/>
+    <line x1="64" y1="45" x2="64" y2="83" stroke="#D6C9FF"/>
+    <line x1="72.9" y1="51" x2="72.9" y2="77" stroke="#F4F5F8"/>
+    <line x1="81.9" y1="57.4" x2="81.9" y2="70.6" stroke="#F4F5F8"/>
+  </g>
+</svg>

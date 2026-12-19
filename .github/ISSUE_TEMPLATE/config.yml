@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/MFaiqKhan/OpenView/security/advisories/new
+    about: Please report safety and privacy problems privately.

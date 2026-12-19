@@ -1,0 +1,550 @@
+"""The island on Windows: the same messages, look and buttons as overlay.py (Linux).
+
+The island is drawn by island_art.py (numpy + Pillow) and shown in a layered window with per-pixel transparency
+(UpdateLayeredWindow): soft shadow, the turning ring of light, the orb; clicks go through where it is transparent.
+It never takes the keyboard, is left out of screen pictures (so the model does not see it), can be dragged,
+and has a menu (gear button or right click). Tk is only used for its event loop, the menu and the drawing board
+of guide mode. See overlay.py for the messages."""
+from __future__ import annotations
+
+import ctypes
+import json
+import os
+import queue
+import sys
+import threading
+import time
+import tkinter as tk
+from ctypes import wintypes as wt
+from tkinter import font as tkfont
+
+from . import draw
+from . import win32 as w32
+from .overlay import HOLDING, LABEL, load_pos, save_pos, theme_now
+
+KEY = "#010203"
+EXCLUDE_FROM_CAPTURE = 0x11   # Windows 10 version 2004 and later
+WM_MOUSEMOVE, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_LBUTTONDBLCLK, WM_RBUTTONUP, WM_MOUSELEAVE, WM_MOUSEACTIVATE = 0x200, 0x201, 0x202, 0x203, 0x205, 0x2A3, 0x21
+WNDPROC = ctypes.WINFUNCTYPE(w32.LRESULT, wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM)
+
+
+class BLENDFUNCTION(ctypes.Structure):
+    _fields_ = [("BlendOp", ctypes.c_ubyte), ("BlendFlags", ctypes.c_ubyte), ("SourceConstantAlpha", ctypes.c_ubyte), ("AlphaFormat", ctypes.c_ubyte)]
+
+
+class BITMAPINFOHEADER(ctypes.Structure):
+    _fields_ = [("biSize", wt.DWORD), ("biWidth", wt.LONG), ("biHeight", wt.LONG), ("biPlanes", wt.WORD), ("biBitCount", wt.WORD),
+                ("biCompression", wt.DWORD), ("biSizeImage", wt.DWORD), ("biXPelsPerMeter", wt.LONG), ("biYPelsPerMeter", wt.LONG),
+                ("biClrUsed", wt.DWORD), ("biClrImportant", wt.DWORD)]
+
+
+class WNDCLASSEXW(ctypes.Structure):
+    _fields_ = [("cbSize", wt.UINT), ("style", wt.UINT), ("lpfnWndProc", WNDPROC), ("cbClsExtra", ctypes.c_int), ("cbWndExtra", ctypes.c_int),
+                ("hInstance", wt.HINSTANCE), ("hIcon", wt.HICON), ("hCursor", wt.HANDLE), ("hbrBackground", wt.HBRUSH),
+                ("lpszMenuName", wt.LPCWSTR), ("lpszClassName", wt.LPCWSTR), ("hIconSm", wt.HICON)]
+
+
+class TRACKMOUSEEVENT(ctypes.Structure):
+    _fields_ = [("cbSize", wt.DWORD), ("dwFlags", wt.DWORD), ("hwndTrack", wt.HWND), ("dwHoverTime", wt.DWORD)]
+
+
+u32, g32 = w32.user32, w32.gdi32
+for lib, name, args, res in (
+        (u32, "RegisterClassExW", [ctypes.POINTER(WNDCLASSEXW)], wt.ATOM),
+        (u32, "CreateWindowExW", [wt.DWORD, wt.LPCWSTR, wt.LPCWSTR, wt.DWORD, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                                  wt.HWND, wt.HMENU, wt.HINSTANCE, ctypes.c_void_p], wt.HWND),
+        (u32, "DefWindowProcW", [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM], w32.LRESULT),
+        (u32, "UpdateLayeredWindow", [wt.HWND, wt.HDC, ctypes.POINTER(wt.POINT), ctypes.POINTER(wt.SIZE), wt.HDC, ctypes.POINTER(wt.POINT),
+                                      wt.COLORREF, ctypes.POINTER(BLENDFUNCTION), wt.DWORD], wt.BOOL),
+        (u32, "GetDC", [wt.HWND], wt.HDC), (u32, "ReleaseDC", [wt.HWND, wt.HDC], ctypes.c_int),
+        (u32, "SetCapture", [wt.HWND], wt.HWND), (u32, "ReleaseCapture", [], wt.BOOL),
+        (u32, "TrackMouseEvent", [ctypes.POINTER(TRACKMOUSEEVENT)], wt.BOOL), (u32, "DestroyWindow", [wt.HWND], wt.BOOL),
+        (u32, "LoadCursorW", [wt.HINSTANCE, ctypes.c_void_p], wt.HANDLE), (u32, "GetSystemMetrics", [ctypes.c_int], ctypes.c_int),
+        (u32, "SystemParametersInfoW", [wt.UINT, wt.UINT, ctypes.c_void_p, wt.UINT], wt.BOOL),
+        (u32, "CreatePopupMenu", [], wt.HMENU), (u32, "AppendMenuW", [wt.HMENU, wt.UINT, ctypes.c_size_t, wt.LPCWSTR], wt.BOOL),
+        (u32, "TrackPopupMenu", [wt.HMENU, wt.UINT, ctypes.c_int, ctypes.c_int, ctypes.c_int, wt.HWND, ctypes.c_void_p], wt.BOOL),
+        (u32, "DestroyMenu", [wt.HMENU], wt.BOOL), (u32, "PostMessageW", [wt.HWND, wt.UINT, wt.WPARAM, wt.LPARAM], wt.BOOL),
+        (g32, "CreateCompatibleDC", [wt.HDC], wt.HDC), (g32, "DeleteDC", [wt.HDC], wt.BOOL),
+        (g32, "CreateDIBSection", [wt.HDC, ctypes.c_void_p, wt.UINT, ctypes.POINTER(ctypes.c_void_p), wt.HANDLE, wt.DWORD], wt.HBITMAP),
+        (g32, "SelectObject", [wt.HDC, wt.HGDIOBJ], wt.HGDIOBJ), (g32, "DeleteObject", [wt.HGDIOBJ], wt.BOOL)):
+    f = getattr(lib, name)
+    f.argtypes, f.restype = args, res
+
+
+def frame_of(win) -> int:
+    win.update_idletasks()
+    return w32.user32.GetAncestor(win.winfo_id(), w32.GA_ROOT) or win.winfo_id()
+
+
+def make_quiet(win, through: bool = False):
+    """On top, never the active window, not in the task bar. through: clicks go to what lies below."""
+    h = frame_of(win)
+    ex = w32.style_of(h, ex=True) | w32.WS_EX_NOACTIVATE | w32.WS_EX_TOOLWINDOW | (w32.WS_EX_TRANSPARENT | w32.WS_EX_LAYERED if through else 0)
+    w32.user32.SetWindowLongW(h, w32.GWL_EXSTYLE, ex - 0x100000000 if ex & 0x80000000 else ex)
+    w32.user32.SetWindowDisplayAffinity(h, EXCLUDE_FROM_CAPTURE)
+    w32.user32.SetWindowPos(h, -1, 0, 0, 0, 0, 0x1 | 0x2 | 0x10)   # always on top; keep place and size, do not activate
+    return h
+
+
+def work_area() -> tuple[int, int, int, int]:
+    r = wt.RECT()
+    if u32.SystemParametersInfoW(0x30, 0, ctypes.byref(r), 0):        # SPI_GETWORKAREA: the screen without the task bar
+        return r.left, r.top, r.right - r.left, r.bottom - r.top
+    return 0, 0, u32.GetSystemMetrics(0), u32.GetSystemMetrics(1)
+
+
+class Island:
+    """The layered window. Drawn again only when something moves or changes."""
+
+    def __init__(self, z: float, on_click, on_menu, on_moved):
+        from .island_art import IslandArt
+        self.art = IslandArt(z)
+        self.z = z
+        self.m = {"state": "idle", "text": "", "heard": "", "busy": False, "levels": [0.0] * 7, "levels_on": False,
+                  "timer": "", "confirm": None, "compact": False, "theme": theme_now(), "hover": None}
+        self.on_click, self.on_menu, self.on_moved = on_click, on_menu, on_moved
+        self.pos = load_pos()            # {"cx": middle, "top": top}, or None: the top middle
+        self.size = (1, 1)
+        self.layout: dict = {}
+        self.visible = True
+        self._dib = None
+        self._down = None
+        self._tracking = False
+        self._proc = WNDPROC(self._wndproc)     # kept alive: Windows calls it
+        hinst = w32.kernel32.GetModuleHandleW(None)
+        wc = WNDCLASSEXW(cbSize=ctypes.sizeof(WNDCLASSEXW), style=0x8, lpfnWndProc=self._proc, hInstance=hinst,   # CS_DBLCLKS
+                         hCursor=u32.LoadCursorW(None, ctypes.c_void_p(32512)), lpszClassName="OpenViewIsland")
+        u32.RegisterClassExW(ctypes.byref(wc))
+        ex = w32.WS_EX_LAYERED | w32.WS_EX_TOOLWINDOW | w32.WS_EX_NOACTIVATE | w32.WS_EX_TOPMOST
+        self.hwnd = u32.CreateWindowExW(ex, "OpenViewIsland", "OpenView panel", 0x80000000, 0, 0, 1, 1, None, None, hinst, None)   # WS_POPUP
+        u32.SetWindowDisplayAffinity(self.hwnd, EXCLUDE_FROM_CAPTURE)
+        self.render()
+        u32.ShowWindow(self.hwnd, 4)    # SW_SHOWNOACTIVATE
+
+    # ---------- place ----------
+    def place_xy(self, W, H):
+        ax, ay, aw, ah = work_area()
+        if self.pos is None:
+            return ax + (aw - W) // 2, ay
+        cx = min(max(self.pos["cx"], ax + W // 2), ax + aw - W + W // 2)
+        top = min(max(self.pos["top"], ay), ay + ah - H)
+        return cx - W // 2, top
+
+    def box(self):
+        x, y = self.place_xy(*self.size)
+        return (x, y, self.size[0], self.size[1])
+
+    # ---------- drawing ----------
+    def render(self):
+        bgra, layout = self.art.frame(self.m)
+        H, W = bgra.shape[:2]
+        if self._dib is None or self._dib[3] != (W, H):
+            self._free()
+            screen = u32.GetDC(None)
+            mem = g32.CreateCompatibleDC(screen)
+            bi = BITMAPINFOHEADER(biSize=ctypes.sizeof(BITMAPINFOHEADER), biWidth=W, biHeight=-H, biPlanes=1, biBitCount=32, biCompression=0)
+            bits = ctypes.c_void_p()
+            bmp = g32.CreateDIBSection(screen, ctypes.byref(bi), 0, ctypes.byref(bits), None, 0)
+            old = g32.SelectObject(mem, bmp)
+            u32.ReleaseDC(None, screen)
+            self._dib = (mem, bmp, old, (W, H), bits)
+        mem, bmp, old, _, bits = self._dib
+        ctypes.memmove(bits, bgra.ctypes.data, W * H * 4)
+        self.size = (W, H)
+        x, y = self.place_xy(W, H)
+        screen = u32.GetDC(None)
+        blend = BLENDFUNCTION(0, 0, 255, 1)        # AC_SRC_OVER, per-pixel alpha
+        u32.UpdateLayeredWindow(self.hwnd, screen, ctypes.byref(wt.POINT(x, y)), ctypes.byref(wt.SIZE(W, H)), mem,
+                                ctypes.byref(wt.POINT(0, 0)), 0, ctypes.byref(blend), 2)       # ULW_ALPHA
+        u32.ReleaseDC(None, screen)
+        changed = layout != self.layout
+        self.layout = layout
+        return changed
+
+    def _free(self):
+        if self._dib is not None:
+            mem, bmp, old = self._dib[:3]
+            g32.SelectObject(mem, old)
+            g32.DeleteObject(bmp)
+            g32.DeleteDC(mem)
+            self._dib = None
+
+    def show(self, on: bool):
+        self.visible = on
+        u32.ShowWindow(self.hwnd, 4 if on else 0)
+
+    # ---------- the hand ----------
+    def hit(self, x, y):
+        for name in ("yes", "no", "stop", "gear", "close"):
+            b = self.layout.get(name)
+            if b and b[0] <= x <= b[0] + b[2] and b[1] <= y <= b[1] + b[3]:
+                return name
+        return None
+
+    def _wndproc(self, hwnd, msg, wp, lp):
+        try:
+            x = ctypes.c_short(lp & 0xFFFF).value
+            y = ctypes.c_short((lp >> 16) & 0xFFFF).value
+            if msg == WM_MOUSEACTIVATE:
+                return 3                                # MA_NOACTIVATE: never take the keyboard
+            if msg == WM_MOUSEMOVE:
+                if not self._tracking:
+                    tme = TRACKMOUSEEVENT(ctypes.sizeof(TRACKMOUSEEVENT), 0x2, hwnd, 0)   # TME_LEAVE
+                    u32.TrackMouseEvent(ctypes.byref(tme))
+                    self._tracking = True
+                d = self._down
+                if d is not None and d["button"] is None:
+                    sx, sy = d["screen"]
+                    p = wt.POINT()
+                    w32.user32.GetCursorPos(ctypes.byref(p))
+                    if d["moved"] or abs(p.x - sx) + abs(p.y - sy) > 5:
+                        d["moved"] = True
+                        W, H = self.size
+                        bx, by = d["box"]
+                        self.pos = {"cx": bx + (p.x - sx) + W // 2, "top": by + (p.y - sy)}
+                        self.render()
+                self.m["hover"] = (x, y)
+                return 0
+            if msg == WM_MOUSELEAVE:
+                self._tracking = False
+                self.m["hover"] = None
+                return 0
+            if msg == WM_LBUTTONDOWN:
+                p = wt.POINT()
+                w32.user32.GetCursorPos(ctypes.byref(p))
+                bx, by, _, _ = self.box()
+                self._down = {"button": self.hit(x, y), "screen": (p.x, p.y), "box": (bx, by), "moved": False}
+                u32.SetCapture(hwnd)
+                return 0
+            if msg == WM_LBUTTONUP:
+                u32.ReleaseCapture()
+                d, self._down = self._down, None
+                if d is None:
+                    return 0
+                if d["moved"]:
+                    save_pos(self.pos)
+                    self.on_moved(self.pos)
+                elif d["button"] and d["button"] == self.hit(x, y):
+                    self.on_click(d["button"])
+                return 0
+            if msg == WM_LBUTTONDBLCLK:
+                if self.hit(x, y) is None:
+                    self.pos = None
+                    save_pos(None)
+                    self.render()
+                    self.on_moved(None)
+                return 0
+            if msg == WM_RBUTTONUP:
+                p = wt.POINT()
+                w32.user32.GetCursorPos(ctypes.byref(p))
+                self.on_menu(p.x, p.y)
+                return 0
+        except Exception:   # noqa: BLE001  never let an error escape into Windows' message loop
+            pass
+        return u32.DefWindowProcW(hwnd, msg, wp, lp)
+
+
+def main():
+    w32.be_dpi_aware()
+    root = tk.Tk()
+    root.withdraw()
+    root.title("OpenView panel")
+    try:                                   # the icon in Alt+Tab of the menu
+        from pathlib import Path
+        root.iconphoto(True, tk.PhotoImage(file=str(Path(__file__).with_name("icons") / "openview-48.png")))
+    except Exception:
+        pass
+    z = max(1.0, root.winfo_fpixels("1i") / 96)   # 1.5 on a screen set to 150 %
+    px = lambda n: round(n * z)   # noqa: E731
+    family = "Segoe UI" if "Segoe UI" in tkfont.families(root) else "TkDefaultFont"
+    state: dict = {"confirm": None, "tick": 0, "menu": False, "keys": {}, "timer": None, "settings_mtime": None}
+    inbox: queue.Queue = queue.Queue()
+
+    def out(d):
+        sys.stdout.write(json.dumps(d) + "\n")
+        sys.stdout.flush()
+
+    def close_now():
+        show_ring(None)
+        isl.show(False)   # at once: ending the task and the microphone takes a moment
+        out({"close": True})
+
+    def answer(ok, why):
+        c = state["confirm"]
+        if c:
+            state["confirm"] = None
+            isl.m["confirm"] = None
+            out({"confirm": {"id": c["id"], "ok": ok, "why": why}})
+
+    def clicked(name):
+        if name == "stop":
+            out({"stop": True})
+        elif name == "close":
+            close_now()
+        elif name == "gear":
+            b = isl.layout.get("gear")
+            x, y, _, _ = isl.box()
+            show_menu(x + b[0], y + b[1] + b[3] + px(4)) if b else show_menu(x, y)
+        elif name == "yes":
+            answer(True, "button")
+        elif name == "no":
+            answer(False, "button")
+
+    def launch(sub):
+        try:
+            from .app import launch as app_launch
+            app_launch(sub)
+        except Exception:   # noqa: BLE001
+            pass
+
+    def pick(key):
+        out({"menu_pick": key})
+        if key == "settings":
+            launch("settings")
+        elif key == "phone":
+            launch("phone")
+        elif key == "log":
+            try:
+                from .app import LOG
+                os.startfile(str(LOG))   # noqa: S606  the user's own log, in their editor
+            except (OSError, AttributeError, ImportError):
+                pass
+        elif key == "top":
+            isl.pos = None
+            save_pos(None)
+            out({"island": None})
+        elif key == "corner":
+            next_place()
+        elif key in ("light", "dark"):
+            try:
+                from .app import load, save
+                s_ = load()
+                s_["island_theme"] = key
+                save(s_)
+            except Exception:   # noqa: BLE001
+                pass
+            isl.m["theme"] = key
+        elif key == "quit":
+            close_now()
+
+    def show_menu(x, y):
+        """Windows' own popup menu. It needs its owner in front while open (else a click elsewhere does not close it),
+        so the island comes forward for the menu and the app the user was in gets the keyboard back afterwards."""
+        if state["menu"]:
+            return
+        dark = isl.m["theme"] == "dark"
+        items = (("settings", "Settings…"), ("phone", "Phone…"), ("log", "Open the log"), (None, None),
+                 ("top", "Back to the top middle"), ("corner", "Next corner\tWin+Shift+M"), (None, None),
+                 ("light" if dark else "dark", "Light look" if dark else "Dark look"), (None, None), ("quit", "Quit OpenView"))
+        hm = u32.CreatePopupMenu()
+        keys = []
+        for key, text in items:
+            if key is None:
+                u32.AppendMenuW(hm, 0x800, 0, None)                 # MF_SEPARATOR
+            else:
+                keys.append(key)
+                u32.AppendMenuW(hm, 0, len(keys), text)             # MF_STRING, id = 1, 2, ...
+        state["menu"] = True
+        report(force=True)
+        out({"menu_shown": True})
+        prev = w32.user32.GetForegroundWindow()
+        try:
+            w32.user32.SetForegroundWindow(isl.hwnd)
+            cmd = u32.TrackPopupMenu(hm, 0x100 | 0x2, int(x), int(y), 0, isl.hwnd, None)   # TPM_RETURNCMD | TPM_RIGHTBUTTON
+            u32.PostMessageW(isl.hwnd, 0, 0, 0)                      # WM_NULL: lets the menu close properly
+        finally:
+            u32.DestroyMenu(hm)
+            if prev:
+                w32.user32.SetForegroundWindow(prev)
+            state["menu"] = False
+            report(force=True)
+        if cmd:
+            pick(keys[cmd - 1])
+
+    def presets():
+        ax, ay, aw, ah = work_area()
+        W, H = isl.size
+        return [None, {"cx": ax + aw - W // 2, "top": ay}, {"cx": ax + aw - W // 2, "top": ay + ah - H},
+                {"cx": ax + aw // 2, "top": ay + ah - H}, {"cx": ax + W // 2, "top": ay + ah - H}, {"cx": ax + W // 2, "top": ay}]
+
+    def next_place():
+        ps = presets()
+        cur = isl.pos
+        i = 0
+        if cur is not None:
+            near = [abs(p["cx"] - cur["cx"]) + abs(p["top"] - cur["top"]) if p else 1e9 for p in ps]
+            i = near.index(min(near)) if min(near) < 40 else 0
+        isl.pos = ps[(i + 1) % len(ps)]
+        save_pos(isl.pos)
+        out({"island": isl.pos})
+
+    last_report: dict = {}
+
+    def report(force=False):
+        lay = dict(isl.layout)
+        rep = {"size": lay.get("size"), "stop": lay.get("stop"), "close": lay.get("close"), "gear": lay.get("gear"),
+               "yes": lay.get("yes"), "no": lay.get("no"), "clock": None, "clock_text": isl.m["timer"],
+               "menu_open": state["menu"], "theme": isl.m["theme"], "blur": False}
+        if force or rep != last_report.get("r"):
+            last_report["r"] = rep
+            out({"layout": rep})
+
+    isl = Island(z, clicked, lambda x, y: show_menu(x, y), lambda pos: out({"island": pos}))
+
+    board: dict = {"win": None, "canvas": None}
+    note_font = tkfont.Font(family=family, size=-px(14), weight="bold")   # in pixels, like the boxes of the elements
+
+    def show_marks(marks):
+        """Drawings over the whole screen; every click goes through them."""
+        if marks and board["win"] is None:
+            w = tk.Toplevel(root)
+            w.title("OpenView board")
+            w.overrideredirect(True)
+            w.geometry(f"{root.winfo_screenwidth()}x{root.winfo_screenheight()}+0+0")
+            w.attributes("-transparentcolor", KEY)
+            c = tk.Canvas(w, bg=KEY, highlightthickness=0)
+            c.pack(fill="both", expand=True)
+            make_quiet(w, through=True)
+            board.update(win=w, canvas=c)
+        if board["win"] is None:
+            return
+        c = board["canvas"]
+        c.delete("all")
+        if not marks:
+            board["win"].withdraw()
+            return
+        SW, SH, high = root.winfo_screenwidth(), root.winfo_screenheight(), note_font.metrics("linespace") + 3
+        for s in draw.layout(marks, SW, SH, lambda t: (note_font.measure(t), high), avoid=[isl.box()]):
+            kind, color = s[0], s[-1]
+            if kind == "ellipse":
+                c.create_oval(s[1], s[2], s[1] + s[3], s[2] + s[4], outline=color, width=px(4))
+            elif kind == "rect":
+                c.create_rectangle(s[1], s[2], s[1] + s[3], s[2] + s[4], outline=color, width=px(4))
+            elif kind in ("line", "arrow"):
+                c.create_line(*s[1:5], fill=color, width=px(4), arrow="last" if kind == "arrow" else "none", arrowshape=(px(14), px(16), px(6)))
+            elif kind == "bubble":
+                _, x, y, w, h, lines, _c = s
+                c.create_rectangle(x, y, x + w, y + h, fill="#16181d", outline=color, width=px(2))
+                c.create_text(x + 12, y + 9, text="\n".join(lines), fill="white", font=note_font, anchor="nw")
+            elif kind == "badge":
+                c.create_oval(s[1] - px(13), s[2] - px(13), s[1] + px(13), s[2] + px(13), fill=color, outline="")
+                c.create_text(s[1], s[2], text=s[3], fill="white", font=note_font)
+        board["win"].deiconify()
+        make_quiet(board["win"], through=True)
+
+    def show_ring(b):
+        show_marks([{"shape": "box", "box": b}] if b else [])
+
+
+    def handle(d):
+        m = isl.m
+        if "target" in d:
+            show_ring(d["target"])
+        if "marks" in d:
+            show_marks(d["marks"])
+        if "quit" in d:
+            root.quit()
+            return
+        if d.get("show"):
+            isl.show(True)
+        if "state" in d:
+            m["state"] = d["state"]
+            if d.get("text") is not None and "text" in d:
+                m["text"] = " ".join(str(d["text"]).split())
+            if d["state"] == "idle" and not d.get("text"):
+                m["text"] = ""
+            m["compact"] = d["state"] == "paused" and HOLDING in (d.get("text") or "")
+        if "busy" in d:
+            m["busy"] = bool(d["busy"])
+        if "level" in d:
+            m["levels_on"] = True
+            m["levels"] = (m["levels"] + [min(1.0, max(0.0, float(d["level"])))])[-7:]
+        if "heard" in d:
+            m["heard"] = " ".join((d["heard"] or "").split())
+        if "say" in d:
+            m["text"] = " ".join(str(d["say"]).split())
+        if "theme" in d:
+            m["theme"] = "dark" if d["theme"] == "dark" else "light"
+        if "timer" in d:
+            state["timer"] = d["timer"]
+            if not d["timer"]:
+                m["timer"] = ""
+                m["timer_frac"] = None
+        if "keys" in d:
+            state["keys"] = d["keys"] or {}
+        if "key" in d:
+            if d["key"] in ("yes", "no") and state["confirm"]:
+                answer(d["key"] == "yes", "key")
+            elif d["key"] == "move":
+                next_place()
+        if d.get("menu") == "open":
+            b = isl.layout.get("gear") or [0, 0, 0, 0]
+            x, y, _, _ = isl.box()
+            root.after(10, lambda: show_menu(x + b[0], y + b[1] + b[3]))
+        elif d.get("menu") == "close":
+            state["menu"] = False      # Windows closes its own menu (Esc or a click elsewhere)
+        if d.get("pick"):
+            pick(d["pick"])
+        if "confirm" in d:
+            c = d["confirm"]
+            state["confirm"] = {"id": c["id"], "until": time.time() + c.get("seconds", 15)}
+            keys = state["keys"]
+            hint = f"{keys.get('yes', '')}: Do it   {keys.get('no', '')}: Cancel" if keys else ""
+            m["confirm"] = {"text": c["text"][:600], "left": int(c.get("seconds", 15)), "hint": hint}
+        if "confirm_done" in d and state["confirm"] and state["confirm"]["id"] == d["confirm_done"]:
+            state["confirm"] = None
+            m["confirm"] = None
+
+    def reader():
+        for ln in sys.stdin:
+            try:
+                inbox.put(json.loads(ln))
+            except json.JSONDecodeError:
+                continue
+        inbox.put({"quit": True})   # OpenView is gone
+
+    def pump():
+        """Messages, the question's countdown, the clock, and a new frame: smooth while busy, slower at rest."""
+        try:
+            while True:
+                handle(inbox.get_nowait())
+        except queue.Empty:
+            pass
+        state["tick"] += 1
+        c = state["confirm"]
+        if c:
+            left = c["until"] - time.time()
+            if left <= 0:
+                answer(False, "timeout")   # no answer means no
+            else:
+                isl.m["confirm"]["left"] = int(left) + 1
+        tm = state["timer"]
+        if tm:
+            left = max(0, int(tm["until"] - time.time() + 0.999))
+            isl.m["timer"] = f"{left // 60}:{left % 60:02d}"
+            total = tm.get("total") or 0
+            isl.m["timer_frac"] = (1 - left / total) if total else None
+        if state["tick"] % 50 == 0:              # the settings window may change the look
+            try:
+                from .app import SETTINGS
+                mt = SETTINGS.stat().st_mtime
+                if state["settings_mtime"] is not None and mt != state["settings_mtime"]:
+                    isl.m["theme"] = theme_now()
+                state["settings_mtime"] = mt
+            except (OSError, ImportError):
+                pass
+        live = isl.m["state"] in ("listening", "thinking", "acting", "waiting") or isl.m["confirm"] or isl.m["hover"] is not None
+        if isl.visible and (live or state["tick"] % 3 == 0):
+            isl.render()
+            report()
+        root.after(40, pump)
+
+    threading.Thread(target=reader, daemon=True).start()
+    root.after(40, pump)
+    report(force=True)
+    out({"ready": True, "layer": True})
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()

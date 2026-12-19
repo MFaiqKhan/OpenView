@@ -1,0 +1,10 @@
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,"Noto Sans",sans-serif;background:#f6f5f1;color:#1d1d1f}
+header{background:#1f2a44;color:#fff;padding:14px 28px;font-size:22px;font-weight:700;display:flex;justify-content:space-between;align-items:center}
+header small{font-weight:400;font-size:15px;opacity:.8}main{max-width:980px;margin:24px auto;padding:0 20px}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}.card{background:#fff;border-radius:12px;padding:16px;box-shadow:0 1px 4px #0001}
+.card .pic{height:110px;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:54px;background:#eef1f7}
+.price{font-weight:700;font-size:18px;margin:6px 0}button{background:#2f6fed;color:#fff;border:0;border-radius:8px;padding:9px 14px;font-size:15px;cursor:pointer}
+button.ghost{background:#e7ebf3;color:#1d1d1f}input,select{font-size:15px;padding:8px;border:1px solid #c9ced8;border-radius:7px}
+.cart{margin-top:22px}.ok{background:#e3f7ea;border:1px solid #7ccf98;padding:16px;border-radius:10px;font-size:18px}
+table{border-collapse:collapse;width:100%;background:#fff}td,th{border:1px solid #e2e5ea;padding:10px;text-align:left;vertical-align:top}
+.ev{background:#dfe9ff;border-left:4px solid #2f6fed;padding:6px 8px;border-radius:6px;margin-bottom:4px}

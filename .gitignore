@@ -1,0 +1,12 @@
+.venv/
+node/node_modules/
+__pycache__/
+*.pyc
+eval/results/*/*.err
+dist/
+.pytest_cache/
+eval/results/
+eval/approval/*.jsonl
+*.mp4.part
+demo/gmail/
+demo/tandem-demo.mp4

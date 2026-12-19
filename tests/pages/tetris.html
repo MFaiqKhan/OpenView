@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Blocks: lines 0</title>
+<style>
+body{margin:0;background:#f3efe6;font:16px system-ui,sans-serif;color:#333}
+header{background:#2f3a4a;color:#fff;padding:14px 24px;font-size:22px}
+main{display:flex;gap:28px;padding:24px}
+canvas{background:#141821;border:6px solid #59606e;border-radius:4px}
+aside p{margin:6px 0}
+</style></head><body>
+<header>Falling Blocks (test page)</header>
+<main><canvas id="c" width="300" height="600"></canvas>
+<aside><p>Score <b id="score">0</b></p><p>Lines <b id="lines">0</b></p><p>Next</p><canvas id="n" width="120" height="80" style="background:#fff;border:1px solid #ccc"></canvas>
+<p style="max-width:260px">Arrows move, Up turns, Space drops. This page is a test target for a local player.</p></aside></main>
+<script>
+const S=30,W=10,H=20,cx=document.getElementById('c').getContext('2d'),nx=document.getElementById('n').getContext('2d');
+const P={I:[[0,0],[0,1],[0,2],[0,3]],O:[[0,0],[0,1],[1,0],[1,1]],T:[[0,1],[1,0],[1,1],[1,2]],S:[[0,1],[0,2],[1,0],[1,1]],Z:[[0,0],[0,1],[1,1],[1,2]],J:[[0,0],[1,0],[1,1],[1,2]],L:[[0,2],[1,0],[1,1],[1,2]]};
+const C={I:'#22d3ee',O:'#facc15',T:'#a855f7',S:'#22c55e',Z:'#ef4444',J:'#3b82f6',L:'#f97316'};
+let g=[...Array(H)].map(()=>Array(W).fill(null)),lines=0,score=0,over=false,kind,cells,next,last=performance.now(),seed=7;
+const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647, pick=()=>'IOTSZJL'[Math.floor(rnd()*7)];
+const fits=cs=>cs.every(([r,c])=>r>=0&&r<H&&c>=0&&c<W&&!g[r][c]);
+function spawn(){kind=next||pick();next=pick();cells=P[kind].map(([r,c])=>[r,c+3]);if(!fits(cells))over=true;}
+function lock(){cells.forEach(([r,c])=>g[r][c]=kind);let n=0;for(let r=H-1;r>=0;r--)if(g[r].every(x=>x)){g.splice(r,1);g.unshift(Array(W).fill(null));n++;r++;}
+ lines+=n;score+=[0,100,300,500,800][n];spawn();}
+function fall(){const d=cells.map(([r,c])=>[r+1,c]);if(fits(d)){cells=d;return true}lock();return false}
+function rot(){const r0=Math.min(...cells.map(x=>x[0])),c0=Math.min(...cells.map(x=>x[1])),rel=cells.map(([r,c])=>[r-r0,c-c0]),h=Math.max(...rel.map(x=>x[0]));
+ const t=rel.map(([r,c])=>[c+r0,h-r+c0]);for(const k of [0,-1,1,-2]){const q=t.map(([r,c])=>[r,c+k]);if(fits(q)){cells=q;return}}}
+addEventListener('keydown',e=>{if(over)return;const k=e.key;
+ if(k==='ArrowLeft'||k==='ArrowRight'){const d=k==='ArrowLeft'?-1:1,q=cells.map(([r,c])=>[r,c+d]);if(fits(q))cells=q}
+ else if(k==='ArrowUp')rot(); else if(k==='ArrowDown'){fall();last=performance.now()} else if(k===' '){while(fall());last=performance.now()} else return;
+ e.preventDefault();draw()});
+function block(x,r,c,col,a){x.globalAlpha=a;x.fillStyle=col;x.fillRect(c*S+1,r*S+1,S-2,S-2);x.globalAlpha=a*.35;x.fillStyle='#fff';x.fillRect(c*S+1,r*S+1,S-2,4);x.globalAlpha=1}
+function draw(){cx.clearRect(0,0,300,600);cx.strokeStyle='#1d2230';for(let i=1;i<W;i++){cx.beginPath();cx.moveTo(i*S,0);cx.lineTo(i*S,600);cx.stroke()}
+ for(let r=0;r<H;r++)for(let c=0;c<W;c++)if(g[r][c])block(cx,r,c,C[g[r][c]],1);
+ if(!over){let gh=cells;while(fits(gh.map(([r,c])=>[r+1,c])))gh=gh.map(([r,c])=>[r+1,c]);gh.forEach(([r,c])=>block(cx,r,c,C[kind],.22));cells.forEach(([r,c])=>block(cx,r,c,C[kind],1))}
+ nx.clearRect(0,0,120,80);P[next].forEach(([r,c])=>block(nx,r+.5,c+.5,C[next],1));
+ document.getElementById('lines').textContent=lines;document.getElementById('score').textContent=score;
+ document.title=`Blocks: lines ${lines}`+(over?' GAME OVER':'');}
+function loop(t){const step=Math.max(.15,.8-lines*.01)*1000;while(!over&&t-last>=step){last+=step;fall()}draw();requestAnimationFrame(loop)}
+spawn();requestAnimationFrame(loop);
+</script></body></html>

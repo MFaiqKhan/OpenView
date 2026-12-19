@@ -1,0 +1,199 @@
+"""Live test, inside a private headless KWin: the island can be dragged and keeps its place, lets clicks through
+around itself, goes round the screen with the move key, shrinks while the user has the mouse, and its question
+card answers to the keyboard (Meta+Shift+Enter / Meta+Shift+Backspace through KWin's own shortcuts).
+Run: scripts/contained.sh -- .venv/bin/python tests/island_move.py"""
+import os
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from tandem.sandbox import Sandbox  # noqa: E402
+
+sb = Sandbox("island", 73, kind="wayland").start(fresh=True)
+ok = []
+CLICKER = r'''
+import sys, gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk
+out = open(sys.argv[1], "a")
+w = Gtk.Window(title="Clicker")
+w.connect("button-press-event", lambda *_: (out.write("click\n"), out.flush()))
+w.add_events(1 << 8)
+w.maximize()
+w.show_all()
+Gtk.main()
+'''
+
+
+def check(name, cond, extra=""):
+    ok.append(bool(cond))
+    print(("PASS " if cond else "FAIL ") + name, extra, flush=True)
+
+
+def wait_for(f, s=4.0):
+    t = time.time()
+    while time.time() - t < s:
+        v = f()
+        if v:
+            return v
+        time.sleep(0.1)
+    return f()
+
+
+try:
+    os.environ.update(sb.a11y_env())
+    os.environ["XDG_DATA_HOME"] = str(sb.home / ".local/share")
+    os.environ["XDG_CONFIG_HOME"] = str(sb.home / ".config")       # the island saves its look here
+    from tandem.backends import wayland
+    from tandem.overlay import Overlay, pos_file, NARROW, SHADOW
+    wayland.STATE_DIR = sb.dir / "state"
+    wayland.TOKEN_FILE = wayland.STATE_DIR / "token"
+    b = wayland.WaylandDesktop(stop_shortcut="Meta+Shift+Esc").start()
+    clicks = sb.dir / "clicks.txt"
+    clicks.write_text("")
+    cs = sb.dir / "clicker.py"
+    cs.write_text(CLICKER)
+    subprocess.Popen([sys.executable, str(cs), str(clicks)], env=sb.app_env("gtk"), cwd=sb.home,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    time.sleep(2.5)
+    n_clicks = lambda: clicks.read_text().count("click")   # noqa: E731
+    W, H = b.screen_size()
+
+    ov = Overlay()
+    b.own_pids.add(ov.p.pid)
+    ov.ready.wait(5)
+    ov.send(state="acting", text="working on it", busy=True)
+    box = wait_for(lambda: b.overlay_boxes() and ov.layout.get("stop") and b.overlay_boxes()[0])
+    time.sleep(0.8)                                  # a new state makes it swell a little: let it settle
+    box = b.overlay_boxes()[0]
+    x, y, w, h = box
+    check("the island starts at the top middle", y < 40 and abs(x + w / 2 - W / 2) < 4, box)
+
+    c0 = n_clicks()
+    b.click(x + 5, y + h // 2)                       # in the room for the shadow, beside the island
+    time.sleep(0.6)
+    check("a click beside the island reaches the window below", n_clicks() == c0 + 1, f"{c0} -> {n_clicks()}")
+    c0 = n_clicks()
+    b.click(x + SHADOW + 40, y + h // 2)              # on the island's body
+    time.sleep(0.6)
+    check("a click on the island does not", n_clicks() == c0, f"{c0} -> {n_clicks()}")
+
+    time.sleep(1.2)                                   # the click above made it open up: a hand waits until it has
+    x, y, w, h = b.overlay_boxes()[0]
+    b.drag(x + SHADOW + 40, y + h // 2, x + SHADOW + 40 + 300, y + h // 2 + 400)
+    time.sleep(2.0)
+    nb = b.overlay_boxes()[0]
+    check("dragging moves the island with the hand", abs(nb[0] + nb[2] / 2 - (x + w / 2 + 300)) <= 6 and abs(nb[1] - (y + 400)) <= 6, f"{box} -> {nb}")   # it keeps its middle where it is put
+    check("its place is kept", ov.island is not None and pos_file().exists(), f"{ov.island} {pos_file().exists()}")
+
+    hit = []
+    ov.on_stop = lambda: hit.append(1)
+    ov.send(busy=True)
+    time.sleep(0.6)
+    nb = b.overlay_boxes()[0]
+    sx = ov.layout["stop"]
+    b.click(nb[0] + sx[0] + sx[2] // 2, nb[1] + sx[1] + sx[3] // 2)
+    time.sleep(0.5)
+    check("its Stop button works where it is now", hit, f"{nb} {sx}")
+    ov.send(busy=False)
+    ov.close()
+    time.sleep(0.5)
+
+    ov = Overlay()                                     # the next start
+    b.own_pids.add(ov.p.pid)
+    ov.ready.wait(5)
+    ov.send(state="idle", text="")
+    nb2 = wait_for(lambda: b.overlay_boxes() and b.overlay_boxes()[0])
+    check("the next start puts it where it was dragged", nb2 and abs(nb2[0] + nb2[2] / 2 - (nb[0] + nb[2] / 2)) <= 6
+          and abs(nb2[1] - nb[1]) <= 6, f"{nb} -> {nb2}")
+
+    ov.send(key="move")
+    time.sleep(0.8)
+    mb = b.overlay_boxes()[0]
+    check("the move key takes it to the top right", abs(mb[0] + mb[2] - W) <= 2 and mb[1] <= 2, f"{mb} W={W}")
+    ov.send(key="move")
+    time.sleep(0.8)
+    mb = b.overlay_boxes()[0]
+    check("and on to the bottom right", abs(mb[0] + mb[2] - W) <= 2 and abs(mb[1] + mb[3] - H) <= 2, f"{mb} H={H}")
+
+    b.click(mb[0] + SHADOW + 40, mb[1] + mb[3] // 2, count=2)
+    time.sleep(0.8)
+    db = b.overlay_boxes()[0]
+    check("a double click puts it back at the top middle", db[1] < 40 and abs(db[0] + db[2] / 2 - W / 2) < 4
+          and not pos_file().exists(), f"{db} {pos_file().exists()}")
+
+    ov.send(state="thinking", text="Reading the page with the order form and the delivery dates for next week")
+    time.sleep(1.0)
+    wide = b.overlay_boxes()[0]
+    ov.send(state="paused", text="You are using the mouse or keyboard, so I am holding still. I go on 2 s after you stop. To end the task: Stop.")
+    time.sleep(1.0)
+    small = b.overlay_boxes()[0]
+    check("while the user has the mouse it is a small pill", small[2] <= NARROW + 2 * SHADOW + 4 and small[2] < wide[2],
+          f"{wide} -> {small}")
+    ov.send(state="thinking", text="You let go. Waiting for the model's answer.")
+    time.sleep(1.0)
+    check("and grows again when OpenView goes on", b.overlay_boxes()[0][2] > small[2], b.overlay_boxes()[0])
+
+    # a timed task: the island counts down
+    ov.send(state="acting", text="key Left", busy=True, timer={"until": time.time() + 75, "total": 100})
+    time.sleep(1.5)
+    ov.send(state="acting", text="key Right")              # any change makes the island report its layout again
+    time.sleep(0.6)
+    from tandem import vision
+    vision.save_png(b.frame()[0], sb.dir / "timer.png")
+    check("a timed task shows the time left", ov.layout.get("clock") and ov.layout.get("clock_text", "").startswith("1:1"),
+          f"{ov.layout.get('clock')} {ov.layout.get('clock_text')!r}")
+    ov.send(timer=None, busy=False)
+    time.sleep(0.6)
+    ov.send(state="idle", text="")
+    time.sleep(0.6)
+    check("and hides it when the task ends", not ov.layout.get("clock"), ov.layout.get("clock"))
+
+    b.on_key = lambda k: ov.send(key=k)
+    ov.send(keys=b.keys)
+    for keys, want in (("super+shift+Return", True), ("super+shift+BackSpace", False)):
+        res = {}
+        th = threading.Thread(target=lambda: res.update(ok=ov.confirm("'Send' may send something", 10)))
+        th.start()
+        time.sleep(1.0)
+        b.key(keys)
+        th.join(5)
+        check(f"{keys} answers the question ({'Do it' if want else 'Cancel'})", res.get("ok") is want, res)
+
+    # the gear and the right-click menu
+    ov.send(state="idle", text="")
+    time.sleep(0.8)
+    bx = b.overlay_boxes()[0]
+    b.move(bx[0] + bx[2] // 2, bx[1] + bx[3] // 2)    # the gear shows while the pointer is on the island
+    wait_for(lambda: ov.layout.get("gear"), 3)
+    time.sleep(0.7)
+    bx = b.overlay_boxes()[0]
+    gb = ov.layout.get("gear")
+    check("the island has a gear button", bool(gb), ov.layout)
+    if gb:
+        b.click(bx[0] + gb[0] + gb[2] // 2, bx[1] + gb[1] + gb[3] // 2)
+        opened = wait_for(lambda: ov.layout.get("menu_open"), 3)
+        check("the gear opens the menu", bool(opened), ov.layout)
+        b.click(W // 2, H - 60)                       # a click elsewhere closes it
+        closed = wait_for(lambda: ov.layout.get("menu_open") is False, 3)
+        check("a click elsewhere closes the menu", bool(closed), ov.layout)
+        b.click(bx[0] + SHADOW + 40, bx[1] + bx[3] // 2, button="right")
+        opened = wait_for(lambda: ov.layout.get("menu_open"), 3)
+        check("a right click on the island opens the menu", bool(opened), ov.layout)
+        b.click(W // 2, H - 60)
+        wait_for(lambda: ov.layout.get("menu_open") is False, 3)
+    ov.send(pick="dark")
+    time.sleep(0.6)
+    check("the menu's Dark look switches the theme and saves it", ov.layout.get("theme") == "dark"
+          and '"island_theme": "dark"' in (Path(os.environ["XDG_CONFIG_HOME"]) / "tandem/settings.json").read_text(), ov.layout.get("theme"))
+    ov.close()
+    b.stop()
+finally:
+    sb.stop()
+import shutil  # noqa: E402
+shutil.copy(sb.dir / "timer.png", Path(__file__).resolve().parent.parent / "eval/results/scratch/island-timer.png") if (sb.dir / "timer.png").exists() else None
+print(f"{sum(ok)}/{len(ok)} passed", flush=True)
+sys.exit(0 if all(ok) else 1)

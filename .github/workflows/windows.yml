@@ -1,0 +1,28 @@
+# The Windows side on a real Windows machine: rules and files first, then Notepad, dialogs, the panel,
+# a web form in Edge, the recycle bin and undo. No model and no key are used.
+name: windows
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -e . pytest
+      - run: python -m pytest -q tests/test_offline.py
+      - run: python -m tandem.cli doctor
+        continue-on-error: true
+      - run: python tests/windows_desktop.py shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures
+          path: shots

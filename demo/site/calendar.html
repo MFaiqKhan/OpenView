@@ -1,0 +1,15 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Team Calendar</title><link rel="stylesheet" href="style.css"></head><body>
+<header>Team Calendar <small>Week of 21 December</small></header><main>
+<table><tr><th>Mon 21</th><th>Tue 22</th><th>Wed 23</th><th>Thu 24</th><th>Fri 25</th></tr><tr id="row"></tr></table>
+<div class="card" style="margin-top:20px"><h2>Edit event</h2>
+<label>Event <select id="which"></select></label> <label>Day <select id="day"><option>Mon 21</option><option>Tue 22</option><option>Wed 23</option><option>Thu 24</option><option>Fri 25</option></select></label>
+<label>Time <input id="time" value="15:00" size="6" aria-label="Time"></label> <button id="save">Save</button><div id="msg"></div></div></main>
+<script>
+let ev=[["Stand-up","Mon 21","09:30"],["Design crit","Tue 22","15:00"],["1:1 with Sara","Wed 23","11:00"],["Launch review","Thu 24","16:00"]];
+const days=["Mon 21","Tue 22","Wed 23","Thu 24","Fri 25"];
+function draw(){const r=document.getElementById("row");r.innerHTML="";days.forEach(d=>{const td=document.createElement("td");td.style.height="160px";ev.filter(e=>e[1]==d).forEach(e=>{td.innerHTML+=`<div class="ev"><b>${e[2]}</b> ${e[0]}</div>`});r.appendChild(td)});
+const w=document.getElementById("which");const cur=w.value;w.innerHTML="";ev.forEach(e=>{const o=document.createElement("option");o.textContent=e[0];w.appendChild(o)});if(cur)w.value=cur}
+document.getElementById("which").onchange=()=>{const e=ev.find(e=>e[0]==which.value);day.value=e[1];time.value=e[2]};
+document.getElementById("save").onclick=()=>{const e=ev.find(e=>e[0]==which.value);e[1]=day.value;e[2]=time.value;draw();msg.textContent=`Saved: ${e[0]} is now ${e[1]} at ${e[2]}.`;fetch("/calendar?"+encodeURIComponent(JSON.stringify(ev)))};
+draw();which.onchange();
+</script></body></html>

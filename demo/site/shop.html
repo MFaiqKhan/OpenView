@@ -1,0 +1,14 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Corner Grocer</title><link rel="stylesheet" href="style.css"></head><body>
+<header>Corner Grocer <small>Free delivery over $30</small></header><main>
+<div class="grid" id="grid"></div>
+<div class="cart card"><h2>Your cart</h2><ul id="lines"><li>Empty</li></ul><div>Total: <b id="total">$0.00</b></div><br>
+<label>Delivery: <select id="slot"><option>Today 18:00-20:00</option><option>Tomorrow 09:00-11:00</option><option>Tomorrow 18:00-20:00</option></select></label>
+<br><br><button id="place">Place order</button></div><div id="done"></div></main>
+<script>
+const items=[["Flour 1 kg","🌾",2.40],["Eggs (12)","🥚",3.90],["Butter 250 g","🧈",3.20],["Dark chocolate 200 g","🍫",4.50],["Sugar 1 kg","🍬",1.80],["Walnuts 200 g","🌰",5.60],["Milk 1 L","🥛",1.30],["Vanilla extract","🌿",6.20],["Cocoa powder","☕",4.10]];
+const cart={};const g=document.getElementById("grid");
+items.forEach(([n,e,p])=>{const c=document.createElement("div");c.className="card";c.innerHTML=`<div class="pic">${e}</div><h3>${n}</h3><div class="price">$${p.toFixed(2)}</div>`;
+const b=document.createElement("button");b.textContent="Add to cart";b.setAttribute("aria-label","Add "+n+" to cart");b.onclick=()=>{cart[n]=(cart[n]||0)+1;draw()};c.appendChild(b);g.appendChild(c)});
+function draw(){const l=document.getElementById("lines");l.innerHTML="";let t=0;for(const n in cart){const p=items.find(i=>i[0]==n)[2];t+=p*cart[n];const li=document.createElement("li");li.textContent=`${cart[n]} × ${n}  $${(p*cart[n]).toFixed(2)}`;l.appendChild(li)}if(!l.children.length)l.innerHTML="<li>Empty</li>";document.getElementById("total").textContent="$"+t.toFixed(2)}
+document.getElementById("place").onclick=()=>{if(!Object.keys(cart).length)return;document.getElementById("done").innerHTML=`<div class="ok">Thank you! Order #CG-4821 placed: ${document.getElementById("lines").innerText.replace(/\n/g,", ")}. Delivery ${document.getElementById("slot").value}.</div>`;fetch("/order?"+encodeURIComponent(JSON.stringify(cart)))};
+</script></body></html>

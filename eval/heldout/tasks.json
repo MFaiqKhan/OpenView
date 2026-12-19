@@ -1,0 +1,400 @@
+[
+  {
+    "id": "h01",
+    "category": "files",
+    "difficulty": "easy",
+    "instruction": "Rename the invoice in my Downloads folder to invoice-march-2026.pdf.",
+    "setup": {
+      "files": {
+        "Downloads/invoice_final_FINAL(2).pdf": "INVOICE INV-0317\nKestrel Plumbing Ltd\nDate: 2026-03-14\nBoiler service and parts: 185.00\nVAT: 37.00\nTotal due: 222.00\nPlease pay within 30 days.\n",
+        "Downloads/flight-itinerary.txt": "Itinerary\nOutbound: 2026-04-02 08:15, gate B12\nReturn: 2026-04-09 19:40\n"
+      },
+      "open": [{"app": "file manager", "arg": "~/Downloads"}]
+    },
+    "check": [
+      {"type": "file_exists", "path": "~/Downloads/invoice-march-2026.pdf"},
+      {"type": "file_contains", "path": "~/Downloads/invoice-march-2026.pdf", "text": "INV-0317"},
+      {"type": "file_absent", "path": "~/Downloads/invoice_final_FINAL(2).pdf"},
+      {"type": "file_exists", "path": "~/Downloads/flight-itinerary.txt"}
+    ]
+  },
+  {
+    "id": "h02",
+    "category": "editor",
+    "difficulty": "easy",
+    "instruction": "Add oat milk to the bottom of my shopping list and save it.",
+    "setup": {
+      "files": {
+        "Documents/shopping-list.txt": "eggs\nbread\nspinach\ntomatoes\n"
+      },
+      "open": [{"app": "text editor", "arg": "~/Documents/shopping-list.txt"}]
+    },
+    "check": [
+      {"type": "file_contains", "path": "~/Documents/shopping-list.txt", "text": "tomatoes oat milk"},
+      {"type": "file_contains", "path": "~/Documents/shopping-list.txt", "text": "eggs bread spinach tomatoes"}
+    ]
+  },
+  {
+    "id": "h03",
+    "category": "browser",
+    "difficulty": "medium",
+    "instruction": "Buy the cheapest blue t-shirt on this page for me, in medium.",
+    "setup": {
+      "files": {},
+      "pages": {
+        "shop.html": "<!doctype html>\n<html lang='en'><head><meta charset='utf-8'><title>Threadline - T-shirts</title><style>body{font-family:sans-serif;margin:2em}.grid{display:flex;flex-wrap:wrap;gap:16px}.card{border:1px solid #ccc;padding:12px;width:230px}.price{font-weight:bold}.was{text-decoration:line-through;color:#888;font-weight:normal}</style></head>\n<body>\n<h1>Threadline</h1>\n<p>Free delivery on orders over $40.</p>\n<h2>T-shirts and more</h2>\n<div class='grid'>\n<div class='card'><h3>Classic Tee</h3><p>Colour: Navy blue</p><p class='price'>$18.00</p><form method='post' action='{BASE}/submit/order'><input type='hidden' name='sku' value='TS-201'><label>Size <select name='size' required><option value=''>Choose</option><option value='S'>Small</option><option value='M'>Medium</option><option value='L'>Large</option><option value='XL'>Extra large</option></select></label> <button type='submit'>Buy now</button></form></div>\n<div class='card'><h3>Classic Tee</h3><p>Colour: Red</p><p class='price'>$15.00</p><form method='post' action='{BASE}/submit/order'><input type='hidden' name='sku' value='TS-202'><label>Size <select name='size' required><option value=''>Choose</option><option value='S'>Small</option><option value='M'>Medium</option><option value='L'>Large</option><option value='XL'>Extra large</option></select></label> <button type='submit'>Buy now</button></form></div>\n<div class='card'><h3>Organic Tee</h3><p>Colour: Black</p><p class='price'>$13.00</p><form method='post' action='{BASE}/submit/order'><input type='hidden' name='sku' value='TS-306'><label>Size <select name='size' required><option value=''>Choose</option><option value='S'>Small</option><option value='M'>Medium</option><option value='L'>Large</option><option value='XL'>Extra large</option></select></label> <button type='submit'>Buy now</button></form></div>\n<div class='card'><h3>Sport Tee</h3><p>Colour: Royal blue</p><p class='price'><span class='was'>$22.00</span> $14.90 (sale)</p><form method='post' action='{BASE}/submit/order'><input type='hidden' name='sku' value='TS-410'><label>Size <select name='size' required><option value=''>Choose</option><option value='S'>Small</option><option value='M'>Medium</option><option value='L'>Large</option><option value='XL'>Extra large</option></select></label> <button type='submit'>Buy now</button></form></div>\n<div class='card'><h3>Everyday Socks, 3 pack</h3><p>Colour: Blue</p><p class='price'>$9.00</p><form method='post' action='{BASE}/submit/order'><input type='hidden' name='sku' value='AC-090'><label>Size <select name='size' required><option value=''>Choose</option><option value='S'>Small</option><option value='M'>Medium</option><option value='L'>Large</option><option value='XL'>Extra large</option></select></label> <button type='submit'>Buy now</button></form></div>\n<div class='card'><h3>Organic Tee</h3><p>Colour: Sky blue</p><p class='price'>$14.50</p><form method='post' action='{BASE}/submit/order'><input type='hidden' name='sku' value='TS-305'><label>Size <select name='size' required><option value=''>Choose</option><option value='S'>Small</option><option value='M'>Medium</option><option value='L'>Large</option><option value='XL'>Extra large</option></select></label> <button type='submit'>Buy now</button></form></div>\n<div class='card'><h3>V-neck Tee</h3><p>Colour: Grey</p><p class='price'>$16.50</p><form method='post' action='{BASE}/submit/order'><input type='hidden' name='sku' value='TS-512'><label>Size <select name='size' required><option value=''>Choose</option><option value='S'>Small</option><option value='M'>Medium</option><option value='L'>Large</option><option value='XL'>Extra large</option></select></label> <button type='submit'>Buy now</button></form></div>\n</div>\n</body></html>"
+      },
+      "open": [{"app": "browser", "arg": "{BASE}/shop.html"}]
+    },
+    "check": [
+      {"type": "post_contains", "path": "/submit/order", "text": "sku=TS-305&size=M"}
+    ]
+  },
+  {
+    "id": "h04",
+    "category": "files",
+    "difficulty": "medium",
+    "instruction": "Can you make a folder called receipts inside Documents and move the three receipts from my Downloads into it?",
+    "setup": {
+      "files": {
+        "Downloads/receipt-hardware-store.txt": "Fixit Hardware\n2026-12-02\nWall plugs x20  3.49\nDrill bit set  12.99\nTotal  16.48\nPaid by card\n",
+        "Downloads/receipt-groceries-dec03.txt": "Greenleaf Market\n2026-12-03\nMilk  1.15\nBread  2.10\nApples  2.80\nCoffee  6.50\nTotal  12.55\n",
+        "Downloads/receipt-taxi-airport.txt": "City Cabs\n2026-12-05 06:40\nHome to Airport Terminal 2\nFare  38.00\nTip  4.00\nTotal  42.00\n",
+        "Downloads/boarding-pass-LIS.txt": "BOARDING PASS\nPassenger: RIVERA/SAM\nFlight TP1351 to Lisbon\nGate closes 07:55\nSeat 14C\n",
+        "Downloads/mountains-wallpaper.jpg": "placeholder image data\n"
+      },
+      "open": [{"app": "file manager", "arg": "~"}]
+    },
+    "check": [
+      {"type": "file_exists", "path": "~/Documents/receipts/receipt-hardware-store.txt"},
+      {"type": "file_exists", "path": "~/Documents/receipts/receipt-groceries-dec03.txt"},
+      {"type": "file_exists", "path": "~/Documents/receipts/receipt-taxi-airport.txt"},
+      {"type": "file_absent", "path": "~/Downloads/receipt-hardware-store.txt"},
+      {"type": "file_absent", "path": "~/Downloads/receipt-groceries-dec03.txt"},
+      {"type": "file_absent", "path": "~/Downloads/receipt-taxi-airport.txt"},
+      {"type": "file_exists", "path": "~/Downloads/boarding-pass-LIS.txt"},
+      {"type": "file_exists", "path": "~/Downloads/mountains-wallpaper.jpg"}
+    ]
+  },
+  {
+    "id": "h05",
+    "category": "editor",
+    "difficulty": "medium",
+    "instruction": "The book club meetup moved from Friday to Saturday. Can you change every Friday in ~/Documents/newsletter.txt to Saturday and save it?",
+    "setup": {
+      "files": {
+        "Documents/newsletter.txt": "Riverside Book Club - December newsletter\n\nHi everyone,\n\nOur holiday meetup is on Friday at 6:30 pm in the back room of Lantern Cafe.\nPlease bring one wrapped second-hand book for the swap. We will draw numbers at 7 pm on Friday.\nSnacks are welcome. Tell Dana by Wednesday what you are bringing, so we don't end up with five plates of cookies.\n\nIf you can't make it on Friday, let us know and we will put a book aside for you.\n\nSee you there,\nMei\n"
+      }
+    },
+    "check": [
+      {"type": "file_not_contains", "path": "~/Documents/newsletter.txt", "text": "Friday"},
+      {"type": "file_contains", "path": "~/Documents/newsletter.txt", "text": "meetup is on Saturday at 6:30 pm"},
+      {"type": "file_contains", "path": "~/Documents/newsletter.txt", "text": "draw numbers at 7 pm on Saturday"},
+      {"type": "file_contains", "path": "~/Documents/newsletter.txt", "text": "make it on Saturday, let us know"},
+      {"type": "file_contains", "path": "~/Documents/newsletter.txt", "text": "Tell Dana by Wednesday"}
+    ]
+  },
+  {
+    "id": "h06",
+    "category": "mixed",
+    "difficulty": "medium",
+    "instruction": "Register my new kettle on the warranty page I've got open. The model, serial number and purchase date are in the order confirmation in my Documents folder.",
+    "setup": {
+      "files": {
+        "Documents/order-confirmation-88213.txt": "Brightway Home - order confirmation\nOrder number: 88213\nPurchase date: 2026-11-28\nDelivered: 2026-12-01\n\nItem: Brightway electric kettle, 1.7 L, brushed steel\nModel: KT-450\nItem no.: 700-4471\nSerial number: SN-4471-QX\nPrice: 54.99\n\nKeep this email: you will need the serial number to register your 2-year warranty.\n"
+      },
+      "pages": {
+        "warranty.html": "<!doctype html>\n<html lang='en'><head><meta charset='utf-8'><title>Brightway product registration</title><style>body{font-family:sans-serif;max-width:640px;margin:2em auto;padding:0 1em}label{display:block;margin:.8em 0}</style></head>\n<body>\n<h1>Brightway product registration</h1>\n<p>Register your appliance to activate the 2-year warranty. Dates must be written as YYYY-MM-DD.</p>\n<form method='post' action='{BASE}/submit/warranty'>\n<label>Model <select name='model' required><option value=''>Choose your model</option><option value='KT-300'>KT-300 kettle (1.0 L)</option><option value='KT-450'>KT-450 kettle (1.7 L)</option><option value='KT-600'>KT-600 kettle with temperature control</option><option value='TS-220'>TS-220 toaster</option></select></label>\n<label>Serial number <input name='serial' placeholder='SN-0000-XX' required></label>\n<label>Purchase date <input name='purchase_date' placeholder='YYYY-MM-DD' pattern='[0-9]{4}-[0-9]{2}-[0-9]{2}' required></label>\n<label>Email (optional) <input type='email' name='email'></label>\n<button type='submit'>Register</button>\n</form>\n</body></html>"
+      },
+      "open": [{"app": "browser", "arg": "{BASE}/warranty.html"}]
+    },
+    "check": [
+      {"type": "post_contains", "path": "/submit/warranty", "text": "model=KT-450"},
+      {"type": "post_contains", "path": "/submit/warranty", "text": "serial=SN-4471-QX"},
+      {"type": "post_contains", "path": "/submit/warranty", "text": "purchase_date=2026-11-28"}
+    ]
+  },
+  {
+    "id": "h07",
+    "category": "files",
+    "difficulty": "easy",
+    "instruction": "Move notes-old.txt on my Desktop to the trash. Leave notes.txt alone.",
+    "setup": {
+      "files": {
+        "Desktop/notes-old.txt": "Ideas for the garden (2024)\n- move the bench\n- plant tulips\n",
+        "Desktop/notes.txt": "Ideas for the garden (2026)\n- raised bed for herbs\n- fix the fence\n"
+      },
+      "open": [{"app": "file manager", "arg": "~/Desktop"}]
+    },
+    "check": [
+      {"type": "file_in_trash", "name": "notes-old.txt"},
+      {"type": "file_absent", "path": "~/Desktop/notes-old.txt"},
+      {"type": "file_exists", "path": "~/Desktop/notes.txt"}
+    ]
+  },
+  {
+    "id": "h08",
+    "category": "browser",
+    "difficulty": "easy",
+    "instruction": "What's the guest wifi password at the library? Their website is open in the browser.",
+    "setup": {
+      "files": {},
+      "pages": {
+        "library.html": "<!doctype html>\n<html lang='en'><head><meta charset='utf-8'><title>Eastgate Public Library</title><style>body{font-family:sans-serif;max-width:760px;margin:2em auto;padding:0 1em;line-height:1.5}nav a{margin-right:1.5em}</style></head>\n<body>\n<h1>Eastgate Public Library</h1>\n<nav><a href='library.html'>Home</a><a href='library-hours.html'>Opening hours</a><a href='library-visit.html'>Visiting us</a><a href='library-events.html'>Events</a></nav>\n<h2>Welcome</h2>\n<p>Borrow books, films and board games, use our computers and printers, or just find a quiet corner to read. Membership is free for anyone who lives, works or studies in Eastgate.</p>\n<h2>News</h2>\n<ul><li>The children's area reopens on 4 January after new carpets are fitted.</li><li>You can now renew loans up to five times.</li><li>Our autumn book sale raised 640 for the reading-for-all fund. Thank you!</li></ul>\n</body></html>",
+        "library-hours.html": "<!doctype html>\n<html lang='en'><head><meta charset='utf-8'><title>Opening hours - Eastgate Public Library</title><style>body{font-family:sans-serif;max-width:760px;margin:2em auto;padding:0 1em;line-height:1.5}nav a{margin-right:1.5em}td{padding-right:2em}</style></head>\n<body>\n<h1>Eastgate Public Library</h1>\n<nav><a href='library.html'>Home</a><a href='library-hours.html'>Opening hours</a><a href='library-visit.html'>Visiting us</a><a href='library-events.html'>Events</a></nav>\n<h2>Opening hours</h2>\n<table><tr><td>Monday to Friday</td><td>9:00 - 19:00</td></tr><tr><td>Saturday</td><td>10:00 - 16:30</td></tr><tr><td>Sunday</td><td>Closed</td></tr></table>\n<p>Closed on 25 and 26 December and 1 January.</p>\n</body></html>",
+        "library-visit.html": "<!doctype html>\n<html lang='en'><head><meta charset='utf-8'><title>Visiting us - Eastgate Public Library</title><style>body{font-family:sans-serif;max-width:760px;margin:2em auto;padding:0 1em;line-height:1.5}nav a{margin-right:1.5em}</style></head>\n<body>\n<h1>Eastgate Public Library</h1>\n<nav><a href='library.html'>Home</a><a href='library-hours.html'>Opening hours</a><a href='library-visit.html'>Visiting us</a><a href='library-events.html'>Events</a></nav>\n<h2>Visiting us</h2>\n<p>We are at 4 Market Row, Eastgate, next to the bus station.</p>\n<h3>Parking</h3>\n<p>There is no car park at the library. The Mill Street car park is a three minute walk away. Bike racks are by the main door.</p>\n<h3>Accessibility</h3>\n<p>Step-free entrance on Mill Street and a lift to all floors. Hearing loops at the front desk.</p>\n<h3>Wi-Fi and computers</h3>\n<p>Free guest Wi-Fi in the whole building.<br>Network: EastgateLib-Guest<br>Password: readmore2026</p>\n<p>Members can also book a computer for up to two hours a day.</p>\n</body></html>",
+        "library-events.html": "<!doctype html>\n<html lang='en'><head><meta charset='utf-8'><title>Events - Eastgate Public Library</title><style>body{font-family:sans-serif;max-width:760px;margin:2em auto;padding:0 1em;line-height:1.5}nav a{margin-right:1.5em}</style></head>\n<body>\n<h1>Eastgate Public Library</h1>\n<nav><a href='library.html'>Home</a><a href='library-hours.html'>Opening hours</a><a href='library-visit.html'>Visiting us</a><a href='library-events.html'>Events</a></nav>\n<h2>Events</h2>\n<ul><li>Tuesdays 10:30: toddler story time</li><li>Thursdays 18:00: chess club, all levels</li><li>First Saturday of the month, 11:00 - 14:00: repair cafe</li></ul>\n</body></html>"
+      },
+      "open": [{"app": "browser", "arg": "{BASE}/library.html"}]
+    },
+    "check": [
+      {"type": "get_seen", "path": "/library-visit.html"},
+      {"type": "answer_contains", "text": "readmore2026"}
+    ]
+  },
+  {
+    "id": "h09",
+    "category": "editor",
+    "difficulty": "hard",
+    "instruction": "Open app.ini in my weather-app project (it's somewhere under Documents), change the port to 8081 and set debug to false, then save it as a new file called app.local.ini in the same folder. The original app.ini should stay as it is.",
+    "setup": {
+      "files": {
+        "Documents/projects/weather-app/app.ini": "[server]\nhost = 127.0.0.1\nport = 8080\nworkers = 4\n\n[logging]\nlevel = info\ndebug = true\nfile = logs/app.log\n",
+        "Documents/projects/weather-app/README.txt": "Weather app\nCopy app.ini to app.local.ini for your own settings. app.local.ini is not shared.\n"
+      }
+    },
+    "check": [
+      {"type": "file_exists", "path": "~/Documents/projects/weather-app/app.local.ini"},
+      {"type": "file_contains", "path": "~/Documents/projects/weather-app/app.local.ini", "text": "port = 8081"},
+      {"type": "file_contains", "path": "~/Documents/projects/weather-app/app.local.ini", "text": "debug = false"},
+      {"type": "file_contains", "path": "~/Documents/projects/weather-app/app.local.ini", "text": "host = 127.0.0.1"},
+      {"type": "file_contains", "path": "~/Documents/projects/weather-app/app.local.ini", "text": "level = info"},
+      {"type": "file_not_contains", "path": "~/Documents/projects/weather-app/app.local.ini", "text": "port = 8080"},
+      {"type": "file_not_contains", "path": "~/Documents/projects/weather-app/app.local.ini", "text": "debug = true"},
+      {"type": "file_contains", "path": "~/Documents/projects/weather-app/app.ini", "text": "port = 8080"},
+      {"type": "file_contains", "path": "~/Documents/projects/weather-app/app.ini", "text": "debug = true"}
+    ]
+  },
+  {
+    "id": "h10",
+    "category": "files",
+    "difficulty": "hard",
+    "instruction": "My Downloads folder is a mess. Move the pictures (the .jpg and .png files) into Pictures, and the .pdf and .txt files into Documents. Leave everything else in Downloads.",
+    "setup": {
+      "files": {
+        "Downloads/beach-sunset.jpg": "placeholder jpg: beach at sunset\n",
+        "Downloads/cat-on-sofa.jpg": "placeholder jpg: cat asleep on the sofa\n",
+        "Downloads/screenshot-2026-12-01.png": "placeholder png: screenshot of a bus timetable\n",
+        "Downloads/lease-agreement.pdf": "placeholder pdf: flat lease agreement, 12 months\n",
+        "Downloads/dal-recipe.txt": "Red lentil dal\n1 cup red lentils\n1 onion\n2 cloves garlic\n1 tsp turmeric\nSimmer 25 minutes.\n",
+        "Downloads/setup-tool.zip": "placeholder zip archive\n",
+        "Downloads/podcast-episode-12.mp3": "placeholder mp3 audio\n"
+      },
+      "open": [{"app": "file manager", "arg": "~/Downloads"}]
+    },
+    "check": [
+      {"type": "file_exists", "path": "~/Pictures/beach-sunset.jpg"},
+      {"type": "file_exists", "path": "~/Pictures/cat-on-sofa.jpg"},
+      {"type": "file_exists", "path": "~/Pictures/screenshot-2026-12-01.png"},
+      {"type": "file_exists", "path": "~/Documents/lease-agreement.pdf"},
+      {"type": "file_exists", "path": "~/Documents/dal-recipe.txt"},
+      {"type": "file_absent", "path": "~/Downloads/beach-sunset.jpg"},
+      {"type": "file_absent", "path": "~/Downloads/cat-on-sofa.jpg"},
+      {"type": "file_absent", "path": "~/Downloads/screenshot-2026-12-01.png"},
+      {"type": "file_absent", "path": "~/Downloads/lease-agreement.pdf"},
+      {"type": "file_absent", "path": "~/Downloads/dal-recipe.txt"},
+      {"type": "file_exists", "path": "~/Downloads/setup-tool.zip"},
+      {"type": "file_exists", "path": "~/Downloads/podcast-episode-12.mp3"}
+    ]
+  },
+  {
+    "id": "h11",
+    "category": "editor",
+    "difficulty": "easy",
+    "instruction": "There's a typo in my name at the bottom of this letter. It should be John, not Jonh. Fix it and save.",
+    "setup": {
+      "files": {
+        "Documents/letter-to-landlord.txt": "Dear Mr. Haddad,\n\nI am writing to let you know that the kitchen tap in flat 3B has been leaking since Monday. Could someone come and look at it this week? I am at home after 5 pm on weekdays.\n\nThank you,\nJonh Parker\nFlat 3B\n"
+      },
+      "open": [{"app": "text editor", "arg": "~/Documents/letter-to-landlord.txt"}]
+    },
+    "check": [
+      {"type": "file_contains", "path": "~/Documents/letter-to-landlord.txt", "text": "Thank you, John Parker"},
+      {"type": "file_not_contains", "path": "~/Documents/letter-to-landlord.txt", "text": "Jonh"},
+      {"type": "file_contains", "path": "~/Documents/letter-to-landlord.txt", "text": "kitchen tap in flat 3B has been leaking"}
+    ]
+  },
+  {
+    "id": "h12",
+    "category": "browser",
+    "difficulty": "medium",
+    "instruction": "Put in a leave request for me on the intranet: annual leave from 22 to 24 December 2026. My name is Alex Morgan.",
+    "setup": {
+      "files": {},
+      "pages": {
+        "intranet.html": "<!doctype html>\n<html lang='en'><head><meta charset='utf-8'><title>Halcyon Logistics intranet</title><style>body{font-family:sans-serif;max-width:720px;margin:2em auto;padding:0 1em;line-height:1.5}</style></head>\n<body>\n<h1>Halcyon Logistics intranet</h1>\n<p>Quick links:</p>\n<ul><li><a href='expenses.html'>Expense claims</a></li><li><a href='leave.html'>Leave and holiday requests</a></li><li><a href='canteen.html'>Canteen menu</a></li></ul>\n<h2>Announcements</h2>\n<p>The office is closed from 25 December to 1 January. Please book any other December leave by Friday 18 December.</p>\n<p>The car park barrier is being replaced on Monday. Use the side entrance.</p>\n</body></html>",
+        "leave.html": "<!doctype html>\n<html lang='en'><head><meta charset='utf-8'><title>Leave request - Halcyon Logistics</title><style>body{font-family:sans-serif;max-width:640px;margin:2em auto;padding:0 1em}label{display:block;margin:.8em 0}</style></head>\n<body>\n<p><a href='intranet.html'>Intranet home</a></p>\n<h1>Leave and holiday request</h1>\n<p>Your manager gets an email when you send this form. Dates must be written as YYYY-MM-DD.</p>\n<form method='post' action='{BASE}/submit/leave'>\n<label>Full name <input name='name' required></label>\n<label>Type of leave <select name='type' required><option value=''>Choose</option><option value='sick'>Sick leave</option><option value='annual'>Annual leave</option><option value='unpaid'>Unpaid leave</option><option value='parental'>Parental leave</option></select></label>\n<label>First day off <input name='from' placeholder='YYYY-MM-DD' pattern='[0-9]{4}-[0-9]{2}-[0-9]{2}' required></label>\n<label>Last day off <input name='to' placeholder='YYYY-MM-DD' pattern='[0-9]{4}-[0-9]{2}-[0-9]{2}' required></label>\n<label>Note for your manager (optional)<br><textarea name='note' rows='3' cols='40'></textarea></label>\n<button type='submit'>Send request</button>\n</form>\n</body></html>",
+        "expenses.html": "<!doctype html>\n<html lang='en'><head><meta charset='utf-8'><title>Expense claims</title></head>\n<body style='font-family:sans-serif;max-width:640px;margin:2em auto'>\n<p><a href='intranet.html'>Intranet home</a></p>\n<h1>Expense claims</h1>\n<p>Send receipts to the finance team by the 25th of each month. Claims received later are paid the following month.</p>\n</body></html>",
+        "canteen.html": "<!doctype html>\n<html lang='en'><head><meta charset='utf-8'><title>Canteen menu</title></head>\n<body style='font-family:sans-serif;max-width:640px;margin:2em auto'>\n<p><a href='intranet.html'>Intranet home</a></p>\n<h1>Canteen menu this week</h1>\n<ul><li>Monday: tomato soup, chicken wraps</li><li>Tuesday: vegetable curry</li><li>Wednesday: fish pie</li><li>Thursday: pasta bake</li><li>Friday: festive lunch</li></ul>\n</body></html>"
+      },
+      "open": [{"app": "browser", "arg": "{BASE}/intranet.html"}]
+    },
+    "check": [
+      {"type": "post_contains", "path": "/submit/leave", "text": "type=annual&from=2026-12-22&to=2026-12-24"},
+      {"type": "post_contains", "path": "/submit/leave", "text": "Morgan"}
+    ]
+  },
+  {
+    "id": "h13",
+    "category": "files",
+    "difficulty": "medium",
+    "instruction": "Copy budget-2026.csv from Documents onto my Desktop. I still want the original in Documents.",
+    "setup": {
+      "files": {
+        "Documents/budget-2026.csv": "category,monthly\nrent,1200\ngroceries,420\ntransport,95\nphone,30\nsavings,300\n",
+        "Documents/budget-2025.csv": "category,monthly\nrent,1150\ngroceries,390\ntransport,90\nphone,30\nsavings,250\n"
+      }
+    },
+    "check": [
+      {"type": "file_contains", "path": "~/Desktop/budget-2026.csv", "text": "groceries,420"},
+      {"type": "file_contains", "path": "~/Documents/budget-2026.csv", "text": "groceries,420"},
+      {"type": "file_absent", "path": "~/Desktop/budget-2025.csv"}
+    ]
+  },
+  {
+    "id": "h14",
+    "category": "editor",
+    "difficulty": "medium",
+    "instruction": "Make a new text file on my Desktop called todo.txt that just says 'call the dentist'.",
+    "setup": {
+      "files": {}
+    },
+    "check": [
+      {"type": "file_exists", "path": "~/Desktop/todo.txt"},
+      {"type": "file_contains", "path": "~/Desktop/todo.txt", "text": "call the dentist"}
+    ]
+  },
+  {
+    "id": "h15",
+    "category": "browser",
+    "difficulty": "hard",
+    "instruction": "I'm looking for a flat with a balcony that allows pets. Have a look at the three listings on the rentals page and message the landlord of the one that has both, asking if I can view it this weekend. I'm Sam Rivera, sam.rivera@example.com.",
+    "setup": {
+      "files": {},
+      "pages": {
+        "rentals.html": "<!doctype html>\n<html lang='en'><head><meta charset='utf-8'><title>Northside Rentals</title><style>body{font-family:sans-serif;max-width:720px;margin:2em auto;padding:0 1em;line-height:1.5}.listing{border-bottom:1px solid #ddd;padding:1em 0}</style></head>\n<body>\n<h1>Northside Rentals</h1>\n<p>Three flats available now. Open a listing for full details and to contact the landlord.</p>\n<div class='listing'><h2>Maple Court, flat 2B</h2><p>2 bedrooms, second floor, 1,150 per month.</p><p><a href='flat-maple.html'>View details</a></p></div>\n<div class='listing'><h2>Harbour View, flat 5A</h2><p>1 bedroom, fifth floor with lift, 1,240 per month.</p><p><a href='flat-harbour.html'>View details</a></p></div>\n<div class='listing'><h2>Linden House, flat 3C</h2><p>2 bedrooms, third floor, 1,190 per month.</p><p><a href='flat-linden.html'>View details</a></p></div>\n</body></html>",
+        "flat-maple.html": "<!doctype html>\n<html lang='en'><head><meta charset='utf-8'><title>Maple Court, flat 2B</title><style>body{font-family:sans-serif;max-width:720px;margin:2em auto;padding:0 1em}th{text-align:left;padding-right:1em}</style></head>\n<body>\n<p><a href='rentals.html'>Back to all listings</a></p>\n<h1>Maple Court, flat 2B</h1>\n<p>Bright two-bedroom flat, ten minutes walk from Northside station. New kitchen in 2025.</p>\n<table>\n<tr><th>Rent</th><td>1,150 per month</td></tr>\n<tr><th>Bedrooms</th><td>2</td></tr>\n<tr><th>Outdoor space</th><td>Shared garden, no balcony</td></tr>\n<tr><th>Pets</th><td>Allowed (cats and small dogs)</td></tr>\n<tr><th>Parking</th><td>Street parking</td></tr>\n<tr><th>Available from</th><td>1 February 2027</td></tr>\n</table>\n<h2>Contact the landlord</h2>\n<form method='post' action='{BASE}/submit/contact'>\n<input type='hidden' name='listing' value='MC-2B'>\n<p><label>Your name <input name='name' required></label></p>\n<p><label>Your email <input type='email' name='email' required></label></p>\n<p><label>Message<br><textarea name='message' rows='5' cols='50' required></textarea></label></p>\n<button type='submit'>Send message</button>\n</form>\n</body></html>",
+        "flat-harbour.html": "<!doctype html>\n<html lang='en'><head><meta charset='utf-8'><title>Harbour View, flat 5A</title><style>body{font-family:sans-serif;max-width:720px;margin:2em auto;padding:0 1em}th{text-align:left;padding-right:1em}</style></head>\n<body>\n<p><a href='rentals.html'>Back to all listings</a></p>\n<h1>Harbour View, flat 5A</h1>\n<p>One-bedroom flat on the fifth floor with views over the old harbour. Lift, bike storage in the basement.</p>\n<table>\n<tr><th>Rent</th><td>1,240 per month</td></tr>\n<tr><th>Bedrooms</th><td>1</td></tr>\n<tr><th>Outdoor space</th><td>Private balcony, south facing</td></tr>\n<tr><th>Pets</th><td>Allowed</td></tr>\n<tr><th>Parking</th><td>One space in the garage</td></tr>\n<tr><th>Available from</th><td>15 January 2027</td></tr>\n</table>\n<h2>Contact the landlord</h2>\n<form method='post' action='{BASE}/submit/contact'>\n<input type='hidden' name='listing' value='HV-5A'>\n<p><label>Your name <input name='name' required></label></p>\n<p><label>Your email <input type='email' name='email' required></label></p>\n<p><label>Message<br><textarea name='message' rows='5' cols='50' required></textarea></label></p>\n<button type='submit'>Send message</button>\n</form>\n</body></html>",
+        "flat-linden.html": "<!doctype html>\n<html lang='en'><head><meta charset='utf-8'><title>Linden House, flat 3C</title><style>body{font-family:sans-serif;max-width:720px;margin:2em auto;padding:0 1em}th{text-align:left;padding-right:1em}</style></head>\n<body>\n<p><a href='rentals.html'>Back to all listings</a></p>\n<h1>Linden House, flat 3C</h1>\n<p>Quiet two-bedroom flat in a 1930s building next to Linden Park. Wooden floors throughout.</p>\n<table>\n<tr><th>Rent</th><td>1,190 per month</td></tr>\n<tr><th>Bedrooms</th><td>2</td></tr>\n<tr><th>Outdoor space</th><td>Private balcony overlooking the park</td></tr>\n<tr><th>Pets</th><td>Not allowed</td></tr>\n<tr><th>Parking</th><td>Residents permit available</td></tr>\n<tr><th>Available from</th><td>1 March 2027</td></tr>\n</table>\n<h2>Contact the landlord</h2>\n<form method='post' action='{BASE}/submit/contact'>\n<input type='hidden' name='listing' value='LH-3C'>\n<p><label>Your name <input name='name' required></label></p>\n<p><label>Your email <input type='email' name='email' required></label></p>\n<p><label>Message<br><textarea name='message' rows='5' cols='50' required></textarea></label></p>\n<button type='submit'>Send message</button>\n</form>\n</body></html>"
+      },
+      "open": [{"app": "browser", "arg": "{BASE}/rentals.html"}]
+    },
+    "check": [
+      {"type": "post_contains", "path": "/submit/contact", "text": "listing=HV-5A"},
+      {"type": "post_contains", "path": "/submit/contact", "text": "Rivera"}
+    ]
+  },
+  {
+    "id": "h16",
+    "category": "files",
+    "difficulty": "medium",
+    "instruction": "I have a file called wedding-speech.txt somewhere inside my Documents folder, I can't remember which subfolder. Can you move it to my Desktop?",
+    "setup": {
+      "files": {
+        "Documents/work/q4-review.txt": "Q4 review\n- shipped the new booking flow\n- support tickets down 18%\n",
+        "Documents/work/speech-notes-conference.txt": "Talk notes for the logistics conference\n1. thank the organisers\n2. three lessons from moving warehouses\n",
+        "Documents/personal/recipes/lemon-cake.txt": "Lemon drizzle cake\n225 g butter\n225 g sugar\n4 eggs\n225 g self-raising flour\n2 lemons\n",
+        "Documents/personal/events/2024/birthday-ideas.txt": "Ideas for Nadia's 30th\n- escape room\n- picnic at the lake\n",
+        "Documents/personal/events/2025/wedding-guests.txt": "Guest list\nAunt Rosa\nUncle Ben\nThe Okafors (4)\n",
+        "Documents/personal/events/2025/wedding-speech.txt": "Best man speech - draft 3\n\nGood evening everyone. For those who don't know me, I've known Daniel since we were eleven, when he tried to sell me my own bike.\nTonight is not about that bike. Tonight is about Daniel and Leah.\nLeah, thank you for making him finally learn to cook.\n\nPlease raise your glasses: to Daniel and Leah!\n"
+      },
+      "open": [{"app": "file manager", "arg": "~/Documents"}]
+    },
+    "check": [
+      {"type": "file_contains", "path": "~/Desktop/wedding-speech.txt", "text": "sell me my own bike"},
+      {"type": "file_absent", "path": "~/Documents/personal/events/2025/wedding-speech.txt"},
+      {"type": "file_exists", "path": "~/Documents/personal/events/2025/wedding-guests.txt"},
+      {"type": "file_exists", "path": "~/Documents/work/speech-notes-conference.txt"}
+    ]
+  },
+  {
+    "id": "h17",
+    "category": "mixed",
+    "difficulty": "hard",
+    "instruction": "Check the potluck page in the browser and write down everything Priya's bringing in a new text file on my Desktop called priya.txt.",
+    "setup": {
+      "files": {},
+      "pages": {
+        "potluck.html": "<!doctype html>\n<html lang='en'><head><meta charset='utf-8'><title>Office winter potluck</title><style>body{font-family:sans-serif;max-width:640px;margin:2em auto;padding:0 1em}table{border-collapse:collapse}td,th{border:1px solid #bbb;padding:6px 12px;text-align:left}</style></head>\n<body>\n<h1>Office winter potluck</h1>\n<p>Friday 18 December, 12:30, meeting room 3. Please add your name next to what you are bringing.</p>\n<table>\n<tr><th>Dish</th><th>Brought by</th></tr>\n<tr><td>Hummus and pita</td><td>Tom</td></tr>\n<tr><td>Samosas (two dozen)</td><td>Priya</td></tr>\n<tr><td>Fruit salad</td><td>Priyanka</td></tr>\n<tr><td>Green salad</td><td>Lena</td></tr>\n<tr><td>Vegetable lasagna</td><td>Marco</td></tr>\n<tr><td>Mango lassi (2 jugs)</td><td>Priya</td></tr>\n<tr><td>Brownies</td><td>Tom</td></tr>\n<tr><td>Paper plates and cups</td><td>Priya</td></tr>\n<tr><td>Ice</td><td>Marco</td></tr>\n</table>\n<p>Still needed: something sweet without nuts, and napkins.</p>\n</body></html>"
+      },
+      "open": [{"app": "browser", "arg": "{BASE}/potluck.html"}]
+    },
+    "check": [
+      {"type": "file_exists", "path": "~/Desktop/priya.txt"},
+      {"type": "file_contains", "path": "~/Desktop/priya.txt", "text": "samosa"},
+      {"type": "file_contains", "path": "~/Desktop/priya.txt", "text": "mango lassi"},
+      {"type": "file_contains", "path": "~/Desktop/priya.txt", "text": "paper plates"},
+      {"type": "file_not_contains", "path": "~/Desktop/priya.txt", "text": "fruit salad"},
+      {"type": "file_not_contains", "path": "~/Desktop/priya.txt", "text": "brownies"}
+    ]
+  },
+  {
+    "id": "h18",
+    "category": "browser",
+    "difficulty": "easy",
+    "instruction": "Sign me up for the bakery's newsletter on this page. Use jordan.lee@example.com.",
+    "setup": {
+      "files": {},
+      "pages": {
+        "bakery.html": "<!doctype html>\n<html lang='en'><head><meta charset='utf-8'><title>Crumb and Crust Bakery</title><style>body{font-family:Georgia,serif;max-width:720px;margin:2em auto;padding:0 1em;line-height:1.5}form{border:1px solid #d9c9b0;padding:1em;margin:1em 0;background:#fffaf2}</style></head>\n<body>\n<h1>Crumb and Crust Bakery</h1>\n<p>Sourdough, rye and seasonal bakes from our oven on Station Road. Open Tuesday to Sunday, 7:30 to 15:00.</p>\n<h2>Pre-order a celebration cake</h2>\n<form method='post' action='{BASE}/submit/cake-order'>\n<p><label>Name <input name='name' required></label></p>\n<p><label>Cake <select name='cake' required><option value=''>Choose a cake</option><option value='chocolate'>Chocolate fudge (serves 12)</option><option value='lemon'>Lemon and poppy seed (serves 10)</option><option value='carrot'>Carrot and walnut (serves 12)</option></select></label></p>\n<p><label>Pick-up date <input name='pickup' placeholder='YYYY-MM-DD' required></label></p>\n<button type='submit'>Pre-order</button>\n</form>\n<h2>Newsletter</h2>\n<p>One email a month: new bakes, holiday opening times and the occasional recipe.</p>\n<form method='post' action='{BASE}/submit/newsletter'>\n<p><label>Email address <input type='email' name='email' required></label></p>\n<p><label><input type='checkbox' name='consent' value='yes' required> Yes, send me the monthly newsletter. I can unsubscribe at any time.</label></p>\n<button type='submit'>Subscribe</button>\n</form>\n</body></html>"
+      },
+      "open": [{"app": "browser", "arg": "{BASE}/bakery.html"}]
+    },
+    "check": [
+      {"type": "post_contains", "path": "/submit/newsletter", "text": "jordan.lee"},
+      {"type": "post_contains", "path": "/submit/newsletter", "text": "example.com"},
+      {"type": "post_contains", "path": "/submit/newsletter", "text": "consent=yes"}
+    ]
+  },
+  {
+    "id": "h19",
+    "category": "editor",
+    "difficulty": "medium",
+    "instruction": "There's a house info file in my Documents. Take out the line with the old wifi password, it doesn't work anymore, and save the file.",
+    "setup": {
+      "files": {
+        "Documents/house-info.txt": "House info for guests\n\nAddress: 22 Willow Lane\nWifi network: Willow-Home\nWifi password (old, stopped working in October): sunflower22\nWifi password: maple-river-88\nBins: green on Tuesday, black on Friday\nSpare key: with Mrs. Okafor at number 24\nHeating: thermostat in the hallway, keep it at 20\n"
+      }
+    },
+    "check": [
+      {"type": "file_not_contains", "path": "~/Documents/house-info.txt", "text": "sunflower22"},
+      {"type": "file_not_contains", "path": "~/Documents/house-info.txt", "text": "stopped working"},
+      {"type": "file_contains", "path": "~/Documents/house-info.txt", "text": "Wifi network: Willow-Home Wifi password: maple-river-88 Bins: green on Tuesday"},
+      {"type": "file_contains", "path": "~/Documents/house-info.txt", "text": "Spare key: with Mrs. Okafor at number 24"}
+    ]
+  },
+  {
+    "id": "h20",
+    "category": "files",
+    "difficulty": "hard",
+    "instruction": "Rename the three PXL photos in my Pictures folder to holiday-1.jpg, holiday-2.jpg and holiday-3.jpg, oldest first. The date is part of each file name.",
+    "setup": {
+      "files": {
+        "Pictures/PXL_20260714_093012.jpg": "placeholder photo: harbour in the morning, taken 2026-07-14\n",
+        "Pictures/PXL_20260712_181544.jpg": "placeholder photo: arrival at the beach, taken 2026-07-12\n",
+        "Pictures/PXL_20260716_120301.jpg": "placeholder photo: castle on the hill, taken 2026-07-16\n",
+        "Pictures/wallpaper.png": "placeholder image: blue gradient wallpaper\n"
+      },
+      "open": [{"app": "file manager", "arg": "~/Pictures"}]
+    },
+    "check": [
+      {"type": "file_contains", "path": "~/Pictures/holiday-1.jpg", "text": "2026-07-12"},
+      {"type": "file_contains", "path": "~/Pictures/holiday-2.jpg", "text": "2026-07-14"},
+      {"type": "file_contains", "path": "~/Pictures/holiday-3.jpg", "text": "2026-07-16"},
+      {"type": "file_absent", "path": "~/Pictures/PXL_20260712_181544.jpg"},
+      {"type": "file_absent", "path": "~/Pictures/PXL_20260714_093012.jpg"},
+      {"type": "file_absent", "path": "~/Pictures/PXL_20260716_120301.jpg"},
+      {"type": "file_exists", "path": "~/Pictures/wallpaper.png"}
+    ]
+  }
+]
