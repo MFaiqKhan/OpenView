@@ -4851,6 +4851,10 @@ class LiveSchemaTest(unittest.TestCase):
 
     def test_no_key_says_how_to_add_one(self):
         from tandem import live
+        try:
+            import google.genai  # noqa: F401
+        except ImportError:
+            self.skipTest("google-genai is not installed")
         from tandem.cloud import CloudError
         with mock.patch.object(live, "_key", return_value=None):
             with self.assertRaises(CloudError) as e:
