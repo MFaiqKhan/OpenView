@@ -302,6 +302,24 @@ def _choices(n, limit: int = 300) -> list[Node]:
     return out
 
 
+def _popup_choices(n) -> list[str]:
+    """The items of an open drop-down list that sits in its own top window of the same program."""
+    try:
+        pid = n.el.CurrentProcessId
+        root = Node(_auto()["a"].GetRootElement(), False)
+    except (AttributeError, comtypes.COMError, OSError):
+        return []
+    out = []
+    for w in root.children():
+        try:
+            if w.el.CurrentProcessId != pid:
+                continue
+        except (AttributeError, comtypes.COMError, OSError):
+            continue
+        out += [c.text(uia.NAME).strip()[:100] for c in _choices(w) if c.kind() == "ListItem"]
+    return out
+
+
 def options(el: Element) -> tuple[list[str], str]:
     """All choices of a drop-down and the one that is chosen now."""
     n = Node(el.acc.el, False) if isinstance(el.acc, Node) else el.acc   # fresh, not what was read before
@@ -315,6 +333,8 @@ def options(el: Element) -> tuple[list[str], str]:
                 for _ in range(10):
                     time.sleep(0.05)
                     items = [c.text(uia.NAME).strip()[:100] for c in _choices(Node(n.el, False))]
+                    if not any(items):
+                        items = _popup_choices(n)       # Chromium draws the open list in a window of its own
                     if any(items):
                         break
             except (comtypes.COMError, OSError):
