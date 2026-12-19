@@ -131,7 +131,9 @@ def editor():
     text = next((t for c in ("utf-8", "cp1252") if (t := got.decode(c, "ignore")).count("€")), "")   # Notepad keeps the old encoding of a file
     check("ctrl+s saves it", text.replace("\r\n", "\n") == want, repr(got))
     said = do(a, {"action": "save_as", "path": "~/Documents/list copy.txt"})
-    check("save_as goes through the Save window", said.startswith("saved as") and Path(HOME, "Documents/list copy.txt").exists(), said)
+    ok_ = said.startswith("saved as") and Path(HOME, "Documents/list copy.txt").exists()
+    check("save_as goes through the Save window", ok_, said if ok_ else
+          f"{said} | front {front()!r} | " + "; ".join(f"{e.role} {e.name!r}" for e in b.snapshot()[:40]))
     shot("saved-as")
     said = do(a, {"action": "open_app", "app": "text editor"})
     until(lambda: front().startswith("Untitled"))
