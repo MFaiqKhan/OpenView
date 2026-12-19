@@ -44,7 +44,7 @@ bash scripts/install.sh       # checks your system, asks before sudo, adds OpenV
 
 Then open **OpenView** from the app menu. A welcome window sets up the model, the microphone and the voice.
 
-**Windows 10 / 11** (early: tested under Wine, not yet on a real Windows PC; needs [Python 3.12+](https://www.python.org/downloads/windows/))
+**Windows 10 / 11** (early: its desktop test passes on a real Windows machine in CI, but nobody has used it day to day yet; needs [Python 3.12+](https://www.python.org/downloads/windows/))
 
 1. Download the code: **Code → Download ZIP** at the top of this page, and unzip it (or `git clone` it).
 2. Double-click `scripts\start-windows.bat`. The first run installs everything into a folder next to it and asks once for your model's key.
@@ -145,7 +145,7 @@ It still makes mistakes. Twice in these tests it bought or sent something that w
 
 ## Limits
 
-- Early software. The main platform is KDE Plasma 6 on Wayland. **Windows has only been tested under Wine**, never on a real Windows PC.
+- Early software. The main platform is KDE Plasma 6 on Wayland. **Windows is early**: the automated desktop test (Notepad, Save dialog, the island, a web form in Edge, recycle bin, undo) passes on GitHub's Windows machine on every push, but no full tasks with a model have run there yet.
 - One step takes 1–5 seconds, depending on the model. Live mode sees 1 frame a second, not 30. Fast action games need a built-in player (Tetris has one).
 - While OpenView speaks, the microphone is muted, so say "stop" after it finishes, or press Stop.
 - Known problems: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).

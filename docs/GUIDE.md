@@ -316,7 +316,7 @@ Do not run the test desktop in any other way. A separate home folder is not enou
 
 ## Limits
 
-- Tested on one Linux machine, and for Windows only under Wine. GNOME and other compositors are not supported.
+- Tested on one Linux machine; for Windows under Wine and by the automated desktop test on GitHub's Windows machine (`.github/workflows/windows.yml`). GNOME and other compositors are not supported.
 - It knows file manager, text editor, browser and LibreOffice best. Other programs work as far as their accessibility tree tells what is on the screen; the rest is read from the picture, as words.
 - A model that gets no pictures (the text-only cloud models) cannot judge photos or drawings.
 - Typing on your keyboard does not pause it (Wayland gives no way to see that without root; on Windows it is not built yet). Moving the mouse does. If another window comes to the front, it stops and looks again before it types.
