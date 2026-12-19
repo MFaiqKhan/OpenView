@@ -62,3 +62,7 @@ Written on 16 December 2026 and tested only under Wine (Proton 11), never on a r
 ## macOS
 
 Nothing but the trash code exists, and that is untested. Needed: ScreenCaptureKit, CGEvent, the Accessibility API with its roles mapped to the names in `tandem/elements.py`, `open` for apps, TextEdit steps in `tandem/hands.py`, an NSPanel, CoreAudio.
+
+## Windows
+
+- **Edge drop-downs do not list their choices.** On a real Windows machine (GitHub's Windows runner) the choices of a web page's drop-down in Edge are not read, neither closed nor opened. Choosing still works: OpenView steps through it with the arrow keys and watches the value. The model just does not see the list in advance.
