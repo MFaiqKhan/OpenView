@@ -48,7 +48,8 @@ HAND_STILL = 2.0      # seconds without a person's mouse movement before OpenVie
 class Options:
     mode: str = "drive"            # guide: show only, never act; drive: act
     speed: str = "default"
-    max_steps: int = 25
+    max_steps: int = 25         # a soft cap: past it the task goes on while its steps still change something (user, 19 December 2026)
+    hard_steps: int = 300       # the real end, so that a model that runs wild cannot spend the user's money for ever
     nobody_there: bool = False     # an unattended run: "show me how" is done, not taught (nobody watches the pointer)
     done_check: bool = True        # X2 on/off (for the evaluation)
     retries_after_failed_check: int = 2
@@ -1275,6 +1276,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands):
                 text = repaired
             if el is not None and el.role in ("entry", "text", "combo box") and el.box[3] <= 48 and not el.page and not self._file_dialog and re.fullmatch(r"~(/[^\n]*)?", text.strip()):
                 full = osp.expand(text.strip(), self.home)      # a setting of a program: only shells and file dialogs know what ~ means
+                full = full.replace("/", "\\") if osp.WINDOWS else full     # and a Windows program wants its own slash
                 self._repairs.append({"typed": text, "used": full})
                 text = full
             if osp.WINDOWS and self._file_dialog and osp.is_path(text) and (el is None or el.role == "entry"):
@@ -2040,7 +2042,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands):
         t_task = time.time()
         if timed:
             self.on_timer(self._deadline, timed)
-        limit = max(self.o.max_steps, min(600, int(timed * 2) + 25)) if timed else self.o.max_steps
+        limit = max(self.o.max_steps, min(600, int(timed * 2) + 25)) if timed else max(self.o.max_steps, self.o.hard_steps)
         retries, looked = self.o.retries_after_failed_check, False
         last_sig, same = None, 0
         changed_last = True
@@ -2053,6 +2055,14 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands):
             if self.stop_event.is_set():
                 result["status"] = "stopped"
                 break
+            if not timed and step > self.o.max_steps:
+                recent = history[-10:]
+                idle = sum(("(screen did not change)" in h or "-> NOT" in h or "-> error" in h) for h in recent)
+                if len(recent) >= 10 and idle >= 7:      # past the soft cap only real progress keeps it going
+                    result["status"] = "stuck"
+                    break
+                if (step - 1) % self.o.max_steps == 0:
+                    self.on_status("acting", f"Still working, step {step}")
             if (self._deadline is not None and time.time() >= self._deadline
                     and (self._played or time.time() >= t_task + timed + 180)):
                 # getting to the game (slow pages, loading screens, dialogs) does not use up the time the user asked
@@ -2301,14 +2311,19 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands):
             tried[here] = tried.get(here, 0) + 1
             lately.append(sig)
             del lately[:-8]
-            seesaw = len(lately) >= 6 and len(set(lately[-6:])) == 2 and lately[-1] == lately[-3] == lately[-5] and lately[-2] == lately[-4] == lately[-6] \
+            # A/B three times, or a round of 3-4 different steps twice (open the sort menu, Price, Escape; again ...)
+            cycle = next((n for n in (2, 3, 4) if len(lately) >= max(6, 2 * n) and len(set(lately[-n:])) == n
+                          and all(lately[-1 - i] == lately[-1 - i - n] for i in range(max(6, 2 * n) - n))), 0)
+            seesaw = bool(cycle) \
                 and all(json.loads(x).get("action") in ("focus_window", "click", "right_click", "double_click", "scroll", "type")
                         or (json.loads(x).get("action") == "key" and (json.loads(x).get("keys") or "").lower() == "escape" and not self._game_seen)
-                        for x in set(lately[-2:]))   # of the keys only Escape (open, close, open ...): games press Left, Right, Left, and undo between tries is fine
+                        for x in set(lately[-cycle:] if cycle else []))   # of the keys only Escape (open, close, open ...): games press Left, Right, Left, and undo between tries is fine
             undoing = a == "key" and (act.get("keys") or "").lower().replace(" ", "") in ("ctrl+z", "ctrl+y", "ctrl+shift+z") and len(lately) >= 6 and len(set(lately[-6:])) == 1
             if seesaw or undoing:
+                round_ = lately[-cycle:] if cycle else []
                 lately.clear()
-                why = ("you went back and forth between the same two steps three times. What both places show is in EARLIER WINDOWS; "
+                why = ("you repeated the same steps over and over (" + " / ".join(json.loads(x).get("action", "") for x in round_) + "). "
+                       "What those places show is in EARLIER WINDOWS; "
                        "decide from that and do the next step of GOAL") if seesaw else \
                       ("undo was pressed 6 times in a row. Undo goes back one small step at a time. If a file got unwanted changes, "
                        "close it without saving (or File > Reload) instead, then go on")

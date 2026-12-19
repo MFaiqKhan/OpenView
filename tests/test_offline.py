@@ -1314,7 +1314,8 @@ class CloudTest(unittest.TestCase):
                 cloud.make_brain("deepseek")
         finally:
             os.environ.pop("TANDEM_SERVICE")
-        self.assertEqual(oct(cloud.services_dir().joinpath("numes.key").stat().st_mode & 0o777), "0o600")
+        if sys.platform != "win32":       # Windows keeps a user's files private by their folder, not by mode bits
+            self.assertEqual(oct(cloud.services_dir().joinpath("numes.key").stat().st_mode & 0o777), "0o600")
         # all refuse: the last refusal is told, never a key
         self.got, self.replies = [], [(402, "{}"), (401, "{}")]
         with self.assertRaises(cloud.CloudError) as e:
@@ -2092,11 +2093,14 @@ class TypedTest(unittest.TestCase):
         import pty
         import subprocess
         code = ("import sys, threading, time; sys.path.insert(0, %r); from tandem.term import Typed\n"
-                "t = Typed(); threading.Timer(1.0, lambda: t.log('  OpenView: done')).start()\n"
+                "t = Typed(); print('READY', flush=True); threading.Timer(1.0, lambda: t.log('  OpenView: done')).start()\n"
                 "for line in t: print('GOT', repr(line), flush=True)") % str(Path(__file__).resolve().parent.parent)
         me, other = pty.openpty()
         p = subprocess.Popen([sys.executable, "-c", code], stdin=other, stdout=other, stderr=other, close_fds=True, env={**os.environ, "TERM": "xterm"})
         os.close(other)
+        seen, t0 = b"", time.time()
+        while b"READY" not in seen and time.time() - t0 < 30:      # Python can take long to start on a busy machine
+            seen += os.read(me, 4096)
         time.sleep(0.6)
         os.write(me, b"open the current ")
         time.sleep(1.0)
@@ -3214,6 +3218,7 @@ class PointingTest(unittest.TestCase):
             self.assertEqual((b.at, b.end), ((min(ids) - 1, 0), end))        # not into the paragraph after them
 
 
+@unittest.skipIf(sys.platform == "win32", "GTK menus: Linux only")
 class OldMenuTest(unittest.TestCase):
     """GIMP 2 (GTK 2) never says that the entries of an open menu are showing."""
 
@@ -3423,6 +3428,7 @@ class SidePanelTest(unittest.TestCase):
             self.assertEqual(b.picked, want.lstrip("#").lower() if want[0] == "#" else want, said)
             self.assertIn("chose", said)
 
+    @unittest.skipIf(sys.platform == "win32", "GTK's file dialogs: Linux only")
     def test_a_drop_down_that_does_not_take_the_keyboard(self):
         """GTK's file dialogs: the arrow keys would go to the name of the file, and the closed drop-down carries the name of its choice."""
         from tandem import a11y
@@ -4089,12 +4095,14 @@ class PhoneTest(unittest.TestCase):
     def test_pairing_is_kept_private_and_a_new_code_unpairs(self):
         a = self.ph.pairing()
         self.assertEqual(self.ph.pairing(), a)
-        self.assertEqual(os.stat(self.ph.PAIR).st_mode & 0o777, 0o600)
+        if sys.platform != "win32":       # Windows keeps a user's files private by their folder, not by mode bits
+            self.assertEqual(os.stat(self.ph.PAIR).st_mode & 0o777, 0o600)
         self.assertNotEqual(self.ph.pairing(new=True)["key"], a["key"])
         f1 = self.ph.certificate("192.168.1.20")
         self.assertEqual(self.ph.certificate("192.168.1.20"), f1)
         self.assertNotEqual(self.ph.certificate("192.168.1.21"), f1)     # a new address, a new certificate
-        self.assertEqual(os.stat(self.ph.KEY).st_mode & 0o777, 0o600)
+        if sys.platform != "win32":
+            self.assertEqual(os.stat(self.ph.KEY).st_mode & 0o777, 0o600)
 
     def test_only_the_local_network(self):
         for ip in ("127.0.0.1", "192.168.1.5", "10.0.0.9", "172.20.1.1", "100.101.2.3", "::1", "fe80::1%wlan0", "::ffff:192.168.1.5"):
@@ -4509,6 +4517,7 @@ class RealDeskFixesTest(unittest.TestCase):
         self.assertTrue(MANY_ITEMS.search("Order everything on 'order list.txt' in exactly the quantities on the list"))
         self.assertFalse(MANY_ITEMS.search("order two more tins of paint"))
 
+    @unittest.skipIf(sys.platform == "win32", "the keyboard light is read from Linux's /sys")
     def test_caps_lock_is_switched_off_while_typing_letters(self):
         from tandem.backends import wayland
         sent = []
@@ -4601,6 +4610,7 @@ class GimpConsoleTest(unittest.TestCase):
         self.assertNotEqual(gate("Fill it green").decide(dict(step, text="rm -r x"), target=el(3, "terminal", ""), app="konsole").kind, safety.ALLOW)
 
 
+@unittest.skipIf(sys.platform == "win32", "spreadsheet cells are read through Linux's accessibility bus")
 class CopySlipTest(unittest.TestCase):
     def test_a_respelt_copy_is_reported(self):
         from tandem import sheets
@@ -4751,6 +4761,7 @@ class GameMouseTest(unittest.TestCase):
         self.assertTrue(forms and "times" in forms[0]["required"])
 
 
+@unittest.skipIf(sys.platform == "win32", "systemd scopes: Linux only")
 class OwnScopeTest(unittest.TestCase):
     def test_programs_get_their_own_scope_or_stay_as_they_were(self):
         import os
@@ -4787,3 +4798,35 @@ class NamedCommandTest(unittest.TestCase):
         for c in ("git push --force", "git commit -m x", "sudo git push", "rm -rf x", "git push | tee log", "git reset --hard"):
             self.assertFalse(n(c, g), c)
         self.assertTrue(n('git commit -m "a b" && git push', "commit the change and push it"))
+
+
+class RoundTripLoopTest(unittest.TestCase):
+    """Google Flights, 19 December 2026: open the sort menu, Price, Escape, five times over, until the steps ran out."""
+
+    def test_a_round_of_three_steps_is_stopped(self):
+        els = [el(1, "push button", "Sorted by top flights"), el(2, "menu item", "Price"), el(3, "text", "Note", box=(10, 10, 200, 24))]
+        round_ = [{"action": "click", "id": 1}, {"action": "click", "id": 2}, {"action": "key", "keys": "Escape"}]
+        a, b, brain, r = run(round_ * 3 + [{"action": "done", "summary": "x"}], els=els)
+        self.assertTrue(any("repeated the same steps" in s for s in brain.seen), brain.seen[-1][-600:])
+
+
+class SoftStepCapTest(unittest.TestCase):
+    """User, 19 December 2026: no fixed number of steps, a soft cap."""
+
+    def test_work_goes_on_past_the_soft_cap(self):
+        field = el(1, "text", "Note", box=(10, 10, 200, 24))
+        script = [{"action": "type", "id": 1, "text": f"line {i}"} for i in range(8)] + [{"action": "done", "summary": "x"}]
+        a, b, brain, r = run(script, els=[field], max_steps=3)
+        self.assertNotEqual(r["status"], "step-limit")
+        self.assertEqual(len([d for d in b.did if d[0] == "type"]), 8)
+
+    def test_a_stuck_task_ends_after_the_soft_cap(self):
+        a, b, brain, r = run([{"action": "click", "id": 1}] * 60, els=[el(1, "push button", "Search")], max_steps=3)
+        self.assertEqual(r["status"], "stuck")
+        self.assertLess(len(brain.seen), 30)
+
+    def test_tests_keep_an_exact_limit(self):
+        field = el(1, "text", "Note", box=(10, 10, 200, 24))
+        script = [{"action": "type", "id": 1, "text": f"line {i}"} for i in range(8)] + [{"action": "done", "summary": "x"}]
+        a, b, brain, r = run(script, els=[field], max_steps=3, hard_steps=3)
+        self.assertEqual(r["status"], "step-limit")

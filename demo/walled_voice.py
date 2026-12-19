@@ -24,7 +24,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from showcase2 import CLOSE_JS, VOICE_SCENES, VMIC_SINK, VMIC_SOURCE, make_speech  # noqa: E402
+from showcase2 import CLOSE_JS, VOICE_SCENES, WORK_SCENES, VMIC_SINK, VMIC_SOURCE, make_speech  # noqa: E402
 from tandem.sandbox import Sandbox  # noqa: E402
 
 SPEAKERS = "openview_demo_speakers"
@@ -39,7 +39,7 @@ def main():
     a = p.parse_args()
     out = Path(a.out).resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
-    scenes = [s for s in VOICE_SCENES if not a.only or s["key"] in a.only.split(",")]
+    scenes = [s for s in VOICE_SCENES + WORK_SCENES if not a.only or s["key"] in a.only.split(",")]
     said = make_speech(["OpenView, stop."] + [s["task"] for s in scenes] + [s["cut_in"][2] for s in scenes if s.get("cut_in")]
                        + [s["answer"] for s in scenes if s.get("answer")])
     if said is None:
@@ -134,6 +134,10 @@ def main():
         time.sleep(3)
         for s in scenes:
             n = len(lines)
+            for rel, body in (s.get("files") or {}).items():      # the scene's own files, in the walled home
+                f = Path.home() / rel
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_text(body)
             quiet_wait()
             t0 = time.time()
             with marks.open("a") as f:
@@ -164,6 +168,9 @@ def main():
                 print(f"[demo] {s['key']} still running after {s['limit']} s, going on", flush=True)
                 say("OpenView, stop.")
                 time.sleep(4)
+            if s.get("check"):
+                r = subprocess.run(["bash", "-c", s["check"]], capture_output=True, text=True, env=env)
+                print(f"[demo] check {s['key']}: {(r.stdout + r.stderr).strip()}", flush=True)
             time.sleep(a.pause + 2)
             close_windows()
         time.sleep(2)

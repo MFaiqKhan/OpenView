@@ -9,7 +9,6 @@ typed in a terminal and never shown.
 """
 from __future__ import annotations
 
-import fcntl
 import json
 import os
 import shutil
@@ -163,6 +162,27 @@ def notify(text: str):
 
 
 # ---------- running copy ----------
+def _lock(f):
+    """Hold the lock file, or OSError if another copy holds it (flock on Linux, msvcrt on Windows)."""
+    if os.name == "nt":
+        import msvcrt
+        f.seek(0)
+        msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def _unlock(f):
+    if os.name == "nt":
+        import msvcrt
+        f.seek(0)
+        msvcrt.locking(f.fileno(), msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+        fcntl.flock(f, fcntl.LOCK_UN)
+
+
 PID = DATA / "tandem" / "app.pid"
 
 
@@ -173,8 +193,8 @@ def running_pid() -> int | None:
         return None
     with open(lockf, "a") as f:
         try:
-            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            fcntl.flock(f, fcntl.LOCK_UN)
+            _lock(f)
+            _unlock(f)
             return None                    # nobody holds it
         except OSError:
             pass
@@ -196,7 +216,7 @@ def claim_running():
     LOG.parent.mkdir(parents=True, exist_ok=True)
     lock = open(LOG.parent / "app.lock", "w")
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        _lock(lock)
     except OSError:
         lock.close()
         return None
@@ -255,13 +275,15 @@ def run_app():
     LOG.parent.mkdir(parents=True, exist_ok=True)
     lock = open(LOG.parent / "app.lock", "w")
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        _lock(lock)
     except OSError:
         pid = running_pid()
         shown = False
         if pid and pid > 0:
             import signal
             try:
+                if not hasattr(signal, "SIGUSR1"):
+                    raise OSError("no SIGUSR1 on Windows")
                 os.kill(pid, signal.SIGUSR1)   # the running one shows its island again
                 shown = True
             except OSError:

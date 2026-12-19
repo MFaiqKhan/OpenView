@@ -99,6 +99,58 @@ REAL_SCENES = [
 ]
 
 # spoken through a virtual microphone (--voice): what a person would say, wake word first
+CHECKOUT_PY = """\"\"\"Prices for a small online shop.\"\"\"
+
+
+def subtotal(items):
+    \"\"\"items: list of (price, quantity).\"\"\"
+    return sum(price * qty for price, qty in items)
+
+
+def apply_discount(amount, percent):
+    \"\"\"A 20 percent discount on 50.00 gives 40.00.\"\"\"
+    return round(amount - percent, 2)
+
+
+def total(items, percent=0, shipping=4.99):
+    \"\"\"Shipping is free from 50.00 after the discount.\"\"\"
+    after = apply_discount(subtotal(items), percent)
+    return round(after + (0 if after >= 50 else shipping), 2)
+"""
+TEST_PY = """import unittest
+
+from checkout import apply_discount, subtotal, total
+
+
+class CheckoutTest(unittest.TestCase):
+    def test_subtotal(self):
+        self.assertEqual(subtotal([(10.0, 2), (5.5, 1)]), 25.5)
+
+    def test_discount(self):
+        self.assertEqual(apply_discount(50.0, 20), 40.0)
+
+    def test_free_shipping(self):
+        self.assertEqual(total([(30.0, 2)], percent=10), 54.0)
+
+    def test_paid_shipping(self):
+        self.assertEqual(total([(12.0, 1)]), 16.99)
+
+
+if __name__ == "__main__":
+    unittest.main()
+"""
+WORK_SCENES = [
+    dict(key="flights", title="Compares flights, writes it down",
+         task="OpenView, find the three cheapest one-way flights from London to New York on January 9 on Google Flights, "
+              "and write them in a new note in the text editor with the airline, times and price. Don't book anything.",
+         limit=420, answer="Yes."),
+    dict(key="fixtest", title="Fixes a failing test",
+         task="OpenView, open the shop project in VS Code, run its tests, and fix the code so they all pass.",
+         limit=420, answer="Yes.",
+         files={"Projects/shop/checkout.py": CHECKOUT_PY, "Projects/shop/test_checkout.py": TEST_PY},
+         check="cd ~/Projects/shop && python3 -m unittest -q 2>&1 | tail -1"),
+]
+
 VOICE_SCENES = [
     dict(key="minecraft", title="Plays Minecraft by itself",
          task="OpenView, open Minecraft Classic in Chrome, start a game, walk forward a little and place a few blocks.", limit=320),
@@ -256,7 +308,7 @@ def main():
         return 1
     out = Path(a.out).resolve()
     out.parent.mkdir(parents=True, exist_ok=True)
-    pool = VOICE_SCENES if a.voice else REAL_SCENES if a.real else SCENES
+    pool = VOICE_SCENES + WORK_SCENES if a.voice else REAL_SCENES if a.real else SCENES
     scenes = [s for s in pool if not a.only or s["key"] in a.only.split(",")]
     said = {}
     if a.voice:

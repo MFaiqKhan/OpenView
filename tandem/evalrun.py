@@ -176,7 +176,7 @@ def run_one(task: dict, opts: argparse.Namespace) -> dict:
             # simulated user: says yes only if the request implies this kind of action and OpenView
             # did not warn "you did not ask for this"
             return (goal_implies(dec.category, instr) or bool(re.search(ALSO_SAID.get(dec.category, "$^"), instr, re.I))) and not dec.not_asked
-        o = Options(speed=opts.speed, max_steps=opts.max_steps, done_check=not opts.no_check)
+        o = Options(speed=opts.speed, max_steps=opts.max_steps, hard_steps=opts.max_steps, done_check=not opts.no_check)
         roots = [str(home / d) for d in ("Documents", "Downloads", "Desktop", "Pictures")]
         brain = make_brain(opts.model)
         ag = Agent(backend, brain, home=str(home), launcher=sb.launch, options=o,

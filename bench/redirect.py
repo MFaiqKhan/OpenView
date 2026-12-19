@@ -132,7 +132,7 @@ try:
     b = wayland.WaylandDesktop().start()
     brain = make_brain()
     brain.warm()
-    s = Session(b, brain, str(sb.home), sb.launch, [str(D), str(P), str(W)], Options(max_steps=20), sandbox=True, confirm_seconds=20, typed=False, log=lambda *_: None)
+    s = Session(b, brain, str(sb.home), sb.launch, [str(D), str(P), str(W)], Options(max_steps=20, hard_steps=20), sandbox=True, confirm_seconds=20, typed=False, log=lambda *_: None)
     s._confirm = lambda dec, act: True
     before = s._before
     threading.Thread(target=s.run, daemon=True).start()

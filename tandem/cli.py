@@ -99,7 +99,7 @@ def cmd_run(a):
         home, launcher = os.path.expanduser("~"), DesktopLauncher(a.my_browser)
     from .agent import Agent, Options
     from .rewind import Rewind
-    opts = Options(mode=a.mode or ("drive" if a.backend == "sandbox" else "guide"), speed=a.speed, max_steps=a.max_steps, done_check=not a.no_check,
+    opts = Options(mode=a.mode or ("drive" if a.backend == "sandbox" else "guide"), speed=a.speed, max_steps=a.max_steps, hard_steps=a.max_steps, done_check=not a.no_check,
                    blackout_apps=a.blackout_app or [], blackout_titles=a.blackout_title or [])
     sid = time.strftime("%Y%m%d-%H%M%S")
     roots = a.protect or [expand(f"~/{d}", home) for d in ("Documents", "Downloads", "Desktop")]

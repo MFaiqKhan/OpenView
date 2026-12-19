@@ -177,7 +177,7 @@ while queue:
     time.sleep(1.5)
     ov.send(heard="", state="thinking", text="Reading the window", busy=True)
     roots = [str(ROOT / s) for s in SUBS]
-    opts = Options(max_steps=a.max_steps)
+    opts = Options(max_steps=a.max_steps, hard_steps=a.max_steps)
     opts.blackout_pids = list(user_pids)
     ag = Agent(b, brain, home=str(HOME), launcher=launcher, options=opts,
                rewind=Rewind(f"real-{task['id']}-{int(time.time())}", roots), on_confirm=confirm, allowed_roots=roots)

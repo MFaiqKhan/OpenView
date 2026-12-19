@@ -76,7 +76,7 @@ def main() -> dict:
         ag_.scan_screen = lambda els: safety.ScreenFlags()
     backend = X11Desktop(frame_width=JOB.get("frame_width", 1280)).start()
     brain = cloud.make_brain(JOB["model"])
-    o = Options(max_steps=JOB["max_steps"], record_frames=JOB.get("frames", False), nobody_there=True)
+    o = Options(max_steps=JOB["max_steps"], hard_steps=JOB["max_steps"], record_frames=JOB.get("frames", False), nobody_there=True)
     roots = [home]
     places = [p for p in (f"{home}/{d}" for d in ("Documents", "Downloads", "Desktop", "Pictures")) if os.path.isdir(p)]
     ag = Agent(backend, brain, home=home, launcher=DesktopLauncher(True, OUT.with_suffix(".apps.log")), options=o,

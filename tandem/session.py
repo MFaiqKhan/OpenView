@@ -642,7 +642,7 @@ class Session:
                 "stopped": "Stopped.",
                 "paused-by-user": "I stopped because you took over.",
                 }.get(st, "I got stuck, so I stopped." if st == "stuck" else
-                     f"I used all my {r.get('steps', 'allowed')} steps before it was done, so I stopped." if st == "step-limit"
+                     f"I stopped after {r.get('steps', 'many')} steps without finishing; tell me how to go on, or give the task again." if st == "step-limit"
                      else f"Something went wrong: {r.get('error', st)}")
         if text and text[-1] not in ".!?":
             text += "."
