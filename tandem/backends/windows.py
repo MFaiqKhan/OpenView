@@ -229,6 +229,11 @@ class WindowsDesktop(Backend):
             # If not, join the input of the program in front for a moment.
             self._send([INPUT(0, _U(mi=MOUSEINPUT()))])
             if not u32.SetForegroundWindow(h):
+                # the usual way around the foreground lock: a tap of Alt counts as the user's own key
+                self._send([INPUT(1, _U(ki=KEYBDINPUT(0x12, 0, 0, 0, 0))), INPUT(1, _U(ki=KEYBDINPUT(0x12, 0, 2, 0, 0)))])
+                if u32.SetForegroundWindow(h):
+                    time.sleep(0.05)
+                    continue
                 now = u32.GetForegroundWindow() or 0
                 me, other = w32.kernel32.GetCurrentThreadId(), u32.GetWindowThreadProcessId(now, None) if now else 0
                 if other and other != me and not u32.IsHungAppWindow(wt.HWND(now)) and u32.AttachThreadInput(me, other, True):

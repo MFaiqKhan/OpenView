@@ -306,6 +306,24 @@ def options(el: Element) -> tuple[list[str], str]:
     """All choices of a drop-down and the one that is chosen now."""
     n = Node(el.acc.el, False) if isinstance(el.acc, Node) else el.acc   # fresh, not what was read before
     items = [c.text(uia.NAME).strip()[:100] for c in _choices(n)]
+    if not any(items) and isinstance(n, Node):
+        # Edge and Chrome list a <select>'s choices only while it is open: open it, read them, close it again
+        ex = n.pattern("expand")
+        if ex is not None:
+            try:
+                ex.Expand()
+                for _ in range(10):
+                    time.sleep(0.05)
+                    items = [c.text(uia.NAME).strip()[:100] for c in _choices(Node(n.el, False))]
+                    if any(items):
+                        break
+            except (comtypes.COMError, OSError):
+                pass
+            finally:
+                try:
+                    ex.Collapse()
+                except (comtypes.COMError, OSError):
+                    pass
     return [x for x in items if x], (_value(n, "combo box") or "").strip()[:100]
 
 

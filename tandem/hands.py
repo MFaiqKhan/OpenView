@@ -417,6 +417,21 @@ class Hands:
         if el.role != "combo box":
             return f"NOT done: {el.role} {el.name!r} is not a drop-down"
         opts, now = a11y.options(el)
+        if not opts and osp.WINDOWS and now and want and a11y.focus(el):
+            # its choices cannot be read: step through them with the arrow keys and watch the value
+            self.b.key("Home")
+            seen = []
+            for _ in range(60):
+                time.sleep(0.12)
+                now = a11y.options(el)[1]
+                if pick_option([now], want) == 0:
+                    self._last_app = el.app
+                    return f"chose {now!r} in {el.name!r}"
+                if now in seen:
+                    break
+                seen.append(now)
+                self.b.key("Down")
+            return f"error: {el.name!r} has no choice {want!r}. Its choices: {' / '.join(seen)[:400]}"
         if not opts:
             self._click_el(el)
             return f"opened {el.name!r}; its choices are listed in ELEMENTS now, click the right one"
