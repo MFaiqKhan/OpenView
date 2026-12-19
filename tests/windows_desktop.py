@@ -346,7 +346,7 @@ try:
         try:
             {"editor": editor, "panel": panel, "web": web, "files": files}[part]()
         except Exception:  # noqa: BLE001
-            check(f"{part} runs to the end", False)
+            check(f"{part} runs to the end", False, traceback.format_exc()[-700:].replace("\n", " | "))
             traceback.print_exc(file=sys.stdout)
 finally:
     b.stop()
