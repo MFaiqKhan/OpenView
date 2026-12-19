@@ -143,7 +143,7 @@ WORK_SCENES = [
     dict(key="flights", title="Compares flights, writes it down",
          task="OpenView, find the three cheapest one-way flights from London to New York on January 9 on Google Flights, "
               "and write them in a new note in the text editor with the airline, times and price. Don't book anything.",
-         limit=420, answer="Yes."),
+         limit=600, answer="Yes."),
     dict(key="fixtest", title="Fixes a failing test",
          task="OpenView, open the shop project in VS Code, run its tests, and fix the code so they all pass.",
          limit=420, answer="Yes.",

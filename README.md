@@ -32,7 +32,9 @@ With a free model that sees one still picture per step, not live video. Details 
 
 </div>
 
-## Quick start
+## Install
+
+**Linux** (KDE Plasma 6, Wayland or X11; Python 3.12+)
 
 ```bash
 git clone https://github.com/MFaiqKhan/OpenView.git
@@ -40,16 +42,24 @@ cd OpenView
 bash scripts/install.sh       # checks your system, asks before sudo, adds OpenView to the app menu
 ```
 
-Open **OpenView** from the app menu. A welcome window sets up the model, the microphone and the voice. Then say:
+Then open **OpenView** from the app menu. A welcome window sets up the model, the microphone and the voice.
+
+**Windows 10 / 11** (early: tested under Wine, not yet on a real Windows PC; needs [Python 3.12+](https://www.python.org/downloads/windows/))
+
+1. Download the code: **Code → Download ZIP** at the top of this page, and unzip it (or `git clone` it).
+2. Double-click `scripts\start-windows.bat`. The first run installs everything into a folder next to it and asks once for your model's key.
+
+**Then just talk:**
 
 > **"OpenView, open the text editor and write a shopping list."**
 
-Needs KDE Plasma 6 (Wayland; X11 works with fewer tests) and Python 3.12+. Windows: see the [guide](docs/GUIDE.md#windows).
+Stop any time: say "stop", press the Stop button, Meta+Shift+Esc (Win+Shift+Esc on Windows), or touch the mouse. More in the [guide](docs/GUIDE.md).
 
 ## What it can do
 
 | | |
 |---|---|
+| <img src="docs/media/flights.gif" width="420"> | **Research on real websites.** "Find the three cheapest flights from London to New York and write them in a note." It searched Google Flights, read the cheapest list and saved the note. Nothing booked. |
 | <img src="docs/media/email.gif" width="420"> | **Real work in real apps.** It found a CV and notes, wrote a job application in Gmail, attached the CV and sent it. |
 | <img src="docs/media/change-mind.gif" width="420"> | **Change your mind mid-task.** Say "Actually, make it about the sea" while it works. It drops the old plan at once. |
 | <img src="docs/media/shop.gif" width="420"> | **It shops, you pay.** It filled an Amazon cart and stopped before checkout. Paying, sending and deleting need your yes. |
