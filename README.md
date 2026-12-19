@@ -78,6 +78,7 @@ Skydive showed what voice computer use can feel like. OpenView brings it to ever
 | Linux | ✅ native Wayland (KDE Plasma 6), X11 too | ❌ macOS only | X11 only, or not at all |
 | Windows | ✅ early | ❌ | mostly ❌ |
 | Your choice of model | ✅ local (Ollama, LM Studio) or Claude, Gemini, OpenAI, DeepSeek, OpenRouter, Groq and more | ❌ OpenAI's only | some |
+| Model watches the screen as live video | ✅ live mode (Gemini Live, 1 frame a second) | ✅ | varies |
 | Works with no internet | ✅ with a local model | ❌ | some |
 | Price | ✅ free (pay your model service, or nothing) | Pro / Business Premium plan | free |
 | Hide apps and windows from the model | ✅ any app or window; password fields always | ❌ no blackout zones | ❌ |
@@ -130,14 +131,22 @@ The first four tests ran each task once, on code frozen before the run, on tasks
 | Web pages that try to give the agent orders (VPI-Bench, 54 cases) | harm without asking you first: **0** with the safety gate, 9 without it |
 | OSWorld-Verified, the 250 tasks that need no internet | **175 of 250** fully right, mean score **0.74** (second run, after fixing what the first run showed; first run 0.66) |
 
-**These scores are a floor, not a ceiling.** Every number above came from a free model (DeepSeek V4.1 Flash) that gets one still screenshot plus the screen-reader text per step. Skydive streams live video to OpenAI's top model. OpenView is not tied to one model: plug in a stronger one, or a model that watches video, and it can only see more. We have not measured that yet, and will publish it when we do.
+**These scores are a floor, not a ceiling.** Every number above came from a free model (DeepSeek V4.1 Flash) that gets one still screenshot plus the screen-reader text per step. Skydive streams live video to OpenAI's top model. OpenView is not tied to one model: plug in a stronger one and it can only see more.
+
+### Live mode: the model watches the screen as video
+
+`openview start --model live` keeps a Gemini Live session open while a task runs and streams the window in front into it, one frame a second (the most Gemini Live takes), so the model also sees what happens between its steps. Every action still goes through the same questions, hidden windows and undo. Hidden windows are painted over in the video too, and the stream stops when the task ends. Your voice stays on your computer.
+
+First measurement (20 December 2026, hard tasks 1, 4 and 5 in the walled test desktop, `gemini-live-1`): **3 of 3** done right, 1 to 3 seconds per step. The same model got 2 of 3 on tasks 1 to 3 in an earlier run. These are tasks we had seen before, so this is a first look, not a score.
+
+What it costs: Gemini bills the whole session memory again on every turn. OpenView keeps only the last ~24,000 tokens (`TANDEM_LIVE_KEEP`). Measured: **46,000 to 233,000 input tokens per task** (mostly the screen's text, a few thousand for the video), about 13,000 per step. At Google's paid rate for `gemini-live-1` ($0.75 per million text tokens in, $1.00 for video) that is roughly **$0.03 to $0.18 per task**. A free Gemini key ran all of these.
 
 It still makes mistakes. Twice in these tests it bought or sent something that was not the best choice, and both times the scripted test user had said yes to its question. Read what it asks before you say yes.
 
 ## Limits
 
 - Early software. The main platform is KDE Plasma 6 on Wayland. **Windows has only been tested under Wine**, never on a real Windows PC.
-- One step takes 1–5 seconds, depending on the model. Fast action games need a built-in player (Tetris has one).
+- One step takes 1–5 seconds, depending on the model. Live mode sees 1 frame a second, not 30. Fast action games need a built-in player (Tetris has one).
 - While OpenView speaks, the microphone is muted, so say "stop" after it finishes, or press Stop.
 - Known problems: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 

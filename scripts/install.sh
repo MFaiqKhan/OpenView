@@ -96,7 +96,7 @@ fi
 step "Installing OpenView into .venv"
 [ -x .venv/bin/python ] || "$PY" -m venv --system-site-packages .venv || { echo "Could not make .venv (on Debian/Ubuntu: sudo apt install python3-venv)"; exit 1; }
 if command -v uv >/dev/null; then INST=(uv pip install --python .venv/bin/python -q); else INST=(.venv/bin/python -m pip install -q); fi
-"${INST[@]}" -e '.[voice,phone,claude]' || "${INST[@]}" -e '.[phone]' || { echo "pip could not install OpenView"; exit 1; }
+"${INST[@]}" -e '.[voice,phone,claude,live]' || "${INST[@]}" -e '.[phone]' || { echo "pip could not install OpenView"; exit 1; }
 ok "Python parts"
 if command -v npm >/dev/null; then
   if [ -d node/node_modules/kokoro-js ]; then ok "voice (kokoro-js) already there"

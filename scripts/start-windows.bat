@@ -11,7 +11,7 @@ set TYPED=
 if exist %PY% goto installed
 py -3 -m venv .venv || python -m venv .venv || goto nopython
 %PY% -m pip install --upgrade pip
-%PY% -m pip install -e ".[voice,phone]" && goto installed
+%PY% -m pip install -e ".[voice,phone,live]" && goto installed
 echo The speech part did not install. Trying without it.
 %PY% -m pip install -e ".[phone]" || pip install -e . || goto failed
 set TYPED=--typed --no-voice

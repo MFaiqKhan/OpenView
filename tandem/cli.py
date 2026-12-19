@@ -368,7 +368,8 @@ def cmd_log(a):
 
 
 MODEL_HELP = ("an Ollama model on this computer (default qwen3.5:4b), or cloud: every saved service, first that answers "
-              "(openview key --provider ...), or deepseek, deepseek-pro (no pictures)")
+              "(openview key --provider ...), or deepseek, deepseek-pro (no pictures), or live: the model watches the "
+              "screen as a live video (Gemini Live, needs a Gemini key and pip install 'openview[live]')")
 
 
 def cmd_providers(a=None):

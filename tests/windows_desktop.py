@@ -62,7 +62,7 @@ def check(name, cond, extra=""):
     ok.append((name, bool(cond)))
     print(("PASS " if cond else "FAIL ") + name, extra, flush=True)
     if not cond and os.environ.get("GITHUB_ACTIONS"):
-        print(f"::error title=windows_desktop::FAIL {name} {str(extra)[:300]}", flush=True)
+        print(f"::error title=windows_desktop::FAIL {name} {str(extra)[-400:]}", flush=True)
 
 
 def until(what, seconds=8.0):

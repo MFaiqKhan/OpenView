@@ -4830,3 +4830,29 @@ class SoftStepCapTest(unittest.TestCase):
         script = [{"action": "type", "id": 1, "text": f"line {i}"} for i in range(8)] + [{"action": "done", "summary": "x"}]
         a, b, brain, r = run(script, els=[field], max_steps=3, hard_steps=3)
         self.assertEqual(r["status"], "step-limit")
+
+
+class LiveSchemaTest(unittest.TestCase):
+    """Live mode: every action as one function, and what each action needs is told."""
+
+    def test_one_function_holds_every_action(self):
+        from tandem.brain import schema_for
+        from tandem.live import act_schema
+
+        class B:
+            series, finds = False, True
+        s = schema_for(B())
+        params, needs = act_schema(s)
+        kinds = {k for a in s["oneOf"] for k in a["properties"]["action"]["enum"]}
+        self.assertEqual(set(params["properties"]["action"]["enum"]), kinds)
+        self.assertEqual(params["required"], ["thought", "action"])
+        self.assertNotIn("type", params["properties"]["to"])      # a number in drag, a folder in move_files
+        self.assertIn("open_app: app, effect", needs)
+
+    def test_no_key_says_how_to_add_one(self):
+        from tandem import live
+        from tandem.cloud import CloudError
+        with mock.patch.object(live, "_key", return_value=None):
+            with self.assertRaises(CloudError) as e:
+                live.LiveBrain()
+        self.assertIn("Gemini key", str(e.exception))

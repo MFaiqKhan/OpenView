@@ -18,7 +18,8 @@ dependencies = ["numpy", "pillow", "comtypes>=1.4.8; sys_platform == 'win32'"]
 [project.optional-dependencies]
 voice = ["faster-whisper>=1.2", "sounddevice>=0.5; sys_platform == 'win32'"]
 phone = ["segno>=1.6", "cryptography>=42"]
-claude = ["anthropic>=0.80"]   # only for Claude models (Anthropic's own SDK)
+claude = ["anthropic>=0.80"]
+live = ["google-genai>=3.0"]     # only for --model live (the screen as a live video, Gemini Live)   # only for Claude models (Anthropic's own SDK)
 
 [project.scripts]
 openview = "tandem.cli:main"

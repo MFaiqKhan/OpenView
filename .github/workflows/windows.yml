@@ -10,6 +10,9 @@ on:
 jobs:
   windows:
     runs-on: windows-latest
+    env:
+      PYTHONIOENCODING: utf-8     # window titles have dashes and quotes the runner's console code page cannot print
+      PYTHONUTF8: "1"
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4

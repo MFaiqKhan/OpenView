@@ -667,6 +667,9 @@ def json_or_none(text: str):
 def make_brain(model: str | None = None) -> Brain:
     """The local model, unless the user names a cloud one."""
     name = model or os.environ.get("TANDEM_MODEL") or ""
+    if name == "live" or name.startswith("live:"):
+        from .live import LiveBrain     # the screen as a live video (Gemini Live); "live:MODEL" names the live model
+        return LiveBrain(name.partition(":")[2] or None)
     return DeepSeek(name) if name in MODELS else Brain(model=model)
 
 

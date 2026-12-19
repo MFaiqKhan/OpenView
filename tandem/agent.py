@@ -212,6 +212,8 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands):
                  allowed_roots=None):
         self.b = backend
         self.brain = brain
+        if getattr(brain, "live", False):
+            brain.frames = self._model_frame      # live mode: the model watches what it would see in a still picture
         self.home = osp.slashes(home) if osp.WINDOWS else home
         self.launcher = launcher
         self.o = options or Options()
@@ -2601,6 +2603,10 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands):
         result["repairs"] = self._repairs
         result["orders_on_screen"] = list(dict.fromkeys(self.gate.flags.texts))[:3]
         result["model_seconds"] = round(sum(s.get("decide_s", 0) for s in steps) + tplan, 2)
+        if getattr(self.brain, "live", False):
+            self.brain.end()                       # nothing more is streamed or billed
+            result["live"] = self.brain.usage.as_dict()
+            rec.event("live_usage", **result["live"])
         if self.rewind is not None:
             result["changes"] = self.rewind.changes(0)
             if hasattr(self.rewind, "mark_end"):
