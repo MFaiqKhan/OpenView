@@ -303,21 +303,26 @@ def _choices(n, limit: int = 300) -> list[Node]:
 
 
 def _popup_choices(n) -> list[str]:
-    """The items of an open drop-down list that sits in its own top window of the same program."""
+    """The items of an open drop-down list: below the box in the raw tree, or in a top window of the same program."""
     try:
+        a = _auto()["a"]
+        items = a.CreatePropertyCondition(30003, 50007)          # ControlType = ListItem, in every view
         pid = n.el.CurrentProcessId
-        root = Node(_auto()["a"].GetRootElement(), False)
-    except (AttributeError, comtypes.COMError, OSError):
+        places = [n.el] + [w for w in _list(a.GetRootElement().FindAll(2, a.CreateTrueCondition())) if w.CurrentProcessId == pid]
+    except (AttributeError, comtypes.COMError, OSError, ValueError):
         return []
-    out = []
-    for w in root.children():
+    for place in places:
         try:
-            if w.el.CurrentProcessId != pid:
-                continue
-        except (AttributeError, comtypes.COMError, OSError):
+            names = [(x.CurrentName or "").strip()[:100] for x in _list(place.FindAll(4, items))]   # 4 = everything below
+        except (comtypes.COMError, OSError, ValueError):
             continue
-        out += [c.text(uia.NAME).strip()[:100] for c in _choices(w) if c.kind() == "ListItem"]
-    return out
+        if any(names):
+            return names
+    return []
+
+
+def _list(arr) -> list:
+    return [arr.GetElement(i) for i in range(min(arr.Length(), 600))] if arr else []
 
 
 def options(el: Element) -> tuple[list[str], str]:
