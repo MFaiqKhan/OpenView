@@ -14,6 +14,13 @@ import time
 import traceback
 from pathlib import Path
 
+if os.environ.get("GITHUB_ACTIONS"):
+    def _report(kind, err, tb):
+        text = "".join(traceback.format_exception(kind, err, tb))[-900:].replace("\n", "%0A")
+        print(f"::error title=windows_desktop crashed::{text}", flush=True)
+        sys.__excepthook__(kind, err, tb)
+    sys.excepthook = _report
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 BASE = Path(tempfile.mkdtemp(prefix="tandem-windows-"))
 os.environ["TANDEM_DATA"] = str(BASE / "data")
@@ -54,6 +61,8 @@ class Site(http.server.BaseHTTPRequestHandler):
 def check(name, cond, extra=""):
     ok.append((name, bool(cond)))
     print(("PASS " if cond else "FAIL ") + name, extra, flush=True)
+    if not cond and os.environ.get("GITHUB_ACTIONS"):
+        print(f"::error title=windows_desktop::FAIL {name} {str(extra)[:300]}", flush=True)
 
 
 def until(what, seconds=8.0):
