@@ -31,6 +31,8 @@ from tandem.launcher import DATA, DesktopLauncher, find_program  # noqa: E402
 
 args = [a for a in sys.argv[1:] if not a.startswith("--")]
 shots = Path(args[0]) if args else None
+if shots:
+    shots.mkdir(parents=True, exist_ok=True)
 only = sys.argv[sys.argv.index("--only") + 1].split(",") if "--only" in sys.argv else ["editor", "panel", "web", "files"]
 args = [a for a in args if a not in ",".join(only)]
 HOME = osp.slashes(str(BASE / "home"))
