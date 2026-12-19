@@ -20,7 +20,14 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -e ".[phone,claude,live]" pytest
-      - run: python -m pytest -q tests/test_offline.py
+      - name: offline tests
+        shell: pwsh
+        run: |
+          python -m pytest -q -rf tests/test_offline.py *> pytest.txt
+          $code = $LASTEXITCODE
+          Get-Content pytest.txt -Tail 40
+          Select-String -Path pytest.txt -Pattern '^(FAILED|ERROR) ' | ForEach-Object { "::error title=pytest::$($_.Line)" }
+          exit $code
       - run: python -m tandem.cli doctor
         continue-on-error: true
       - run: python tests/windows_desktop.py shots
