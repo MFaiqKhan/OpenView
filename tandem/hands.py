@@ -739,7 +739,10 @@ class Hands:
             while time.time() - t < 8 and name is None and not self.stop_event.is_set():     # a busy computer takes its time
                 time.sleep(0.1)
                 if a11y.file_dialog(self.b.scope_pids()):
-                    name = next((e for e in self.b.snapshot() if e.role in ("text", "entry") and e.name.lower().rstrip(":") in ("name", "file name") and e.layer == 0), None)
+                    # "File name:" first: in Windows' dialog the folder list has a column of cells called "Name" too
+                    fields = [e for e in self.b.snapshot() if e.role in ("text", "entry") and e.layer == 0]
+                    name = next((e for e in fields if e.name.lower().rstrip(":") == "file name"), None) or \
+                        next((e for e in fields if e.name.lower().rstrip(":") == "name"), None)
                 elif osp.WINDOWS and not asked and time.time() - t > 1:   # older versions of Notepad have this only in the menu
                     self.b.key("alt+f")
                     time.sleep(0.2)
