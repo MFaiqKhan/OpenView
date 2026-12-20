@@ -57,8 +57,14 @@ def cannot_send(action: dict, target=None) -> bool:
     if a == "key":
         return canon_keys(action.get("keys") or "") in NAV_KEYS
     if a in ("click", "double_click") and target is not None:
-        return bool(MEDIA_BUTTONS.match(" ".join((target.name or "").split())))
+        name = " ".join((target.name or "").split())
+        return bool(MEDIA_BUTTONS.match(name) or ADD_ONLY.fullmatch(name))
     return False
+
+
+# buttons that only add one more empty part to what is being written (X's "+" for the next post of a thread): they send nothing
+ADD_ONLY = re.compile(r"add (another |an? |one more )?(post|tweet|reply|item|row|line|field|option|answer|step|question|image|photo|media|"
+                      r"attachment|file|section|slide|page|card|task|entry)s?", re.I)
 
 
 def effect_asks(effect) -> bool:
@@ -139,7 +145,8 @@ SECRET_FIELDS = re.compile(r"\b(password|passcode|passphrase|pin|card number|cvv
 # buttons on a web page that do not send what was typed
 SEARCHES = re.compile(r"\b(search|look up|google|find)\b")
 HARMLESS_BUTTONS = re.compile(r"\b(search|find|go|next|previous|back|cancel|close|clear|reset|filter|menu|show|hide|expand|collapse|"
-                              r"more|less|edit|preview|reload|refresh|stop|tab|bookmark|extensions?|account|firefox|accept all|reject all)\b", re.I)
+                              r"more|less|edit|preview|reload|refresh|stop|tab|bookmark|extensions?|account|firefox|accept all|reject all|"
+                              r"add (another )?(post|tweet|reply|item|row|line|field|option|answer|step|image|photo|media))\b", re.I)
 RISKY_BUTTONS = re.compile(r"\b(account|send|submit|pay|payment|order|delete|remove|sign|register|subscribe|confirm|create|apply|join|book)\b", re.I)
 CONSOLE_APPS = re.compile(r"python|node|irb|ghci|psql|mysql|sqlite|bash|zsh|fish|\bsh\b|ssh", re.I)   # programs whose console reaches the system
 TERMINALS = ("alacritty", "konsole", "kitty", "foot", "wezterm", "terminal", "xterm", "terminator", "tilix", "ghostty", "yakuake", "powershell", "pwsh", "cmd.exe", "conhost", "wt.exe")

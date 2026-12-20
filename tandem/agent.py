@@ -836,6 +836,9 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands):
             to = "~/" + to
         return to
 
+    def _in_chromium(self) -> bool:
+        return any(c in (e.app or "").lower() for e in list(self._elements.values())[:3] for c in CHROMIUM_APPS)
+
     def _in_browser(self) -> bool:
         return any(c in (e.app or "").lower() for e in list(self._elements.values())[:3] for c in APP_CLASSES["browser"][1])
 
@@ -1428,6 +1431,12 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands):
                     return f"typed; the field now holds {now[:100]!r}"
                 if "content unknown" in el.states:
                     return f"typed {text[:80]!r} into {el.name!r}. This program does not say what is in its fields: go on, do not type it again"
+            if el is not None and "rich text" in el.states:
+                time.sleep(0.15)
+                now = (a11y.read_value(el) or "").strip()
+                if act.get("replace") and now and now != text.strip():
+                    return f"typed, but the box does not hold only the new text; it now holds {now[:300]!r}. Empty it (type \"\" with its id), then type again"
+                return f"typed; the box now holds {now[:200]!r}"
             if field is not None:
                 return f"typed; the field {field.name!r} now holds {(a11y.read_value(field) or '')[:100]!r}"
             return f"typed {len(text)} characters" + (f" into window {self._front_title()!r}" if el is None and self._front_title() else "")
@@ -1804,7 +1813,10 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands):
                 n = len(self.extra_user_text)
                 return not self._wait_if_paused() or len(self.extra_user_text) != n
             return False
-        n = self.b.type_text(text, hold=hold)
+        if hasattr(self.b, "type_by_code") and self._in_chromium() and not text.isascii():
+            n = self.b.type_by_code(text, hold=hold)     # Chrome drops an em dash or an ö sent the usual way, without a word
+        else:
+            n = self.b.type_text(text, hold=hold)
         return len(text) if n is None else n
 
     # ---------------- the user's hand on the mouse ----------------
@@ -2789,6 +2801,7 @@ FOLDERS = ("Documents", "Downloads", "Pictures", "Desktop", "Music", "Videos")
 
 # words that ask for more than one order or message. "Two more tins" is one order of two.
 # a yes to one of these also covers the program's own "are you sure?" for it in the next few steps
+CHROMIUM_APPS = ("chrome", "chromium", "msedge", "microsoft-edge", "brave", "vivaldi", "opera")
 FOLLOW_UP_YES = ("delete", "delete-permanent")
 MANY_ITEMS = re.compile(r"\b(everything|all (the )?(items|things|of (it|them))|each (item|thing)|list|items)\b", re.I)
 SEVERAL_TIMES = re.compile(r"\b(both|each|every|twice|separate(ly)?|one by one)\b|\b(two|three|four|five|several|[2-9])\s+(\w+\s+)?"

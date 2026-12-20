@@ -62,6 +62,49 @@ def _states(acc) -> set[str]:
     return out
 
 
+BLOCKS = ("section", "paragraph", "heading", "list item", "block quote", "list")
+
+
+def _flat(acc, text: str, depth: int = 0) -> str:
+    """The text of a rich text box, with each embedded object (a line, a link, a mention) put in its place."""
+    out, k = [], 0
+    for ch in text:
+        if ch != "\ufffc":
+            out.append(ch)
+            continue
+        try:
+            c = acc.get_child_at_index(k)
+        except Exception:
+            c = None
+        k += 1
+        if c is None:
+            continue
+        try:
+            t = c.get_text_iface()
+            sub = Atspi.Text.get_text(t, 0, min(t.get_character_count(), 4000)) if t is not None else (c.get_name() or "")
+        except Exception:
+            sub = c.get_name() or ""
+        sub = _flat(c, sub, depth + 1) if "\ufffc" in sub and depth < 6 else sub
+        block = c.get_role_name() in BLOCKS
+        if block and out and out[-1] != "\n":
+            out.append("\n")
+        out.append(sub)
+        if block:
+            out.append("\n")
+    return "".join(out).strip("\n") if depth == 0 else "".join(out)
+
+
+def editing_host(acc) -> bool:
+    """The outer element of an editable area of a web page (contenteditable): editable itself, its parent not."""
+    try:
+        if not acc.get_state_set().contains(S.EDITABLE):
+            return False
+        parent = acc.get_parent()
+        return parent is None or not parent.get_state_set().contains(S.EDITABLE)
+    except Exception:
+        return False
+
+
 def _value(acc, role: str) -> str | None:
     if role == "combo box":
         try:
@@ -78,6 +121,8 @@ def _value(acc, role: str) -> str | None:
         if t is None:
             return None
         n = t.get_character_count()
+        if role == "entry" and n <= 4000 and "\ufffc" in (whole := Atspi.Text.get_text(t, 0, n)):
+            return _flat(acc, whole)    # a rich text box: its lines are objects of their own
         if role == "terminal":
             return last_lines(Atspi.Text.get_text(t, max(0, n - 12000), n))
         if role != "text" or n <= 4000:
@@ -662,6 +707,14 @@ def snapshot(screen: tuple[int, int] = (1280, 800), max_elems: int = 400,
             b = visible_box(acc) if len(own) > 1 else None
             if b:
                 add(acc, "paragraph" if role in ("section", "article", "landmark", "unknown") else role, own, b, app, pid, [], None)
+        if ctx["page"] and role not in TEXT_ROLES and role not in ("document web", "document frame") and editing_host(acc):
+            # a rich text box (X's post box, Gmail, Notion, Slack): an editable section with paragraphs in it. Listed as one
+            # field with all its text, else the model sees no field to type into and clicks into the middle of the words
+            if b := visible_box(acc):
+                add(acc, "entry", name or _label_of(acc) or (acc.get_description() or "").strip()[:60] or "text box", b, app, pid, [],
+                    _value(acc, "entry"))
+                out[-1].states.add("rich text")
+                return
         box = visible_box(acc)
         if role == "filler" and box and not ctx["page"] and (drop := folded(acc)):
             add(drop[0], "combo box", drop[1], box, app, pid, [], None)
@@ -685,6 +738,8 @@ def snapshot(screen: tuple[int, int] = (1280, 800), max_elems: int = 400,
                 (box and role in TEXT_ROLES):
             if name or role not in ("image", "icon", "label", "static", "heading"):
                 add(acc, role, name, box, app, pid, [], _value(acc, role))
+                if ctx["page"] and role == "entry" and acc.get_child_count() > 0 and editing_host(acc):
+                    out[-1].states.add("rich text")
         elif box and role == "paragraph" and name:
             add(acc, "text", name, box, app, pid, [], None)
         elif box and role in ("list", "table", "tree table", "tree") and not ctx["page"] and box[3] > 24:

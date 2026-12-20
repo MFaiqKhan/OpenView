@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Rich text boxes on web pages (X's post box, and editors like it) are read as one field with all their lines, so
+  replacing a post's text no longer drops the new words into the middle of the old ones.
+- Chrome: signs the keyboard does not have (an em dash, é, ö) are typed by their code; Chrome used to drop them.
+- "Add post" and similar buttons that only add an empty part are no longer asked about; "Post all" still is.
 - Phone: a **PC** button to lock the computer, keep it awake and, on Linux, unlock a locked screen with a PIN
   (`openview phone --unlock-pin`; off by default, five wrong PINs switch it off). Windows cannot be unlocked by any
   app, so there it offers Lock now and Keep awake.

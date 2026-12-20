@@ -4979,3 +4979,33 @@ class FollowUpYesTest(unittest.TestCase):
         from tandem import agent
         self.assertNotIn("purchase", agent.FOLLOW_UP_YES)
         self.assertNotIn("send", agent.FOLLOW_UP_YES)
+
+
+class ThreadComposerTest(unittest.TestCase):
+    """X's thread composer: '+ Add post' adds an empty post and sends nothing; 'Post all' still asks."""
+
+    def test_add_post_is_not_a_send_but_post_all_is(self):
+        from tandem.safety import cannot_send
+        for name in ("Add post", "Add another post", "add a reply", "Add row"):
+            self.assertTrue(cannot_send({"action": "click"}, el(1, "push button", name, app="chrome", page=True)), name)
+        for name in ("Post all", "Post", "Add", "Add to cart", "Add to basket", "Add funds", "Send"):
+            self.assertFalse(cannot_send({"action": "click"}, el(1, "push button", name, app="chrome", page=True)), name)
+
+    def test_chromium_gets_signs_by_code(self):
+        from tandem.agent import Agent, CHROMIUM_APPS
+        self.assertIn("chrome", CHROMIUM_APPS)
+        calls = []
+
+        class B:
+            def type_text(self, text, hold=None): calls.append(("keys", text)); return len(text)
+            def type_by_code(self, text, hold=None): calls.append(("code", text)); return len(text)
+            def active_window(self): return {"id": 1}
+            def user_moved_since(self, t): return False
+        ag = Agent.__new__(Agent)
+        ag.b, ag._elements = B(), {1: el(1, "entry", "Post text", app="google-chrome", page=True)}
+        ag.stop_event, ag.pause_event = types.SimpleNamespace(is_set=lambda: False), types.SimpleNamespace(is_set=lambda: False)
+        ag._type("OpenView \u2014 an agent")
+        ag._type("plain text")
+        ag._elements = {1: el(1, "entry", "Name", app="firefox", page=True)}
+        ag._type("caf\u00e9")
+        self.assertEqual(calls, [("code", "OpenView \u2014 an agent"), ("keys", "plain text"), ("keys", "caf\u00e9")])

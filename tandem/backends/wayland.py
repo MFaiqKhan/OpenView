@@ -656,8 +656,9 @@ class WaylandDesktop(Backend):
         for c in reversed(codes):
             self.keycode(c, False)
 
-    def type_text(self, text: str, delay: float = 0.004, hold=None) -> int:
-        """hold() is asked before every character; True ends the typing. Returns how many were typed."""
+    def type_text(self, text: str, delay: float = 0.004, hold=None, by_code: bool = False) -> int:
+        """hold() is asked before every character; True ends the typing. Returns how many were typed.
+        by_code: a sign the keyboard does not have goes in as Ctrl+Shift+U, its hex code, space (Chrome ignores keysyms)."""
         table = self._layout.table()
         # keys are sent as key codes, so Caps Lock would turn "Leila" into "lEILA": switch it off while typing letters
         caps = any(ch.isalpha() for ch in text) and caps_lock_on()
@@ -670,30 +671,18 @@ class WaylandDesktop(Backend):
                 self.keycode(CAPS_LOCK, False)
                 caps = False
         try:
-            return self._type(text, table, delay, hold)
+            return self._type(text, table, delay, hold, by_code) if by_code else self._type(text, table, delay, hold)
         finally:
             if caps:
                 self.keycode(CAPS_LOCK, True)
                 self.keycode(CAPS_LOCK, False)
 
-    def type_by_code(self, text: str, delay: float = 0.004) -> int:
-        """Like type_text, but a sign the keyboard does not have goes in as Ctrl+Shift+U, its hex code, space.
-        Chrome ignores the keysym way that Firefox and GTK accept."""
-        table = self._layout.table()
-        n = 0
-        for ch in text:
-            if ch in table or ch in "\n\t":
-                n += self._type(ch, table, delay, None)
-            else:
-                self.key("ctrl+shift+u")
-                time.sleep(0.03)
-                self._type(format(ord(ch), "x"), table, delay, None)
-                self.key("space")
-                time.sleep(0.03)
-                n += 1
-        return n
+    def type_by_code(self, text: str, delay: float = 0.004, hold=None) -> int:
+        """Like type_text, but a sign the keyboard does not have (an em dash, ö) goes in as Ctrl+Shift+U, its hex code,
+        space. Chrome ignores the keysym way that Firefox and GTK accept, and drops such signs without a word."""
+        return self.type_text(text, delay, hold, by_code=True)
 
-    def _type(self, text, table, delay, hold) -> int:
+    def _type(self, text, table, delay, hold, by_code=False) -> int:
         for n, ch in enumerate(text):
             if hold is not None and hold():
                 return n
@@ -712,6 +701,19 @@ class WaylandDesktop(Backend):
                 if dead:
                     self.keycode(KEYCODES["space"], True)
                     self.keycode(KEYCODES["space"], False)
+            elif by_code:
+                self.key("ctrl+shift+u")
+                time.sleep(0.03)
+                for d in format(ord(ch), "x"):
+                    code, shift, _t, _d = table[d]
+                    if shift:
+                        self.keycode(KEYCODES["shift"], True)
+                    self.keycode(code, True)
+                    self.keycode(code, False)
+                    if shift:
+                        self.keycode(KEYCODES["shift"], False)
+                self.key("space")
+                time.sleep(0.03)
             else:       # a sign this keyboard does not have
                 ks = keysym_for(ch)
                 self._rd("NotifyKeyboardKeysym", "(oa{sv}iu)", (ks, 1))
