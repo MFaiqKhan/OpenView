@@ -88,17 +88,37 @@ body.unpaired main,body.unpaired .dock,body.unpaired .island{display:none}
 .toast{position:fixed;left:50%;top:calc(14px + var(--safe-t));transform:translate(-50%,-150%);background:#2a2b35;color:var(--ink);
   padding:9px 14px;border-radius:12px;font-size:14px;z-index:40;transition:transform .25s;max-width:90%}
 .toast.on{transform:translate(-50%,0)}
+.lockbar{display:none;margin:0 14px 10px;padding:12px 14px;border-radius:16px;background:#2a1a1d;border:1px solid #6b2a31;align-items:center;gap:10px}
+.lockbar.on{display:flex}
+.lockbar span{flex:1;font-weight:600}
+.pc{position:fixed;left:0;right:0;bottom:0;z-index:30;padding:18px 16px calc(18px + var(--safe-b));background:#17181f;
+  border-top:2px solid var(--listening);border-radius:22px 22px 0 0;box-shadow:0 -10px 40px #000a;transform:translateY(110%);transition:transform .25s}
+.pc.on{transform:none}
+.pc h2{margin:0 0 4px;font-size:13px;color:var(--listening);text-transform:uppercase;letter-spacing:.8px}
+.pc .now{font-size:20px;font-weight:700;margin:2px 0 12px}
+.pc .now.locked{color:#ff8a8f}
+.pc .note{color:var(--dim);font-size:14px;margin:0 0 12px}
+.pin{display:flex;gap:8px;margin-bottom:12px}
+.pin input{flex:1;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:14px;color:var(--ink);font-size:22px;letter-spacing:6px;padding:12px 14px;text-align:center}
+.pin button,.pcrow button{padding:14px 16px;border-radius:14px;border:0;font-size:16px;font-weight:700}
+.unl{background:var(--acting);color:#fff}
+.pcrow{display:flex;gap:10px}
+.pcrow button{flex:1;background:#2a2b35;color:var(--ink)}
+.pcrow button.on{background:#2c4fb0;color:#fff}
+.pc .close{position:absolute;right:12px;top:10px;background:none;border:0;color:var(--dim);font-size:22px}
 </style>
 </head>
 <body>
 <header>
   <span class="net" id="net"></span><span class="mark">OpenView</span><span class="host" id="host"></span>
+  <button class="icon-btn" id="pcbtn">PC</button>
   <button class="icon-btn on" id="eye" aria-pressed="true">Screen</button>
 </header>
 <div class="island pulse" id="island">
   <span class="dot"></span>
   <div class="st"><div class="label"><span id="label">Connecting</span> <span class="rec" id="rec">● REC</span></div><div class="line" id="line"></div></div>
 </div>
+<div class="lockbar" id="lockbar"><span>🔒 Your computer is locked</span><button class="pill" id="lockopen">Unlock</button></div>
 <div class="pairing"><div><p><b>Not paired yet.</b></p><p>On your computer run <b>openview phone</b> (or open OpenView settings → Phone) and scan the QR code with this phone's camera.</p></div></div>
 <main id="main">
   <div class="screen" id="screen"><img id="shot" alt="Your computer's screen"><span class="cap">Live screen · tap to enlarge</span></div>
@@ -121,6 +141,17 @@ body.unpaired main,body.unpaired .dock,body.unpaired .island{display:none}
 <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="qh">
   <h2 id="qh">OpenView asks</h2><p id="qtext"></p><div class="bar"><i id="qbar"></i></div>
   <div class="choice"><button class="no" id="no">Cancel</button><button class="yes" id="yes">Do it</button></div>
+</div>
+<div class="pc" id="pc" role="dialog" aria-modal="true" aria-labelledby="pch">
+  <button class="close" id="pcclose" aria-label="Close">×</button>
+  <h2 id="pch">Your computer</h2>
+  <div class="now" id="pcnow">…</div>
+  <p class="note" id="pcnote"></p>
+  <form class="pin" id="pinform" autocomplete="off">
+    <input id="pin" type="password" inputmode="numeric" pattern="[0-9]*" maxlength="12" placeholder="PIN" aria-label="Unlock PIN">
+    <button class="unl" id="unl">Unlock</button>
+  </form>
+  <div class="pcrow"><button id="lockpc">Lock now</button><button id="awake" aria-pressed="false">Keep awake</button></div>
 </div>
 <div class="toast" id="toast"></div>
 <script>
@@ -262,6 +293,41 @@ T.addEventListener("contextmenu", e=>e.preventDefault());
 
 if (key) api("/api/hello").then(r=>r.json()).then(j=>{ $("host").textContent = j.name ? "· "+j.name : ""; if (!j.screen) $("screen").classList.add("off"); }).catch(()=>{});
 loop(); shots();
+
+// ---- the computer: locked? unlock with a PIN, lock, keep awake ----
+let L = {}, pcSeq = 0;      // an answer to a question asked before the last action is old news
+function pcRender(){
+  const lk = L.locked === true;
+  $("lockbar").classList.toggle("on", lk);
+  $("lockopen").textContent = L.windows ? "Options" : "Unlock";
+  $("pcnow").textContent = L.locked === true ? "Locked" : L.locked === false ? "Unlocked" : "Unknown";
+  $("pcnow").classList.toggle("locked", lk);
+  const canUnlock = !L.windows && L.unlock;
+  $("pinform").style.display = lk && canUnlock ? "" : "none";
+  $("pcnote").textContent = L.windows ? "Windows does not let any app unlock it. Keep awake stops it from locking by itself while you are away."
+    : !L.unlock ? (L.off || "Unlock from the phone is off. To switch it on, run this on the computer: openview phone --unlock-pin")
+    : lk ? "Enter the PIN you set on the computer." : "OpenView can unlock it from here with your PIN.";
+  $("awake").classList.toggle("on", !!L.awake); $("awake").setAttribute("aria-pressed", !!L.awake);
+  $("awake").textContent = L.awake ? "Staying awake" : "Keep awake";
+}
+async function pcPoll(){
+  for(;;){
+    if (key){ const my = pcSeq; try { const r = await api("/api/lock"); if (r.ok){ const j = await r.json(); if (my === pcSeq){ L = j; pcRender(); } } } catch(e){} }
+    await new Promise(r=>setTimeout(r, $("pc").classList.contains("on") ? 1500 : 4000));
+  }
+}
+function pcOpen(on){ $("pc").classList.toggle("on", on); $("shade").classList.toggle("on", on); if (on && L.locked && !L.windows && L.unlock) setTimeout(()=>$("pin").focus(),250); }
+$("pcbtn").onclick = ()=>pcOpen(true); $("lockopen").onclick = ()=>pcOpen(true); $("pcclose").onclick = ()=>pcOpen(false);
+$("shade").addEventListener("click", ()=>{ if ($("pc").classList.contains("on")) pcOpen(false); });
+$("pinform").onsubmit = async ev=>{ ev.preventDefault(); const pin = $("pin").value; $("pin").value = "";
+  pcSeq++;
+  try { const j = await post("/api/unlock",{pin}); pcSeq++; if (j.ok){ toast(j.already ? "It was not locked." : "Unlocked."); L.locked = false; pcRender(); setTimeout(()=>pcOpen(false),700); }
+    else { toast(j.error || "Not unlocked."); const r = await api("/api/lock"); if (r.ok){ L = await r.json(); pcRender(); } } }
+  catch(e){ toast(e.message); } };
+$("lockpc").onclick = async ()=>{ pcSeq++; try { const j = await post("/api/lock"); pcSeq++; toast(j.ok ? "Locked." : (j.error||"Could not lock.")); if (j.ok){ L.locked = true; pcRender(); } } catch(e){ toast(e.message); } };
+$("awake").onclick = async ()=>{ pcSeq++; try { const j = await post("/api/awake",{on:!L.awake}); pcSeq++; L.awake = j.awake; pcRender();
+  toast(j.awake ? "The computer will stay awake while OpenView runs." : "The computer may lock by itself again."); } catch(e){ toast(e.message); } };
+pcPoll();
 </script>
 </body>
 </html>

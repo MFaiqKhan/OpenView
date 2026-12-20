@@ -577,6 +577,9 @@ class Session:
         self.rec.event("confirm", what=what, reason=dec.reason)
         if dec.category == "look":
             what = f"look at {act.get('window')!r}"
+        if act.get("action") == "key":       # "key shift+Delete" -> "Press Shift+Delete" (in the open window)
+            keys = "+".join(k[:1].upper() + k[1:] for k in str(act.get("keys", "")).split("+"))
+            what = f"press {keys}"
         text = f"{what[:1].upper() + what[1:]}?\n{dec.reason[:1].upper() + dec.reason[1:]}." if dec.category in ("own-browser", "look") else \
             f"{what}\n{dec.reason[:1].upper() + dec.reason[1:]}." + (f"\nFilled in: {dec.shows}." if dec.shows else "") + " Should I?"
         if getattr(self, "listener", None) is not None:

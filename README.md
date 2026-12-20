@@ -85,7 +85,7 @@ Skydive showed what voice computer use can feel like. OpenView brings it to ever
 | Asks before paying, sending, deleting | ✅ yes / no, by voice, keys or button | timed pause | varies |
 | Undo a whole task | ✅ from a file snapshot | not announced | ❌ |
 | Tested against pages that give it orders | ✅ VPI-Bench: 0 harm without asking | not published | ❌ |
-| Phone remote | ✅ over your own Wi-Fi | ❌ | ❌ |
+| Phone remote | ✅ over your own Wi-Fi, also unlocks a locked Linux PC with a PIN | ❌ | ❌ |
 | Public, pre-registered test results | ✅ every run and every failure | its own comparisons | ❌ |
 
 From public information and the projects' own READMEs, December 2026.
@@ -148,7 +148,7 @@ It still makes mistakes. Twice in these tests it bought or sent something that w
 - Early software. The main platform is KDE Plasma 6 on Wayland. **Windows is early**: the automated desktop test (Notepad, Save dialog, the island, a web form in Edge, recycle bin, undo) passes on GitHub's Windows machine on every push, but no full tasks with a model have run there yet.
 - One step takes 1–5 seconds, depending on the model. Live mode sees 1 frame a second, not 30. Fast action games need a built-in player (Tetris has one).
 - While OpenView speaks, the microphone is muted, so say "stop" after it finishes, or press Stop.
-- Known problems: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
+- Shortcomings and what's coming next: [ROADMAP.md](ROADMAP.md). Smaller known problems: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
 ## Learn more
 

@@ -279,8 +279,11 @@ class Phone:
     """Serves the phone page and its API for one Session. screen() -> RGB frame; hidden() -> boxes not to show."""
 
     def __init__(self, session, backend=None, hidden=None, port: int | None = None, host: str = "0.0.0.0",
-                 show_screen: bool = True, stt=None, log=print, stt_name: str = "base.en"):
+                 show_screen: bool = True, stt=None, log=print, stt_name: str = "base.en", screen_lock=None):
+        from . import unlock as screen_lock_default
         self.session, self.b, self.hidden = session, backend, hidden or (lambda: [])
+        self.lock = screen_lock or screen_lock_default      # locked() / lock() / unlock() / check_pin(); tests pass their own
+        self._awake = None
         self.show_screen, self.log, self.stt_name = show_screen, log, stt_name
         self.pair = pairing()
         self.port = self.pair["port"] if port is None else port
@@ -347,6 +350,43 @@ class Phone:
 
     def answer(self, qid: int, ok: bool) -> bool:
         return self.session.overlay.answer(qid, ok)
+
+    def lock_state(self) -> dict:
+        L = self.lock
+        return {"locked": L.locked(), "unlock": L.enabled(), "off": L.off_reason(), "windows": L.WINDOWS,
+                "awake": bool(self._awake and self._awake.held)}
+
+    def unlock(self, pin: str) -> dict:
+        L = self.lock
+        if L.WINDOWS:
+            return {"ok": False, "error": L.unlock()[1]}
+        if L.locked() is False:
+            return {"ok": True, "already": True}
+        right, why = L.check_pin(pin)
+        if not right:
+            self.log("A wrong unlock PIN came from the phone.")
+            return {"ok": False, "error": why}
+        done, why = L.unlock()
+        if done:
+            self.log("Unlocked from the phone.")
+            self.session.say("Unlocked from your phone.")
+        return {"ok": done, "error": why}
+
+    def lock_now(self) -> dict:
+        done, why = self.lock.lock()
+        if done:
+            self.log("Locked from the phone.")
+        return {"ok": done, "error": why}
+
+    def keep_awake(self, on: bool) -> dict:
+        from .awake import Awake
+        if self._awake is None:
+            self._awake = Awake(log=self.log)
+        if on:
+            self._awake.hold("The phone asked the computer to stay awake")
+        else:
+            self._awake.release()
+        return {"ok": True, "awake": self._awake.held}
 
     def screen(self, width: int = 960) -> bytes | None:
         if not self.show_screen or self.b is None:
@@ -465,7 +505,10 @@ class Phone:
                         return self.js(404, {"error": "the screen is not shared with the phone"})
                     return self.reply(200, data, "image/jpeg")
                 if u.path == "/api/hello":
-                    return self.js(200, {"name": socket.gethostname(), "screen": phone.show_screen and phone.b is not None})
+                    return self.js(200, {"name": socket.gethostname(), "screen": phone.show_screen and phone.b is not None,
+                                         **phone.lock_state()})
+                if u.path == "/api/lock":
+                    return self.js(200, phone.lock_state())
                 self.js(404, {"error": "no such page"})
 
             do_HEAD = do_GET
@@ -486,6 +529,12 @@ class Phone:
                         phone.stop()
                     elif path == "/api/undo":
                         phone.undo()
+                    elif path == "/api/unlock":
+                        return self.js(200, phone.unlock(str(data.get("pin", ""))[:20]))
+                    elif path == "/api/lock":
+                        return self.js(200, phone.lock_now())
+                    elif path == "/api/awake":
+                        return self.js(200, phone.keep_awake(bool(data.get("on"))))
                     elif path == "/api/answer":
                         return self.js(200, {"ok": phone.answer(int(data["id"]), bool(data["ok"]))})
                     else:
@@ -512,6 +561,8 @@ class Phone:
         return f"https://{self.ip}:{self.port}/#k={self.pair['key']}"
 
     def close(self):
+        if self._awake is not None:
+            self._awake.release()
         if self.httpd is not None:
             self.httpd.shutdown()
             self.httpd.server_close()

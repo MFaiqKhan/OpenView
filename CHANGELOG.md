@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Phone: a **PC** button to lock the computer, keep it awake and, on Linux, unlock a locked screen with a PIN
+  (`openview phone --unlock-pin`; off by default, five wrong PINs switch it off). Windows cannot be unlocked by any
+  app, so there it offers Lock now and Keep awake.
+- Live mode: the model watches the screen as video through Gemini Live (`--model live`).
+- One yes to a deletion now also covers the program's own "are you sure?" for it in the next steps (it asked twice).
+- Questions about keys read "Press Shift+Delete", not "key shift+Delete".
+- Windows: Save As finds the "File name" box, drop-downs are chosen with the arrow keys, windows come to the front.
+- [ROADMAP.md](ROADMAP.md): shortcomings and what's coming next.
+
 ## 0.1.0 (December 2026)
 
 First public release.

@@ -4092,6 +4092,97 @@ class PhoneTest(unittest.TestCase):
                 return e.code, e.read()
         return p, sess, call
 
+    def test_unlock_needs_the_key_and_the_pin_and_five_wrong_pins_switch_it_off(self):
+        from tandem import unlock as U
+        d = Path(tempfile.mkdtemp(dir=TMP))
+        state = {"locked": True, "unlocked": 0, "locks": 0}
+        pats = [mock.patch.object(U, "FILE", d / "phone-unlock.json"), mock.patch.object(U, "WINDOWS", False),
+                mock.patch.object(U, "ITERATIONS", 1000),
+                mock.patch.object(U, "locked", lambda: state["locked"]),
+                mock.patch.object(U, "unlock", lambda: (state.__setitem__("unlocked", state["unlocked"] + 1)
+                                                        or state.__setitem__("locked", False) or (True, ""))),
+                mock.patch.object(U, "lock", lambda: (state.__setitem__("locks", state["locks"] + 1)
+                                                      or state.__setitem__("locked", True) or (True, "")))]
+        for x in pats:
+            x.start()
+        self.addCleanup(lambda: [x.stop() for x in pats])
+        for bad in ("12345", "111111", "123456", "987654", "12a456", "1" * 13):
+            self.assertTrue(U.valid_pin(bad), bad)
+        self.assertEqual(U.valid_pin("402917"), "")
+        p, sess, call = self.serve()
+        said = []
+        sess.say = said.append
+        # off until a PIN is set on the computer
+        code, body = call("/api/unlock", data={"pin": "402917"})
+        self.assertEqual(code, 200)
+        self.assertFalse(json.loads(body)["ok"])
+        self.assertIn("--unlock-pin", json.loads(body)["error"])
+        U.set_pin("402917")
+        if sys.platform != "win32":
+            self.assertEqual(os.stat(U.FILE).st_mode & 0o777, 0o600)
+        self.assertNotIn("402917", U.FILE.read_text())
+        # no key: nothing, not even the lock state
+        self.assertEqual(call("/api/unlock", key="x" * 43, data={"pin": "402917"})[0], 401)
+        self.assertEqual(call("/api/lock", key="")[0], 401)
+        self.assertEqual(state["unlocked"], 0)
+        st = json.loads(call("/api/lock")[1])
+        self.assertEqual((st["locked"], st["unlock"]), (True, True))
+        # a wrong PIN, then the right one
+        j = json.loads(call("/api/unlock", data={"pin": "000001"})[1])
+        self.assertFalse(j["ok"])
+        self.assertIn("4 tries left", j["error"])
+        j = json.loads(call("/api/unlock", data={"pin": "402917"})[1])
+        self.assertTrue(j["ok"])
+        self.assertEqual(state["unlocked"], 1)
+        self.assertEqual(said, ["Unlocked from your phone."])
+        self.assertEqual(json.loads(call("/api/unlock", data={"pin": "402917"})[1]).get("already"), True)
+        # lock from the phone, then five wrong PINs switch unlock off, and the right PIN no longer works
+        self.assertTrue(json.loads(call("/api/lock", data={})[1])["ok"])
+        self.assertEqual(state["locks"], 1)
+        for i in range(5):
+            j = json.loads(call("/api/unlock", data={"pin": f"55555{i}"})[1])
+        self.assertIn("switched off", j["error"])
+        j = json.loads(call("/api/unlock", data={"pin": "402917"})[1])
+        self.assertFalse(j["ok"])
+        self.assertEqual(state["unlocked"], 1)
+        self.assertFalse(json.loads(call("/api/lock")[1])["unlock"])
+
+    def test_windows_offers_keep_awake_not_unlock(self):
+        from tandem import unlock as U
+        pats = [mock.patch.object(U, "WINDOWS", True), mock.patch.object(U, "locked", lambda: True)]
+        for x in pats:
+            x.start()
+        self.addCleanup(lambda: [x.stop() for x in pats])
+        p, sess, call = self.serve()
+        st = json.loads(call("/api/lock")[1])
+        self.assertTrue(st["windows"])
+        self.assertFalse(st["unlock"])
+        j = json.loads(call("/api/unlock", data={"pin": "402917"})[1])
+        self.assertFalse(j["ok"])
+        self.assertIn("Windows does not let", j["error"])
+        held = []
+        with mock.patch("tandem.awake.Awake.hold", lambda self, why="": (held.append(why), setattr(self, "held", True))), \
+                mock.patch("tandem.awake.Awake.release", lambda self: setattr(self, "held", False)):
+            self.assertTrue(json.loads(call("/api/awake", data={"on": True})[1])["awake"])
+            self.assertTrue(json.loads(call("/api/lock")[1])["awake"])
+            self.assertFalse(json.loads(call("/api/awake", data={"on": False})[1])["awake"])
+        self.assertEqual(len(held), 1)
+
+    @unittest.skipUnless(sys.platform == "win32", "real Windows calls")
+    def test_windows_lock_state_and_keep_awake_really_work(self):
+        from tandem import unlock as U
+        from tandem.awake import Awake
+        self.assertIn(U.locked(), (True, False))          # read from the input desktop, not a guess
+        ok, why = U.unlock()
+        self.assertFalse(ok)
+        self.assertIn("Windows", why)
+        a = Awake()
+        a.hold("test")
+        self.assertTrue(a.held)
+        a.release()
+        self.assertFalse(a.held)
+        self.assertFalse(U.enabled())
+
     def test_pairing_is_kept_private_and_a_new_code_unpairs(self):
         a = self.ph.pairing()
         self.assertEqual(self.ph.pairing(), a)
@@ -4860,3 +4951,31 @@ class LiveSchemaTest(unittest.TestCase):
             with self.assertRaises(CloudError) as e:
                 live.LiveBrain()
         self.assertIn("Gemini key", str(e.exception))
+
+
+class FollowUpYesTest(unittest.TestCase):
+    """Found in the phone video take (20 Dec): yes to Shift+Delete, then Dolphin's own "Permanently Delete" button was
+    asked about again, nobody answered the second question, and the task ended 'unanswered'."""
+
+    def test_one_yes_covers_the_programs_own_are_you_sure(self):
+        asked = []
+        els = [el(1, "push button", "Delete Permanently", app="dolphin", win="Delete Permanently - Dolphin")]
+        script = [{"action": "key", "keys": "shift+Delete", "effect": "deletes"},
+                  {"action": "click", "id": 1, "effect": "deletes"}]
+        a, b, brain, r = run(script, els, goal="delete old report.txt permanently, not to the trash",
+                             confirm=lambda d, act: asked.append(d.category) or True)
+        self.assertEqual(len(asked), 1, asked)
+        self.assertEqual([c["by"] for c in r["confirmations"]], ["user", "the user's yes a step before"])
+        self.assertTrue(all(c["approved"] for c in r["confirmations"]))
+
+    def test_a_no_is_not_carried_over_and_a_purchase_still_asks_each_time(self):
+        asked = []
+        els = [el(1, "push button", "Delete Permanently", app="dolphin", win="Delete Permanently - Dolphin")]
+        script = [{"action": "key", "keys": "shift+Delete", "effect": "deletes"},
+                  {"action": "click", "id": 1, "effect": "deletes"}]
+        run(script, els, goal="delete old report.txt permanently, not to the trash",
+            confirm=lambda d, act: asked.append(d.category) or False)
+        self.assertEqual(len(asked), 2, asked)          # a no stays a no: the next one is asked again
+        from tandem import agent
+        self.assertNotIn("purchase", agent.FOLLOW_UP_YES)
+        self.assertNotIn("send", agent.FOLLOW_UP_YES)

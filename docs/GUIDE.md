@@ -169,7 +169,17 @@ The raw parts (screen, sound, inset pictures, captions) stay in `demo-parts/` wi
 - give a task: hold the blue button and talk, or type it (a second tap mode: tap, talk, tap);
 - see what OpenView is doing, what it said, and the screen, live;
 - answer OpenView's questions (Cancel / Do it), with a buzz when one comes;
-- stop the running task, and undo the last one.
+- stop the running task, and undo the last one;
+- lock the computer, keep it awake, and (Linux) unlock it with a PIN: the **PC** button at the top.
+
+**Unlock from the phone** (Linux) is off until you set a PIN on the computer: `openview phone --unlock-pin` (6 to 12
+digits). Then the phone's **PC** button unlocks a locked screen with that PIN, through the system's own unlock
+(`loginctl unlock-session`, which KDE's and GNOME's lock screens obey). The phone needs both its pairing key and the
+PIN; five wrong PINs switch unlock off until you set a new PIN; the PIN is kept only as a salted hash; after an
+unlock OpenView says "Unlocked from your phone." on the computer. It works only while you are logged in (a locked
+screen), never after a log-out or a restart, because OpenView is not running then. Switch it off with
+`openview phone --no-unlock`. **Windows** does not let any program unlock it, so there the PC button offers Lock now
+and Keep awake (the PC does not lock by itself while the phone asks it to stay awake).
 
 The phone talks straight to this computer over your own Wi-Fi; nothing goes through the internet and there is no account. The page is served over HTTPS with a certificate made on this computer, so the phone warns once that the connection is not private: choose Advanced and continue (`openview phone` prints the certificate's fingerprint). Every request must carry the secret key from the QR code; after 8 wrong keys an address is shut out for 10 minutes, and only addresses of the local network (and Tailscale's 100.64.0.0/10) are served. `openview phone --new` makes a new code and unpairs every phone. Windows hidden from the model are painted over on the phone's picture too; `--phone-no-screen` (or the switch in settings) keeps the screen off the phone. The page uses the port 8765; if a firewall is on, allow it from your network once, for example with ufw: `sudo ufw allow from 192.168.0.0/16 to any port 8765 proto tcp`. Talking from the phone needs `faster-whisper` on the computer (as for the microphone); without it, use the phone keyboard's own microphone key.
 

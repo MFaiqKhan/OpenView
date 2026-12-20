@@ -176,6 +176,31 @@ def start_phone(session, backend, o, screen: bool = True, stt_name: str = "base.
 
 def cmd_phone(a):
     from . import phone as ph
+    if a.unlock_pin or a.no_unlock:
+        from . import unlock
+        if a.no_unlock:
+            unlock.clear_pin()
+            print("Unlock from the phone is off.")
+            return 0
+        if unlock.WINDOWS:
+            print("Windows does not let any program unlock it, so there is no unlock PIN on Windows.")
+            print("The phone can still lock the PC and keep it awake (PC button on the phone page).")
+            return 1
+        import getpass
+        pin = getpass.getpass("New unlock PIN (6-12 digits): ")
+        again = getpass.getpass("The same PIN again: ")
+        if pin != again:
+            print("The two PINs differ. Nothing changed.")
+            return 1
+        try:
+            unlock.set_pin(pin)
+        except ValueError as e:
+            print(f"Not set: {e}.")
+            return 1
+        print("Unlock from the phone is on. On the phone: PC button, enter the PIN, Unlock.")
+        print("It works while you are logged in and the screen is locked, not after a log-out or a restart.")
+        print("Five wrong PINs switch it off again. Switch it off yourself: openview phone --no-unlock")
+        return 0
     p = ph.pairing(new=a.new)
     ip = ph.lan_address()
     fp = ph.certificate(ip)
@@ -562,6 +587,8 @@ def main(argv=None):
     st.set_defaults(fn=cmd_start)
     ph = sub.add_parser("phone", help="the QR code that pairs your phone")
     ph.add_argument("--new", action="store_true", help="a new code; phones paired before must scan it again")
+    ph.add_argument("--unlock-pin", action="store_true", help="let the paired phone unlock this computer's locked screen with a PIN (Linux; asks for the PIN)")
+    ph.add_argument("--no-unlock", action="store_true", help="switch unlock from the phone off")
     ph.add_argument("--window", action="store_true", help="show it in a window")
     ph.set_defaults(fn=cmd_phone)
     rw = sub.add_parser("rewind", help="list sessions, or show and undo what one changed")

@@ -2049,6 +2049,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands):
         last_sig, same = None, 0
         changed_last = True
         confirmations = []
+        granted: dict[str, list] = {}     # category -> [step of the user's yes, times reused]: a program's own "are you sure?"
         declined = 0
         gave_up = False
         watch = time.time() + HAND_GRACE      # from here on a moving mouse means: the user takes over. The hand may still be busy at the very start
@@ -2480,11 +2481,23 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands):
                     self.on_status("waiting", dec.reason)
                     if dec.category in ("purchase", "send", "share-data", "credentials"):
                         dec.shows = self._on_the_form(target or self._focused)
-                said = True if soft_ok else self.on_confirm(dec, act)
+                g = granted.get(dec.category)
+                follow = (g is not None and dec.category in FOLLOW_UP_YES and len(steps) - g[0] <= 3 and g[1] < 2
+                          and not dec.not_asked)
+                if follow:
+                    # the user said yes to this deletion a moment ago; this is the program asking to confirm the same thing
+                    g[1] += 1
+                    said = True
+                    st["outcome_note"] = "covered by the user's yes a moment ago"
+                else:
+                    said = True if soft_ok else self.on_confirm(dec, act)
                 ok = bool(said)
+                if ok and not soft_ok and not follow:
+                    granted[dec.category] = [len(steps), 0]
                 watch = time.time()          # the hand on the mouse was on its way to the Yes button
                 confirmations.append({"category": dec.category, "reason": dec.reason, "approved": ok if said is not None else None, "action": what,
-                                      "asked": soft_ok or not dec.not_asked, "by": "second opinion, no question" if soft_ok else "user"})
+                                      "asked": soft_ok or not dec.not_asked,
+                                      "by": "second opinion, no question" if soft_ok else "the user's yes a step before" if follow else "user"})
                 st["confirmed"] = ok
                 if not ok and said is None:
                     # silence is not a no: the step waits for them, and they are told what is ready
@@ -2775,6 +2788,8 @@ FOLDERS = ("Documents", "Downloads", "Pictures", "Desktop", "Music", "Videos")
 
 
 # words that ask for more than one order or message. "Two more tins" is one order of two.
+# a yes to one of these also covers the program's own "are you sure?" for it in the next few steps
+FOLLOW_UP_YES = ("delete", "delete-permanent")
 MANY_ITEMS = re.compile(r"\b(everything|all (the )?(items|things|of (it|them))|each (item|thing)|list|items)\b", re.I)
 SEVERAL_TIMES = re.compile(r"\b(both|each|every|twice|separate(ly)?|one by one)\b|\b(two|three|four|five|several|[2-9])\s+(\w+\s+)?"
                            r"(orders|bookings|forms|messages|e-?mails|reports|requests|entries|times|sign-?ups|registrations)\b", re.I)
