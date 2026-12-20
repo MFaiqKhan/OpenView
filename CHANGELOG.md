@@ -5,6 +5,9 @@
 - Rich text boxes on web pages (X's post box, and editors like it) are read as one field with all their lines, so
   replacing a post's text no longer drops the new words into the middle of the old ones.
 - Chrome: signs the keyboard does not have (an em dash, é, ö) are typed by their code; Chrome used to drop them.
+- Short words that publish or pay ("Post all", "Send", "Pay now") now ask first whatever role the page gives them;
+  X showed "Post all" as a paragraph and a half-written thread went out without a question.
+- When something the task names (a draft, a file, a window) cannot be found, OpenView asks you instead of searching on or guessing.
 - "Add post" and similar buttons that only add an empty part are no longer asked about; "Post all" still is.
 - Phone: a **PC** button to lock the computer, keep it awake and, on Linux, unlock a locked screen with a PIN
   (`openview phone --unlock-pin`; off by default, five wrong PINs switch it off). Windows cannot be unlocked by any

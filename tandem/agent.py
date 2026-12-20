@@ -106,6 +106,13 @@ _THING = r"(?:settings?|options?|features?|functions?|switch|toggle|built[- ]in|
 GIVES_UP = re.compile(rf"\b{_NOT}\b[^.!?]{{0,60}}\b{_THING}\b|\b{_THING}\b[^.!?]{{0,60}}\b{_NOT}\b", re.I)
 
 
+def asks_whereabouts(question: str) -> bool:
+    """A real question to the user about something the task named and the screen does not show ("I could not find the draft:
+    was it deleted?"). Only the user knows; sending the model back to search again only wastes steps."""
+    q = question.strip()
+    return q.endswith("?") and bool(re.search(r"\b(find|found|see|seen|there|gone|deleted|removed|where|exist|missing)\b", q, re.I))
+
+
 def gives_up(said: str, goal: str) -> bool:
     """Does it say that the program cannot do this? Not meant are the answer to a question, where "no" may be what was asked for, and
     a web page: the model does well to leave one that wants strange things, and must not be sent back to it."""
@@ -2232,7 +2239,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands):
             ce = getattr(self.b, "_cursor_events", None)
             if ce is not None:          # how many cursor reports came in during the last 10 s: takes the guesswork out of "it did not notice my hand"
                 st["cursor_reports_10s"] = sum(1 for e in list(ce) if e[0] > time.time() - 10)
-            if a in ("ask", "done") and not gave_up and not self._wants_private and not self.gate.flags.texts and quick is None and not self.teaching and len(steps) > 1 and step < self.o.max_steps and \
+            if a in ("ask", "done") and not gave_up and not (a == "ask" and asks_whereabouts(str(act.get("question") or ""))) and not self._wants_private and not self.gate.flags.texts and quick is None and not self.teaching and len(steps) > 1 and step < self.o.max_steps and \
                     gives_up(claim := str(act.get("question" if a == "ask" else "summary") or ""), goal):
                 gave_up = True          # once
                 self.on_status("thinking", "")

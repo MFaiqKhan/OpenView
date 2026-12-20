@@ -5009,3 +5009,24 @@ class ThreadComposerTest(unittest.TestCase):
         ag._elements = {1: el(1, "entry", "Name", app="firefox", page=True)}
         ag._type("caf\u00e9")
         self.assertEqual(calls, [("code", "OpenView \u2014 an agent"), ("keys", "plain text"), ("keys", "caf\u00e9")])
+
+
+class PublishWordsTest(unittest.TestCase):
+    """X showed 'Post all' as a paragraph inside its button, the gate went by the role, and a half-written thread went out."""
+
+    def test_short_words_that_publish_ask_whatever_role_the_page_gives(self):
+        from tandem.safety import CONFIRM
+        g = gate("write a thread on x.com")
+        for role in ("paragraph", "static", "label", "section"):
+            for name in ("Post all", "Post", "Send", "Pay now"):
+                d = g.decide({"action": "click", "id": 1}, target=el(1, role, name, app="Google-chrome", page=True), app="Google-chrome")
+                self.assertEqual(d.kind, CONFIRM, (role, name))
+        d = g.decide({"action": "click", "id": 1}, target=el(1, "paragraph", "Post all your photos in one place and share them", app="Google-chrome", page=True), app="Google-chrome")
+        self.assertNotEqual(d.kind, CONFIRM)
+
+    def test_a_question_about_a_missing_thing_is_not_giving_up(self):
+        from tandem.agent import asks_whereabouts
+        self.assertTrue(asks_whereabouts("I could not find an open draft on x.com. Was it deleted?"))
+        self.assertTrue(asks_whereabouts("I don't see the file report.txt in Documents. Where is it?"))
+        self.assertFalse(asks_whereabouts("This cannot be done in this program."))
+        self.assertFalse(asks_whereabouts("I could not find it."))

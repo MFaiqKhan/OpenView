@@ -62,6 +62,8 @@ def cannot_send(action: dict, target=None) -> bool:
     return False
 
 
+# words on a page that a click may land on; when they are short, they are a button's label
+WORD_ROLES = ("paragraph", "static", "label", "text", "section", "heading", "generic", "span", "unknown")
 # buttons that only add one more empty part to what is being written (X's "+" for the next post of a thread): they send nothing
 ADD_ONLY = re.compile(r"add (another |an? |one more )?(post|tweet|reply|item|row|line|field|option|answer|step|question|image|photo|media|"
                       r"attachment|file|section|slide|page|card|task|entry)s?", re.I)
@@ -751,6 +753,8 @@ class Gate:
         seen = role in ("seen text", "seen thing")   # known from the picture only: it may be a button, a link or a tick box
         if seen and len(name.split()) <= 8:
             role = "button"
+        elif a in ("click", "double_click") and role in WORD_ROLES and 0 < len(name.split()) <= 4:
+            role = "button"     # X shows "Post all" as a paragraph inside its button: the words decide, not the role the page gives
         text = action.get("text") or ""
         keys = canon_keys(action.get("keys") or "")
         terminal = any(x in app_l for x in TERMINALS) if (app_l := (app or "").lower()) else False
