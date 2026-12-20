@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Finish line: before Post, Send or Submit, OpenView compares the page with the finished result the task asks for (every dictated text there once, no empty box in a thread or list, nothing twice, the right order). The model sees what still differs and cannot send until nothing does.
+- `post_thread`: on X the model writes the whole thread once; plain code adds boxes, waits until each is there, types, reads every box back, removes empty leftover boxes and attaches the named file. Posting stays a separate step with its question.
+- A task is a conversation: a "no" turns down one step and the task goes on (four in a row end it); words said instead of yes or no answer the question and steer the task; words said as a task ends are not lost.
+- AI/ML API (aimlapi.com) is a known service.
+
 - Rich text boxes on web pages (X's post box, and editors like it) are read as one field with all their lines, so
   replacing a post's text no longer drops the new words into the middle of the old ones.
 - Chrome: signs the keyboard does not have (an em dash, é, ö) are typed by their code; Chrome used to drop them.

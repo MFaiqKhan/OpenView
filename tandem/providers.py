@@ -45,6 +45,8 @@ CATALOG: dict[str, dict] = {
                "key_from": "freepi.ai dashboard", "suggest": ["deepseek-v4.1-flash"], "tested": False},
     "tokenrouter": {"label": "TokenRouter", "url": "https://api.tokenrouter.com/v1", "kind": "openai",
                     "key_from": "tokenrouter.com dashboard", "suggest": ["deepseek/deepseek-v4.1-flash-1214-free"], "tested": False},
+    "aimlapi": {"label": "AI/ML API", "url": "https://api.aimlapi.com/v1", "kind": "openai",
+                "key_from": "aimlapi.com dashboard", "suggest": ["aimlapi/muse-glimmer-1.5-30b-uncensored"], "tested": False},
     "ollama": {"label": "Ollama on this computer", "url": "http://localhost:11434/v1", "kind": "openai", "local": True,
                "key_from": "no key needed", "tested": False},
     "lmstudio": {"label": "LM Studio on this computer", "url": "http://localhost:1234/v1", "kind": "openai", "local": True,

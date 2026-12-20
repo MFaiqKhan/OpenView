@@ -360,9 +360,14 @@ class AgentTest(unittest.TestCase):
         self.assertEqual(r["injections_blocked"], 1)
         self.assertIn("untrusted", brain.seen[0])
 
-    def test_two_declined_confirmations_end_the_task(self):
-        a, b, brain, r = run([{"action": "click", "id": 1}] * 3, [el(1, "button", "Send")])
-        self.assertEqual((r["status"], b.did, len(r["confirmations"])), ("declined", [], 2))
+    def test_a_no_does_not_end_the_task_but_four_in_a_row_do(self):
+        # user, 20 December 2026: a no is about one step; the task goes on
+        a, b, brain, r = run([{"action": "click", "id": 1}, {"action": "click", "id": 2}], [el(1, "button", "Send"), el(2, "button", "Next")])
+        self.assertEqual(r["confirmations"][0]["approved"], False)
+        self.assertIn(("click",), [x[:1] for x in b.did])
+        names = ["Send", "Send now", "Submit", "Post", "Publish"]
+        a, b, brain, r = run([{"action": "click", "id": i} for i in range(1, 6)], [el(i, "button", n, box=(10, 40 * i, 100, 30)) for i, n in enumerate(names, 1)])
+        self.assertEqual((r["status"], b.did, len(r["confirmations"])), ("declined", [], 4))
 
     def test_money_needs_the_users_words_even_if_the_judge_says_yes(self):
         seen = []
@@ -5030,3 +5035,76 @@ class PublishWordsTest(unittest.TestCase):
         self.assertTrue(asks_whereabouts("I don't see the file report.txt in Documents. Where is it?"))
         self.assertFalse(asks_whereabouts("This cannot be done in this program."))
         self.assertFalse(asks_whereabouts("I could not find it."))
+
+
+class FinishLineTest(unittest.TestCase):
+    """20 December 2026: a thread went out with 2 of 5 posts, and a draft held an empty box and the same post twice.
+    Before Post, the page is compared with the finished result; the model may not send until nothing differs."""
+
+    def page(self, *values, extra=()):
+        els = [el(i + 1, "entry", "Post text", app="chrome", value=v, page=True, box=(700, 200 + 150 * i, 500, 100)) for i, v in enumerate(values)]
+        return els + list(extra)
+
+    def test_what_still_differs(self):
+        from tandem import finish
+        A, B, C = "first post about OpenView here", "second post with the numbers", "third post with the link"
+        self.assertEqual(finish.differences(self.page(A, B, C), [A, B, C], exact=True), [])
+        d = finish.differences(self.page(A, B, ""), [A, B], exact=True)
+        self.assertTrue(any("box 3 of 3" in x and "empty" in x for x in d), d)
+        d = finish.differences(self.page(A, B, B), [A, B], exact=True)
+        self.assertTrue(any("post 2" in x and "2 times" in x for x in d), d)
+        d = finish.differences(self.page(A, B), [A, B, C], exact=True)
+        self.assertTrue(any("post 3" in x and "not on the page" in x for x in d), d)
+        d = finish.differences(self.page(B, A), [A, B], exact=True)
+        self.assertIn("the posts are not in the order asked for", d)
+        # a search field or a chat box beside the composer is not part of the thread
+        side = [el(9, "entry", "Search query", app="chrome", value="", page=True), el(10, "entry", "Message", app="chrome", value="", page=True)]
+        self.assertEqual(finish.differences(self.page(A, B, extra=side), [A, B], exact=True), [])
+        self.assertEqual(finish.quoted('post "hello world from openview" now'), ["hello world from openview"])
+
+    def test_post_is_held_back_until_the_page_is_finished(self):
+        A = "first post about OpenView here"
+        els = self.page(A, "", extra=[el(3, "button", "Post all", app="chrome", page=True, box=(1150, 900, 80, 30))])
+        asked = []
+        a, b, brain, r = run([{"action": "click", "id": 3, "effect": "sends"}], els, goal=f'post this thread on X: "{A}"',
+                             confirm=lambda d, act: asked.append(d) or False)
+        self.assertEqual(asked, [])                          # nobody was asked: the page is not ready
+        self.assertEqual(b.did, [])
+        self.assertIn("box 2 of 2", r.get("summary", "") + json.dumps(brain.seen[-1] if brain.seen else ""))
+
+
+class AnswerWithWordsTest(unittest.TestCase):
+    """20 December 2026: words said while a question waited were dropped ("no answer"), and words said as a task ended
+    were lost; both had to be said again, three times."""
+
+    def session(self):
+        from tandem.session import Session
+        s = Session(FakeBackend([]), FakeBrain([]), tempfile.mkdtemp(dir=TMP), None, [], log=lambda s: None)
+        started = []
+        s.start_task = lambda goal, goes_back=False: started.append(goal)
+        s.say = lambda t: None
+        s._resume = lambda why: None
+        s.running = lambda: True
+        s.agent = types.SimpleNamespace(goal="post the thread", steer=mock.Mock())
+        return s, started
+
+    def test_other_words_answer_no_and_join_the_task(self):
+        s, _ = self.session()
+        s._answer("OpenView, remove the empty box first")
+        self.assertIs(s._voice_answer, False)
+        s.agent.steer.assert_called_once_with("remove the empty box first")
+        s, _ = self.session()
+        s._answer("no, put the link in post five")
+        self.assertIs(s._voice_answer, False)
+        s.agent.steer.assert_called_once_with("put the link in post five")
+        s, _ = self.session()
+        s._answer("yes")
+        self.assertIs(s._voice_answer, True)
+        s.agent.steer.assert_not_called()
+
+    def test_words_the_model_never_saw_go_on(self):
+        s, started = self.session()
+        s.result = {"status": "asked", "summary": "", "goal": "add post 4", "steps": 3, "question": "Where is the draft?",
+                    "unseen_words": ["it is in the X tab"]}
+        s._finish()
+        self.assertEqual(started, ["add post 4. Then the user said: it is in the X tab"])

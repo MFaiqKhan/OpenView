@@ -9,7 +9,7 @@ import urllib.request
 
 ACTIONS = ["click", "double_click", "right_click", "select", "move_files", "copy_files", "take_back", "make_folder", "rename_file",
            "edit_text", "append_text", "save_as", "write_file", "set_cells", "fill_cells", "select_cells", "select_text", "choose", "type", "key", "turn", "drag", "scroll", "open_app",
-           "focus_window", "wait", "play", "watch", "show", "ask", "done"]
+           "focus_window", "wait", "play", "watch", "show", "post_thread", "ask", "done"]
 
 # what one step causes; the gate asks the user about everything but "none" (safety.EFFECTS)
 EFFECT = {"type": "string", "enum": ["none", "sends", "pays", "deletes", "shares", "installs", "settings", "password", "runs"]}
@@ -60,6 +60,7 @@ ACTION_SCHEMA = {"oneOf": [
     _act("show", {"marks": {"type": "array", "minItems": 1, "maxItems": 8, "items": {"type": "object", "additionalProperties": False, "required": ["shape", "note"], "properties": {
         "shape": {"type": "string", "enum": ["circle", "box", "underline", "arrow", "text"]}, "id": _I, "to": _I, "x": _I, "y": _I, "note": _S, "number": _I,
         "color": {"type": "string", "enum": ["orange", "blue", "green", "red"]}}}}}, ["marks"]),
+    _act("post_thread", {"posts": {"type": "array", "items": _S, "minItems": 1, "maxItems": 25}, "attach": _S}, ["posts"]),
     _act("ask", {"question": _S}, ["question"]),
     _act("done", {"summary": _S}, ["summary"]),
 ]}
@@ -163,6 +164,7 @@ wait: one second for something to load
 play: game = "tetris". A fast player on this computer plays the game in front by itself for "seconds" (a timed task: the time that is left) and reports. Get the game running in the window first (start button, click into it); never play a real-time game with key steps
 watch: wait longer than a wait, on this computer, without a model step per second. until = "text" (the words in "text" show on the screen), "gone" (they go away), "calm" (the screen stops changing) or "change"; seconds = at most how long (default 120). click=true also clicks the words when they show, only for words GOAL names. For downloads, exports, builds, renders, a reply to come
 show: draw on the user's screen; it clicks nothing. marks = list of up to 8 of {"shape": "circle", "box", "underline", "arrow" or "text", "id": the element it belongs to, "to": a second id where an arrow ends, "note": at most 12 words next to it, "number": 1, 2, 3 for an order, "color": "orange", "blue", "green" or "red"}. Use it when GOAL asks to show, point out, find, highlight, mark, circle, label or explain something on the screen. One show with all marks, then done with the answer
+post_thread: on X (Twitter) with the post composer open: posts = the COMPLETE list of posts of the thread in order, also the ones already typed; attach = path of a photo or video for the first post, only if GOAL names that file. OpenView adds boxes, types, reads every box back, removes empty extra boxes and reports what is still wrong. It does not post: press Post / Post all yourself afterwards. Write the words once here; never type posts box by box on X
 ask: question for the user
 done: summary
 
@@ -174,6 +176,7 @@ Tips:
 - Answer a question: read ELEMENTS and the screenshot, then reply done with the answer.
 - ELEMENTS lists the whole web page, also the parts you would have to scroll to; click or type by id and OpenView scrolls there. Read all of it before you choose, and compare every option.
 - "belongs to" tells which item a button or link is for.
+- FINISH LINE (when shown) lists what is still different from the finished result GOAL asks for. Post, Send or Submit only when it is gone; fix those parts first.
 - Web forms: fill each field with one type action (id and text), set each drop-down with choose, tick boxes by clicking them, then click the submit button. Leave optional fields empty unless GOAL gives them.
 - To leave a page you opened: key alt+Left. Do not open new tabs.
 - EARLIER WINDOWS holds text you already read in other windows; use it instead of opening them again.
@@ -233,7 +236,7 @@ FILES THE USER HAS NOW:
 {files}
 
 Write the checks that will prove GOAL is done, using only these types:
-file_exists (path), file_absent (path), file_contains (path, text), file_not_contains (path, text), window_title_contains (text), text_on_screen (text).
+file_exists (path), file_absent (path), file_contains (path, text), file_not_contains (path, text), window_title_contains (text), text_on_screen (text). For a post, message or form that GOAL dictates word for word, add one text_on_screen check per exact text it must hold.
 Paths start with ~/ followed by the folder name, e.g. ~/Documents/a.txt. A renamed or edited file stays in its folder; a moved file is gone from the old folder. When text is replaced, check that the new text is there and the old text is gone (file_not_contains, with words that are really in the file, not a description of them). If the user wants a new file and the original left alone, never check that the original is gone or changed. For a question, use an empty list. Use an empty list if nothing about GOAL can be checked this way.
 Reply JSON {{"checks": [...]}}."""
 

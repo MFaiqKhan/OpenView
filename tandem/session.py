@@ -267,8 +267,17 @@ class Session:
         _, rest = strip_wake(text)
         if NO.match(rest) or STOP.match(rest):
             self._voice_answer = False
+            more = NO.sub("", rest, count=1).strip(" ,.;:-") if NO.match(rest) and not STOP.match(rest) else ""
+            if len(more.split()) >= 2:       # "no, put the link in post 5": not this step, and these words join the task
+                self._join(more)
         elif YES.match(rest):
             self._voice_answer = True
+        elif rest.strip() and self.running():
+            # other words instead of yes or no: not this step; what they say is how the task goes on. 20 December 2026:
+            # such words were dropped while a question waited, and had to be said three times
+            self._voice_answer = False
+            self.rec.event("answered_with_words", text=rest)
+            self._join(rest)
         if STOP.match(rest) and not NO.match(rest):
             self.stop_task("voice")
 
@@ -672,7 +681,12 @@ class Session:
             self.say(re.sub(r"\.\.+", ".", text))
         if st == "asked":
             self.follow_up = (r["goal"], r.get("question", ""), time.time() + 30)
-        if self.queue and st not in ("stopped", "paused-by-user", "asked"):
+        unseen = [t for t in r.get("unseen_words") or [] if t.strip()]
+        if unseen and st not in ("stopped",):
+            # said while the task ended, so the model never read them: they are not lost, they go on from here
+            self.rec.event("unseen_words", texts=unseen)
+            self.queue.insert(0, f"{r['goal'].rstrip(' .')}. Then the user said: " + " | ".join(unseen))
+        if self.queue and (st not in ("stopped", "paused-by-user", "asked") or unseen and st != "stopped"):
             nxt = self.queue.pop(0)
             self.rec.event("from_queue", text=nxt, left=len(self.queue))
             self.start_task(nxt)

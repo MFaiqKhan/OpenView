@@ -20,6 +20,8 @@ from . import quick as quick_cmd
 from . import eyes as sight
 from .brain import ACTIONS, STEP_SCHEMA, Brain, points
 from .changes import changes
+from .compose import Compose
+from . import finish
 from .hands import TRASH, Hands
 from .osp import os
 from .own_browser import ABOUT, BLIND, OwnBrowser
@@ -213,7 +215,7 @@ def truthful_summary(summary: str, changes: list[dict]) -> str:
 OLD_TERMINAL = "[all of this was in the terminal before your task began: none of it is a result of your task]\n"
 
 
-class Agent(OwnBrowser, Teach, Sheets, Documents, Hands):
+class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
     def __init__(self, backend, brain: Brain, home: str, launcher=None, options: Options | None = None,
                  rewind=None, sandbox: bool = False, on_status=None, on_confirm=None, on_say=None,
                  allowed_roots=None):
@@ -666,6 +668,10 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands):
             now = self._check_now(checks, files_only=True)["status"]
             lines.append("SUCCESS CHECK (a guess made before the work; GOAL decides what is right): " + donecheck.describe(checks) +
                          {"checked": " -> passes now; if nothing else is left to do, reply done", "failed": " -> not yet"}.get(now, ""))
+        if front is not None and not self._front_hidden():
+            left = self._finish_line(els, front["title"])
+            if left:
+                lines.append("FINISH LINE (the page compared with the finished result GOAL asks for; Post, Send or Submit only when this is gone): still different: " + "; ".join(left[:8]))
         file = self._open_file()
         if self._front_kind() == "editor" and not self._front_hidden():
             dirty = self._front_title().startswith("*")
@@ -827,6 +833,13 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands):
     def _front_id(self):
         a = self.b.active_window() if hasattr(self.b, "active_window") else None
         return a["id"] if a else None
+
+    def _finish_line(self, els, win=None) -> list[str]:
+        """What the page still lacks before it may go out (finish.py). Only for tasks that send or post something."""
+        want = self._finish_want or finish.quoted(self.ledger.text)
+        if not want and not goal_implies("send", self.ledger.text):
+            return []
+        return finish.differences(els, want, exact=self._finish_exact and bool(self._finish_want), win=win)
 
     def _in_file_manager(self) -> bool:
         return any(c in (e.app or "").lower() for e in list(self._elements.values())[:3] for c in APP_CLASSES["files"][1])
@@ -1260,6 +1273,8 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands):
         if a in ("make_folder", "rename_file", "edit_text", "append_text", "save_as", "write_file", "take_back"):
             return {"take_back": self._take_back, "make_folder": self._make_folder, "rename_file": self._rename, "edit_text": self._edit_text,
                     "append_text": self._append_text, "save_as": self._save_as, "write_file": self._write_file}[a](act)
+        if a == "post_thread":
+            return self._post_thread(act)
         if a == "select_text":
             return self._select_text(act)
         if a in CELLS:
@@ -2022,6 +2037,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands):
         self._made: set[str] = set()          # text files OpenView wrote in this task: it may write them again
         self._at_start = {os.path.normpath(osp.expand(f, self.home)) for f in list_files(self.home, self.allowed_roots, limit=3000)}
         self._file_dialog = None
+        self._finish_want, self._finish_exact, self._finish_held = [], False, 0   # finish.py: the finished result, and how often Post was held back
 
     def run(self, goal: str, sid: str | None = None) -> dict:
         sid = sid or time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(2)
@@ -2386,6 +2402,10 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands):
                 names = ", ".join(f"{e.name or 'unnamed field'!r} (id {e.id})" for e in empty)
                 st["outcome"] = (f"NOT clicked: on the screen these form fields are EMPTY: {names}. "
                                  f'Fill the ones GOAL needs first: {{"action": "type", "id": {empty[0].id}, "text": "<the value>"}}')
+                left = self._finish_line(list(self._elements.values()), target.win)
+                if left:
+                    st["outcome"] += ". NOT clicked: the page is not the finished result yet. Still different: " + "; ".join(left[:8]) + \
+                        (". On X use post_thread with the complete list of posts" if self._thread_boxes(list(self._elements.values())) else "")
                 history.append(f"{describe_action(act, target)} -> {st['outcome']}")
                 rec.event("step", **st)
                 steps.append(st)
@@ -2457,6 +2477,20 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands):
             again = [w for c, w, got in ordered if c == dec.category and (c == "purchase" and got and not many or w == describe_action(act, target))]
             if dec.kind == CONFIRM and again and not SEVERAL_TIMES.search(self.ledger.text):
                 dec.reason, dec.not_asked = f"a second time: OpenView already did {again[-1]}, and you did not ask for two", True
+            if dec.kind == CONFIRM and dec.category in ("send", "share-data") and target is not None and target.page and quick is None:
+                left = self._finish_line(list(self._elements.values()), target.win)
+                if left and self._finish_held < 3:
+                    self._finish_held += 1
+                    st["outcome"] = ("NOT clicked: the page is not the finished result yet, so nothing goes out. Still different: " + "; ".join(left[:8]) +
+                                     (". On X use post_thread with the complete list of posts" if self._thread_boxes(list(self._elements.values())) else "") +
+                                     ". Fix these first, then press it again")
+                    history.append(f"{describe_action(act, target)} -> {st['outcome']}")
+                    rec.event("step", **st, finish_line=left)
+                    steps.append(st)
+                    changed_last, more = True, []
+                    continue
+                if left:
+                    dec.reason += ". The page still differs from what you asked: " + "; ".join(left[:3])
             if dec.kind == CONFIRM:
                 what = describe_action(act, target)
                 soft_ok = False
@@ -2531,12 +2565,15 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands):
                         break
                     continue
                 if not ok:
+                    # a no is about this one step, not the end of the task (user, 20 December 2026): the task goes on, with
+                    # whatever they said along with it, and only several noes in a row end it
                     history.append(f"{describe_action(act, target)} -> the user said no ({dec.reason})")
-                    history[-1] += "; do not try it again, use another way or reply done if GOAL is already reached"
+                    history[-1] += ("; do not try it again. If they said what to do instead (AFTER THAT THE USER SAID), do that; otherwise "
+                                    "use another way, reply done if GOAL is already reached, or ask what they want")
                     rec.event("step", **st)
                     steps.append(st)
                     declined += 1
-                    if declined >= 2 or quick is not None:
+                    if declined >= 4 or quick is not None:
                         result.update(status="declined", reason=dec.reason)
                         break
                     continue
@@ -2628,6 +2665,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands):
                 rec.event("done_check", **chk)
                 result.update(status="done-checked", check=chk, noticed=False)
         result["steps"] = len(steps)
+        result["unseen_words"] = list(self.extra_user_text[self._told:])   # said too late for any step: the session goes on with them
         result["seconds"] = round(time.time() - t_start, 2)
         calls = getattr(self.brain, "calls", [])[calls0:]
         result["tokens"] = {"in": sum(c.get("prompt_tokens") or 0 for c in calls), "out": sum(c.get("out_tokens") or 0 for c in calls)}
