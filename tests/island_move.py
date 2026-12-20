@@ -152,6 +152,17 @@ try:
     time.sleep(0.6)
     check("and hides it when the task ends", not ov.layout.get("clock"), ov.layout.get("clock"))
 
+    # 20 December 2026: a long "Done" summary made the island wider than the screen
+    long = ("Searched x.com Latest for 'open source skydive', 'skydive linux', 'skydive alternative' and 'skydive clone', read about 100 posts, "
+            "saved 28 fitting ones with remember, and wrote the best 15 (handle, post text, likes and views, link, short reply) to a file. " * 3)
+    ov.send(state="done", text=long)
+    time.sleep(1.5)
+    vision.save_png(b.frame()[0], sb.dir / "done-long.png")
+    lb = b.overlay_boxes()[0]
+    check("a long Done text stays on the screen", lb[0] >= 0 and lb[0] + lb[2] <= W and lb[2] <= W * 0.6, (lb, W))
+    ov.send(state="idle", text="")
+    time.sleep(0.6)
+
     b.on_key = lambda k: ov.send(key=k)
     ov.send(keys=b.keys)
     for keys, want in (("super+shift+Return", True), ("super+shift+BackSpace", False)):

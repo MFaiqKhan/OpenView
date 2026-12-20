@@ -104,9 +104,9 @@ class Compose:
             time.sleep(0.2)
         if not [w for w in self.b.windows() if w.get("id") not in before]:
             return "the file dialog did not open"
-        time.sleep(0.5)
-        self.b.key("ctrl+l")
-        time.sleep(0.2)
+        time.sleep(0.8)
+        # the full path into the dialog's own Name field (KDE), or the location box that "/" opens (GTK); Ctrl+L in
+        # KDE's dialog only opens the folder (20 December 2026, real desktop)
         self.b.type_text(full)
         time.sleep(0.2)
         self.b.key("Return")

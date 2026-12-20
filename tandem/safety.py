@@ -718,6 +718,8 @@ class Gate:
     def decide(self, action: dict, target=None, focused=None, app: str = "", screen_elements=(), window: str = "") -> Decision:
         """The rules, and what the model said the step does: the stricter of the two counts."""
         a = action.get("action")
+        if a in ("remember", "recall"):
+            return Decision(ALLOW)       # OpenView's own notes in the memory vault: nothing on the screen is touched
         if a == "key" and canon_keys(action.get("keys") or "") in ("return", "enter", "space") and focused is not None and focused.role in CONTROLS:
             target = focused      # the key presses this button
             d = self._rules({"action": "click"}, focused, focused, app, screen_elements, window)
@@ -896,7 +898,7 @@ class Gate:
             if role in ("push button", "button") and AGREES.search(f"{name} | {getattr(target, 'near', '') or ''}") and not HARMLESS_BUTTONS.search(name) and \
                     not re.search(r"\b(accept|agree)\b", self.ledger.text, re.I):
                 return Decision(CONFIRM, f"'{name}' agrees to terms in your name", "consent", not_asked=True)
-            if BUY_NAMES.search(name):
+            if BUY_NAMES.search(name) and not (role in ("article", "paragraph", "section", "text", "heading", "block quote") and len(name.split()) > 8):   # a post that mentions paying is not a buy button
                 near = getattr(target, "near", "") or ""
                 if re.search(r"\b(subscribe|donate)\b", name, re.I) and not PRICE.search(near + " " + name):
                     return Decision(CONFIRM, f"'{name}' sends what was typed on this page", "send")

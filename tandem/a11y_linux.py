@@ -627,7 +627,7 @@ def snapshot(screen: tuple[int, int] = (1280, 800), max_elems: int = 400,
         ctx["layer"] = before
 
     def walk(acc, app, pid, depth, parent="", around=None):
-        if len(out) >= max_elems or depth > 40:
+        if len(out) >= max_elems or depth > (72 if ctx["page"] else 40):   # X puts its post box 42 levels deep
             return
         try:
             role = acc.get_role_name()
@@ -1151,3 +1151,38 @@ if __name__ == "__main__":
     for e in els:
         print(e.line(), e.box)
     print(f"{len(els)} elements in {time.time() - t:.3f}s")
+
+
+def link_url(el: Element) -> str:
+    """The web address of a link on a page ("" for anything else). Firefox and Chromium give it as the link's hyperlink."""
+    if el is None or el.role != "link" or el.acc is None:
+        return ""
+    try:
+        hl = el.acc.get_hyperlink()
+        u = hl.get_uri(0) if hl is not None else ""
+    except Exception:  # noqa: BLE001
+        return ""
+    return u if isinstance(u, str) and re.match(r"https?://", u) else ""
+
+
+def links_in(el: Element, limit: int = 80) -> list[str]:
+    """The web addresses of the links inside one element (a post), read from it directly: the screen list may stop before them."""
+    if el is None or el.acc is None:
+        return []
+    out, todo, seen = [], [(el.acc, 0)], 0
+    while todo and seen < limit:
+        acc, depth = todo.pop()
+        seen += 1
+        try:
+            role = acc.get_role_name()
+            if role == "link":
+                hl = acc.get_hyperlink()
+                u = hl.get_uri(0) if hl is not None else ""
+                if isinstance(u, str) and re.match(r"https?://", u):
+                    out.append(u)
+            if depth < 12:
+                n = acc.get_child_count()
+                todo += [(acc.get_child_at_index(i), depth + 1) for i in reversed(range(min(n, 40)))]
+        except Exception:  # noqa: BLE001
+            continue
+    return out

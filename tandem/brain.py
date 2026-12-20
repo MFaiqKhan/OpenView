@@ -9,7 +9,7 @@ import urllib.request
 
 ACTIONS = ["click", "double_click", "right_click", "select", "move_files", "copy_files", "take_back", "make_folder", "rename_file",
            "edit_text", "append_text", "save_as", "write_file", "set_cells", "fill_cells", "select_cells", "select_text", "choose", "type", "key", "turn", "drag", "scroll", "open_app",
-           "focus_window", "wait", "play", "watch", "show", "post_thread", "ask", "done"]
+           "focus_window", "wait", "play", "watch", "show", "post_thread", "remember", "recall", "ask", "done"]
 
 # what one step causes; the gate asks the user about everything but "none" (safety.EFFECTS)
 EFFECT = {"type": "string", "enum": ["none", "sends", "pays", "deletes", "shares", "installs", "settings", "password", "runs"]}
@@ -61,6 +61,8 @@ ACTION_SCHEMA = {"oneOf": [
         "shape": {"type": "string", "enum": ["circle", "box", "underline", "arrow", "text"]}, "id": _I, "to": _I, "x": _I, "y": _I, "note": _S, "number": _I,
         "color": {"type": "string", "enum": ["orange", "blue", "green", "red"]}}}}}, ["marks"]),
     _act("post_thread", {"posts": {"type": "array", "items": _S, "minItems": 1, "maxItems": 25}, "attach": _S}, ["posts"]),
+    _act("remember", {"title": _S, "text": _S, "id": _I}, ["title", "text"]),
+    _act("recall", {"query": _S, "this_task": _B}, []),
     _act("ask", {"question": _S}, ["question"]),
     _act("done", {"summary": _S}, ["summary"]),
 ]}
@@ -74,6 +76,8 @@ SERIES_SCHEMA = {"oneOf": [{**s, "properties": {**s["properties"], "more": MORE}
 def schema_for(brain) -> dict:
     """The actions this model may answer with. Finding a thing by its look is offered only where something can find it."""
     s = SERIES_SCHEMA if brain.series else ACTION_SCHEMA
+    if not getattr(brain, "memory", False):        # no memory vault: no notes to save or read
+        s = {"oneOf": [a for a in s["oneOf"] if a["properties"]["action"].get("enum", [""])[0] not in ("remember", "recall")]}
     if getattr(brain, "finds", True):
         return s
     return {"oneOf": [{**a, "properties": {k: v for k, v in a["properties"].items() if k != "look"}} for a in s["oneOf"] if "look" not in a["required"]]}
@@ -165,6 +169,8 @@ play: game = "tetris". A fast player on this computer plays the game in front by
 watch: wait longer than a wait, on this computer, without a model step per second. until = "text" (the words in "text" show on the screen), "gone" (they go away), "calm" (the screen stops changing) or "change"; seconds = at most how long (default 120). click=true also clicks the words when they show, only for words GOAL names. For downloads, exports, builds, renders, a reply to come
 show: draw on the user's screen; it clicks nothing. marks = list of up to 8 of {"shape": "circle", "box", "underline", "arrow" or "text", "id": the element it belongs to, "to": a second id where an arrow ends, "note": at most 12 words next to it, "number": 1, 2, 3 for an order, "color": "orange", "blue", "green" or "red"}. Use it when GOAL asks to show, point out, find, highlight, mark, circle, label or explain something on the screen. One show with all marks, then done with the answer
 post_thread: on X (Twitter) with the post composer open: posts = the COMPLETE list of posts of the thread in order, also the ones already typed; attach = path of a photo or video for the first post, only if GOAL names that file. OpenView adds boxes, types, reads every box back, removes empty extra boxes and reports what is still wrong. It does not post: press Post / Post all yourself afterwards. Write the words once here; never type posts box by box on X
+remember: (only when MEMORY VAULT is shown) save one thing you found to the user's notes the moment you see it: title = a few words (for a post: the author's handle and what it is about), text = the words that matter, copied exactly, with numbers like likes and views; id = the element it came from, best its link (on X the post's time like "2h" or "Dec 18"), so its web address is saved too. One remember per thing; a long read never depends on what you still remember, so save as you go, not at the end
+recall: (only when MEMORY VAULT is shown) read notes back: this_task=true gives everything saved in this task in full (use it before you write the final list or file); query = words to look up in the notes of earlier tasks
 ask: question for the user
 done: summary
 

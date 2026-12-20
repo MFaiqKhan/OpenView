@@ -577,3 +577,19 @@ def _controls(win: dict, add, visible):
 
 def windows(skip_apps=()) -> list[dict]:
     return []
+
+
+def link_url(el: Element) -> str:
+    """The web address of a link on a page: Edge and Chrome give it as the link's value."""
+    if el is None or el.role != "link" or el.acc is None or isinstance(el.acc, Control):
+        return ""
+    try:
+        v = el.acc.now(uia.VALUE)
+    except Exception:  # noqa: BLE001
+        return ""
+    return v if isinstance(v, str) and re.match(r"https?://", v) else ""
+
+
+def links_in(el: Element, limit: int = 80) -> list[str]:
+    """Not read on Windows yet: the post's links come from the screen list only."""
+    return []

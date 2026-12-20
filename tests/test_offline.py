@@ -22,6 +22,7 @@ from PIL import Image
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 TMP = tempfile.mkdtemp(prefix="tandem-test-", dir=os.environ.get("TANDEM_TEST_DIR"))
 os.environ["TANDEM_DATA"] = os.path.join(TMP, "data")
+os.environ["TANDEM_MEMORY_VAULT"] = "off"          # never the user's own vault
 os.environ["XDG_DATA_HOME"] = os.path.join(TMP, "share")   # the trash of these tests, never the user's own
 
 from tandem import agent as agent_mod, cloud, donecheck, files, osp, textedit, vision  # noqa: E402
@@ -5035,6 +5036,83 @@ class PublishWordsTest(unittest.TestCase):
         self.assertTrue(asks_whereabouts("I don't see the file report.txt in Documents. Where is it?"))
         self.assertFalse(asks_whereabouts("This cannot be done in this program."))
         self.assertFalse(asks_whereabouts("I could not find it."))
+
+
+class MemoryVaultTest(unittest.TestCase):
+    """20 December 2026: after reading about 100 posts the list held off-topic posts and no links, because only the
+    last ~12,000 characters of what was read stay in the prompt. Notes go to an Obsidian vault the moment they are seen."""
+
+    def setUp(self):
+        self.vault = tempfile.mkdtemp(dir=TMP)
+        p = mock.patch.dict(os.environ, {"TANDEM_MEMORY_VAULT": self.vault})
+        p.start()
+        self.addCleanup(p.stop)
+
+    def page(self):
+        return [el(1, "paragraph", "we built awdive, an open Skydive for Linux. 2 likes", app="chrome", page=True, box=(700, 300, 500, 60), win="X"),
+                el(2, "link", "2h", app="chrome", page=True, box=(900, 280, 30, 15), win="X"),
+                el(3, "link", "Home", app="chrome", page=True, box=(10, 290, 60, 20), win="X"),       # the menu, at the same height
+                el(4, "article", "wai @wai_zns 2h we built awdive, an open Skydive for Linux. 2 likes", app="chrome", page=True, box=(600, 270, 600, 200), win="X"),
+                el(5, "link", "Image", app="chrome", page=True, box=(650, 380, 500, 80), win="X"),
+                el(6, "article", "other @other 3h tetris clone for mac", app="chrome", page=True, box=(600, 480, 600, 200), win="X"),
+                el(7, "link", "3h", app="chrome", page=True, box=(900, 490, 30, 15), win="X"),
+                el(8, "landmark", "Search timeline", app="chrome", page=True, box=(580, 0, 640, 1000), win="X")]
+
+    def urls(self, e):
+        return {"2h": "https://x.com/wai_zns/status/123", "Home": "https://x.com/home", "Image": "https://x.com/wai_zns/status/123/photo/1",
+                "3h": "https://x.com/other/status/456"}.get(e.name, "") if e.role == "link" else ""
+
+    def test_notes_are_written_with_links_and_shown_and_read_back(self):
+        from tandem import a11y
+        with mock.patch.object(a11y, "link_url", self.urls):
+            a, b, brain, r = run([{"action": "remember", "title": "@wai_zns awdive", "text": "we built awdive, an open Skydive for Linux. 2 likes", "id": 1},
+                                  {"action": "remember", "title": "@wai_zns awdive", "text": "again", "id": 2},
+                                  {"action": "remember", "title": "@other tetris clone", "text": "tetris clone for mac"},   # no id: found by its words
+                                  {"action": "remember", "title": "@nobody", "text": "nothing like it on the page"},
+                                  {"action": "remember", "title": "@wai_zns again", "text": "we built awdive, an open Skydive for Linux. 2 likes", "id": 8},   # the timeline's id: found by its words, kept once
+                                  {"action": "recall", "this_task": True},
+                                  {"action": "done", "summary": "saved"}], self.page(), goal="find posts about open skydive")
+        note = Path(r["memory_note"])
+        t = note.read_text()
+        self.assertIn("https://x.com/wai_zns/status/123", t)        # the post's own link, not "Home"
+        self.assertNotIn("x.com/home", t)
+        self.assertEqual(r["memory_saved"], 3)                      # the same post twice is kept once
+        self.assertIn("https://x.com/other/status/456", t)
+        self.assertNotIn("photo/1", t)
+        self.assertEqual(t.count("Link: "), 2)                     # no made-up link for a post that is not on the page
+        self.assertIn("status: ", t)
+        self.assertNotIn("status: running", t)
+        self.assertIn("## Result", t)
+        joined = "\n".join(brain.seen)
+        self.assertIn("SAVED IN THIS TASK (3)", joined)
+        self.assertIn("1. @wai_zns awdive (link saved)", joined)
+        self.assertTrue((Path(self.vault) / "OpenView" / "OpenView index.md").read_text().count(note.stem) == 1)
+        self.assertNotIn("(screen did not change)", joined)        # saving is progress, not a stuck step
+        self.assertIn("saved for this author: https://x.com/wai_zns/status/123", a._unsaved_links("x https://x.com/wai_zns/status/999 y"))     # a number put on the wrong handle
+        self.assertEqual(a._unsaved_links("https://x.com/wai_zns/status/123 and https://github.com/MFaiqKhan/OpenView"), "")
+        # the next task sees it as data from earlier
+        a, b, brain, r = run([{"action": "done", "summary": "ok"}], [], goal="reply to the awdive post")
+        self.assertIn("FROM EARLIER TASKS", brain.seen[0])
+        self.assertIn("awdive", brain.seen[0].split("FROM EARLIER TASKS")[1])
+
+    def test_no_vault_no_memory_actions(self):
+        from tandem import brain as br
+        with mock.patch.dict(os.environ, {"TANDEM_MEMORY_VAULT": "off"}):
+            a, b, brain, r = run([{"action": "done", "summary": "ok"}], [], goal="x")
+        self.assertNotIn("memory_note", r)
+        self.assertNotIn("MEMORY VAULT", brain.seen[0])
+        names = [s["properties"]["action"]["enum"][0] for s in br.schema_for(types.SimpleNamespace(series=False, finds=True, memory=False))["oneOf"]]
+        self.assertNotIn("remember", names)
+        names = [s["properties"]["action"]["enum"][0] for s in br.schema_for(types.SimpleNamespace(series=False, finds=True, memory=True))["oneOf"]]
+        self.assertIn("remember", names)
+
+
+class PostTextIsNotABuyTest(unittest.TestCase):
+    def test_a_post_that_mentions_paying_opens_without_a_question(self):
+        g = gate("read posts on x")
+        post = el(1, "article", "Hyper Bot @hyperbot_si 2 hours ago Opensky does desktop control free. run Ollama local and pay nobody", app="chrome", page=True)
+        self.assertNotEqual(g.decide({"action": "click", "effect": "none"}, target=post, app="chrome").category, "purchase")
+        self.assertEqual(g.decide({"action": "click", "effect": "none"}, target=el(2, "button", "Pay now", app="chrome", page=True), app="chrome").category, "purchase")
 
 
 class FinishLineTest(unittest.TestCase):

@@ -44,6 +44,7 @@ DEFAULTS = {
     "listening": "base.en",       # base.en: quick; small.en: hears better, a little slower
     "welcomed": False,            # the welcome window was gone through once
     "island_theme": "dark",      # the island's look: light (frosted white) or dark
+    "memory_vault": "",           # an Obsidian vault (any folder) for long memory; "" = none
 }
 
 ICONS = Path(__file__).with_name("icons")

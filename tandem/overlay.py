@@ -341,6 +341,8 @@ def main():
     def label(name, lines=1, xalign=0.0):
         lb = cls(Gtk.Label(xalign=xalign, wrap=lines > 1, lines=lines, ellipsize=Pango.EllipsizeMode.END), name)
         lb.set_line_wrap(lines > 1)
+        if lines == 1:          # never ask for the whole text's width: the island sets its own (at most WIDE) and the text ends in "…"
+            lb.set_max_width_chars(60)
         return lb
 
     island = cls(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4), "island")
