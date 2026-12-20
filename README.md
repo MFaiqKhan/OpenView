@@ -67,6 +67,7 @@ Stop any time: say "stop", press the Stop button, Meta+Shift+Esc (Win+Shift+Esc 
 | <img src="docs/media/stop.gif" width="420"> | **Say stop.** It stops. So does a click on Stop, Meta+Shift+Esc, or just touching the mouse or keyboard. |
 | <img src="docs/media/ships-itself.gif" width="420"> | **It shipped itself.** It created this repository in GitHub and pushed a commit to it from a terminal, by voice. |
 | <img src="docs/media/undo.gif" width="420"> | **Undo the whole task.** "Undo that" puts every changed file back from a snapshot. |
+| <img src="docs/media/phone.gif" width="420"> | **From your phone.** Talk or type a task, watch the screen, answer its questions, undo, and lock or unlock your PC with a PIN, over your own Wi-Fi. [Full video](docs/media/openview-phone.mp4) (phone simulated with Chrome at phone size; the unlock was also tested on a real KDE lock screen). |
 
 ## OpenView vs Skydive and the rest
 
