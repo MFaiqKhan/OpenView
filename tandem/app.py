@@ -28,7 +28,10 @@ LOG = DATA / "tandem" / "app.log"
 
 DEFAULTS = {
     "mode": "drive",              # drive: it does the work; guide: it only points at the next step
-    "model": "deepseek",          # a cloud service saved with `openview key`, or "local" for the model on this computer
+    "model": "deepseek",          # a cloud service saved with `openview key`, "local" for the model on this computer, "none": local commands only
+    "mouse_speed": "fast",        # how the pointer moves: deliberate, balanced or fast (it jumps there)
+    "echo_cancel": "auto",        # talk over OpenView: auto, load (PipeWire's echo cancellation for the session), off
+    "grounding": "auto",          # finding things by look: auto, local (never a cloud model just to point), verify
     "service": "",                # which saved cloud service first; "" = the one that answered last
     "api_model": "deepseek-v4.1-flash-1214-free",   # the free model at the main service (its paid ones cost money)
     "browser": "ask",             # ask / mine / separate
@@ -69,7 +72,9 @@ def save(s: dict):
 def start_args(s: dict) -> list[str]:
     """The `openview start` options these settings mean."""
     args = ["start", "--mode", s["mode"]]
-    if s["model"] and s["model"] != "local":
+    if s["model"] == "none":
+        args += ["--model", "none"]           # "Skip for now" in the welcome window: local commands only
+    elif s["model"] and s["model"] != "local":
         args += ["--model", s["model"]]
         if s.get("api_model"):              # only the main key's service uses it
             args += ["--api-model", s["api_model"]]
@@ -93,6 +98,12 @@ def start_args(s: dict) -> list[str]:
         args += ["--voice-speed", str(s["voice_speed"])]
     if s.get("listening", "base.en") != "base.en":
         args += ["--stt", s["listening"]]
+    if s.get("mouse_speed", "fast") in ("deliberate", "balanced"):
+        args += ["--mouse-speed", s["mouse_speed"]]
+    if s.get("echo_cancel", "auto") in ("load", "off"):
+        args += ["--echo-cancel", s["echo_cancel"]]
+    if s.get("grounding", "auto") in ("local", "verify"):
+        args += ["--grounding", s["grounding"]]
     if s.get("phone"):
         args.append("--phone")
         if not s.get("phone_screen", True):

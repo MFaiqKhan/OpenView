@@ -297,9 +297,53 @@ def main():
         except Exception:   # noqa: BLE001
             pass
 
+    typer: dict = {"win": None}
+
+    def close_typer(tell=True):
+        w = typer["win"]
+        if w is None:
+            return
+        typer["win"] = None
+        try:
+            w.destroy()
+        except tk.TclError:
+            pass
+        if tell:
+            out({"typing": False})
+
+    def open_typer():
+        """Typing instead of talking: a small box under the island that takes the keyboard until Enter or Esc
+        (the island itself never takes it)."""
+        if typer["win"] is not None or state["confirm"]:
+            return
+        w = tk.Toplevel(root)
+        w.title("Type a task for OpenView")
+        w.attributes("-topmost", True)
+        x, y, bw, bh = isl.box()
+        w.geometry(f"{max(px(420), bw)}x{px(40)}+{x}+{y + bh + px(6)}")
+        e = tk.Entry(w, font=(family, -px(14)))
+        e.pack(fill="both", expand=True, padx=px(6), pady=px(6))
+
+        def submit(_ev=None):
+            text = e.get().strip()
+            if text:
+                out({"typed": text})
+            close_typer()
+        e.bind("<Return>", submit)
+        e.bind("<Escape>", lambda _ev: close_typer())
+        w.protocol("WM_DELETE_WINDOW", close_typer)
+        typer["win"] = w
+        out({"typing": True})
+        w.after(50, lambda: (w.focus_force(), e.focus_set()))
+
     def pick(key):
         out({"menu_pick": key})
-        if key == "settings":
+        if key == "type":
+            open_typer()
+        elif key == "undo":
+            state["can_undo"] = False
+            out({"undo": True})
+        elif key == "settings":
             launch("settings")
         elif key == "phone":
             launch("phone")
@@ -333,7 +377,8 @@ def main():
         if state["menu"]:
             return
         dark = isl.m["theme"] == "dark"
-        items = (("settings", "Settings…"), ("phone", "Phone…"), ("log", "Open the log"), (None, None),
+        items = (("type", "Type a task…"), *((("undo", "Undo last task"),) if state.get("can_undo") else ()), (None, None),
+                 ("settings", "Settings…"), ("phone", "Phone…"), ("log", "Open the log"), (None, None),
                  ("top", "Back to the top middle"), ("corner", "Next corner\tWin+Shift+M"), (None, None),
                  ("light" if dark else "dark", "Light look" if dark else "Dark look"), (None, None), ("quit", "Quit OpenView"))
         hm = u32.CreatePopupMenu()
@@ -393,6 +438,7 @@ def main():
 
     board: dict = {"win": None, "canvas": None}
     note_font = tkfont.Font(family=family, size=-px(14), weight="bold")   # in pixels, like the boxes of the elements
+    tag_font = tkfont.Font(family=family, size=-px(12), weight="bold")
 
     def show_marks(marks):
         """Drawings over the whole screen; every click goes through them."""
@@ -429,6 +475,10 @@ def main():
             elif kind == "badge":
                 c.create_oval(s[1] - px(13), s[2] - px(13), s[1] + px(13), s[2] + px(13), fill=color, outline="")
                 c.create_text(s[1], s[2], text=s[3], fill="white", font=note_font)
+            elif kind == "tag":        # show numbers: a small numbered tag at the top left of a control
+                w_ = max(px(18), tag_font.measure(s[3]) + px(10))
+                c.create_rectangle(s[1], s[2], s[1] + w_, s[2] + px(18), fill="#121418", outline=color, width=px(1))
+                c.create_text(s[1] + w_ / 2, s[2] + px(9), text=s[3], fill="white", font=tag_font)
         board["win"].deiconify()
         make_quiet(board["win"], through=True)
 
@@ -456,6 +506,10 @@ def main():
             m["compact"] = d["state"] == "paused" and HOLDING in (d.get("text") or "")
         if "busy" in d:
             m["busy"] = bool(d["busy"])
+        if "can_undo" in d:
+            state["can_undo"] = bool(d["can_undo"])
+        if d.get("type") is not None:
+            open_typer() if d["type"] else close_typer()
         if "level" in d:
             m["levels_on"] = True
             m["levels"] = (m["levels"] + [min(1.0, max(0.0, float(d["level"])))])[-7:]
@@ -487,6 +541,7 @@ def main():
             pick(d["pick"])
         if "confirm" in d:
             c = d["confirm"]
+            close_typer()                 # typed words never answer a question
             state["confirm"] = {"id": c["id"], "until": time.time() + c.get("seconds", 15)}
             keys = state["keys"]
             hint = f"{keys.get('yes', '')}: Do it   {keys.get('no', '')}: Cancel" if keys else ""

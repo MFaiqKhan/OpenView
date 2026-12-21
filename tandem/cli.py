@@ -79,7 +79,30 @@ def get_brain(model):
     return brain
 
 
+def cmd_run_background(a):
+    """openview run --background: the task in a desktop of its own; the island and its live picture on the real screen."""
+    if WINDOWS:
+        sys.exit("--background works on Linux only for now.")
+    if a.record:
+        sys.exit("--record does not go with --background.")
+    from .background import real_session_env, run as run_bg
+    real = real_session_env()           # before this process moves into the background desktop
+    use_service(a.service)
+    brain = get_brain(a.model)
+    from .agent import Options
+    home = os.path.expanduser("~")
+    roots = [expand(p, home) for p in a.protect or ["~/Documents", "~/Downloads", "~/Desktop"]]
+    opts = Options(mode=a.mode or "drive", speed=a.speed, max_steps=a.max_steps, hard_steps=a.max_steps, done_check=not a.no_check,
+                   blackout_apps=a.blackout_app or [], blackout_titles=a.blackout_title or [], dry_run=a.dry_run, grounding=a.grounding)
+    print("Working in a desktop of its own: your mouse and keyboard stay yours. Questions come on the island.", flush=True)
+    res = run_bg(a.goal, brain, opts, real, roots, home, on_status=lambda state, text="": text and print(f"  [{state}] {text}", flush=True),
+                 confirm=make_confirm(True, a.goal) if a.yes else None)
+    print(json.dumps({k: v for k, v in res.items() if k != "steps_detail"}, indent=1, default=str))
+
+
 def cmd_run(a):
+    if getattr(a, "background", False):
+        return cmd_run_background(a)
     if a.record and a.backend != "desktop":
         sys.exit("--record needs --backend desktop")
     use_service(a.service)
@@ -99,8 +122,15 @@ def cmd_run(a):
         home, launcher = os.path.expanduser("~"), DesktopLauncher(a.my_browser)
     from .agent import Agent, Options
     from .rewind import Rewind
-    opts = Options(mode=a.mode or ("drive" if a.backend == "sandbox" else "guide"), speed=a.speed, max_steps=a.max_steps, hard_steps=a.max_steps, done_check=not a.no_check,
-                   blackout_apps=a.blackout_app or [], blackout_titles=a.blackout_title or [])
+    backend.set_mouse_speed(a.mouse_speed)
+    opts = Options(mode=a.mode or ("drive" if a.backend == "sandbox" or a.dry_run else "guide"), speed=a.speed, max_steps=a.max_steps, hard_steps=a.max_steps, done_check=not a.no_check,
+                   blackout_apps=a.blackout_app or [], blackout_titles=a.blackout_title or [], dry_run=a.dry_run, grounding=a.grounding)
+    overlay = None
+    if a.dry_run and a.backend == "desktop":       # the rings and captions of a dry run are drawn on the real screen
+        from .overlay import Overlay
+        overlay = Overlay()
+        backend.add_overlay(overlay.p.pid)
+        overlay.send(state="thinking", text="Dry run: nothing will be clicked or typed")
     sid = time.strftime("%Y%m%d-%H%M%S")
     roots = a.protect or [expand(f"~/{d}", home) for d in ("Documents", "Downloads", "Desktop")]
     rw = Rewind(sid, [r for r in roots if os.path.isdir(r)]) if not a.no_rewind else None
@@ -108,6 +138,8 @@ def cmd_run(a):
     rec = None
 
     def status(state, text=""):
+        if overlay is not None and state != "idle":
+            overlay.send(state=state, text=text)
         if text:
             print(f"  [{state}] {text}", flush=True)
             if rec is not None and state in ("acting", "thinking", "done", "blocked", "paused"):
@@ -120,6 +152,9 @@ def cmd_run(a):
     agent = Agent(backend, brain, home=home, launcher=launcher, options=opts, rewind=rw,
                   sandbox=a.backend == "sandbox", on_status=status,
                   on_confirm=make_confirm(a.yes, a.goal, a.confirm_policy), on_say=say)
+    if overlay is not None:
+        agent.on_aim = lambda box, label: overlay.send(aim={"box": box, "label": label})
+        agent.on_marks = lambda marks, moved: overlay.send(marks=marks, moved=moved)
     if a.record:
         rec = start_recorder(recorder, backend, None, lambda: hidden_boxes(backend, agent, []))
         rec.note("Task: " + a.goal)
@@ -128,8 +163,15 @@ def cmd_run(a):
     finally:
         if rec is not None:
             rec.finish()
+        if overlay is not None:
+            time.sleep(1.5)            # the last ring stays a moment
+            overlay.close()
         backend.stop()
     print(json.dumps({k: v for k, v in res.items() if k != "steps_detail"}, indent=1, default=str))
+    if a.dry_run:
+        print("\nDry run, nothing was done. Planned steps:")
+        for p in res.get("planned") or []:
+            print(f"  {p['step']:2d}. {p['would']}" + (f"   (would ask first: {p['would_ask']})" if p.get("would_ask") else ""))
 
 
 def hidden_boxes(backend, agent, before):
@@ -305,21 +347,32 @@ def cmd_start(a):
     if closed_while_starting():
         return 0
     listener = speaker = None
+    from .echo import Setup
+    echo = Setup(a.echo_cancel if not (a.typed or a.no_voice) else "off", mic=a.mic, log=lambda t: print(t, flush=True))
+    pair = echo.resolve()          # talk over OpenView: its voice is taken out of the microphone (echo.py)
     if not a.no_voice:
         from .voice import Speaker
-        speaker = Speaker(voice=a.voice, speed=a.voice_speed)
+        speaker = Speaker(voice=a.voice, speed=a.voice_speed, sink=pair["sink"] if pair else None)
     if not a.typed:
         from .voice import Listener, Mic
-        listener = Listener(Mic(a.mic), model_name=a.stt)
+        listener = Listener(Mic(pair["source"] if pair else a.mic), model_name=a.stt, barge_in=pair is not None)
         listener.start()
         if speaker is not None:
             speaker.listener = listener
+        print("You can talk over OpenView: " + echo.why + "." if pair else
+              f"While OpenView speaks, the microphone is muted ({echo.why}).", flush=True)
+    backend.set_mouse_speed(a.mouse_speed)
     o = Options(mode=a.mode, speed=a.speed, max_steps=a.max_steps, record_frames=a.record_frames,
-                blackout_apps=a.blackout_app or [], blackout_titles=a.blackout_title or [], blackout_pids=before)
+                blackout_apps=a.blackout_app or [], blackout_titles=a.blackout_title or [], blackout_pids=before,
+                dry_run=a.dry_run, grounding=a.grounding)
     if closed_while_starting():       # the microphone reader is a daemon thread: it ends with the process
         return 0
     s = Session(backend, brain, home, DesktopLauncher(a.my_browser), roots, o, listener=listener, speaker=speaker, overlay=overlay,
                 typed=False, confirm_seconds=60, log=term.log if term else None, lines=term, trust=a.trust_my_words)
+    if a.dry_run:
+        print("Dry run: OpenView plans and shows where it would act. Nothing is clicked, typed or changed.", flush=True)
+    if getattr(brain, "none", False):
+        print("No model: only local commands work (scroll down, click Save, show numbers, click 3). Add one in Settings, Model.", flush=True)
     print('Ready. ' + ('Type a task and press Enter.' if a.typed else 'Say: "OpenView, open the text editor and write hello."')
           + f' Stop: say "stop", press the Stop button{f" or {stop_key}" if stop_key and not a.no_shortcut else ""}, or move the mouse. Ctrl+C quits.', flush=True)
     phone = start_phone(s, backend, o, screen=not a.phone_no_screen, stt_name=a.stt) if a.phone else None
@@ -335,11 +388,17 @@ def cmd_start(a):
             phone.close()
         if rec is not None:
             rec.finish()
+        echo.close()                   # a module loaded for this session goes again
         backend.stop()
         # Nothing may keep an OpenView alive without its island: if a stuck thread holds the exit, leave anyway.
         last = threading.Timer(10, lambda: os._exit(0))
         last.daemon = True
         last.start()
+
+
+def cmd_mcp(a):
+    from .mcp import main as mcp_main
+    return mcp_main(a)
 
 
 def cmd_rewind(a):
@@ -394,7 +453,16 @@ def cmd_log(a):
 
 MODEL_HELP = ("an Ollama model on this computer (default qwen3.5:4b), or cloud: every saved service, first that answers "
               "(openview key --provider ...), or deepseek, deepseek-pro (no pictures), or live: the model watches the "
-              "screen as a live video (Gemini Live, needs a Gemini key and pip install 'openview[live]')")
+              "screen as a live video (Gemini Live, needs a Gemini key and pip install 'openview[live]'), "
+              "or none: no model, local commands only (scroll down, click Save, show numbers, click 3)")
+MOUSE_SPEEDS = ("deliberate", "balanced", "fast")
+GROUNDINGS = ("auto", "local", "verify")
+GROUNDING_HELP = ("finding things by their look: auto (the small model on this computer if it is installed, else the cloud model), "
+                  "local (never send a picture to a cloud model only to point at something), verify (local, and check the "
+                  "model's own clicks by position with it before they are made)")
+MOUSE_HELP = "how the pointer moves to what it clicks: deliberate (slow, easy to follow), balanced, or fast (default: it jumps there)"
+DRY_HELP = ("plan and show where it would act (rings and captions on the screen), but send no click, key or command and "
+            "change no file; the planned steps are printed and logged")
 
 
 def cmd_providers(a=None):
@@ -554,9 +622,19 @@ def main(argv=None):
     r.add_argument("--my-browser", action="store_true", help="use your own browser profile instead of OpenView's")
     r.add_argument("--yes", action="store_true", help="approve confirmations without asking")
     r.add_argument("--confirm-policy", choices=["ask", "goal"], default="ask")
+    r.add_argument("--dry-run", action="store_true", help=DRY_HELP)
+    r.add_argument("--mouse-speed", choices=MOUSE_SPEEDS, default="fast", help=MOUSE_HELP)
+    r.add_argument("--grounding", choices=GROUNDINGS, default="auto", help=GROUNDING_HELP)
+    r.add_argument("--background", action="store_true", help="Linux: work in a desktop of its own (a second, invisible KWin) while you keep the mouse and keyboard; the island shows a live picture of it")
     r.set_defaults(fn=cmd_run)
     st = sub.add_parser("start", help="voice session on your desktop")
-    st.add_argument("--typed", action="store_true", help="type tasks instead of speaking")
+    st.add_argument("--typed", action="store_true", help="type tasks in this terminal instead of speaking (the island's ⌨ text bar works in every session)")
+    st.add_argument("--dry-run", action="store_true", help=DRY_HELP)
+    st.add_argument("--mouse-speed", choices=MOUSE_SPEEDS, default="fast", help=MOUSE_HELP)
+    st.add_argument("--grounding", choices=GROUNDINGS, default="auto", help=GROUNDING_HELP)
+    st.add_argument("--echo-cancel", choices=["auto", "load", "off"], default="auto",
+                    help="talk over OpenView while it speaks: auto (if PipeWire already cancels the echo), load (switch PipeWire's "
+                         "echo cancellation on for this session), off (the microphone is muted while OpenView speaks)")
     st.add_argument("--no-voice", action="store_true", help="do not speak answers")
     st.add_argument("--mic", default=None, help="PipeWire source name, on Windows the name or number of the device (default: the system default)")
     st.add_argument("--stt", default="base.en", help="Whisper model: base.en (fast) or small.en (more accurate, slower)")
@@ -585,6 +663,22 @@ def main(argv=None):
     st.add_argument("--phone", action="store_true", help="control OpenView from your phone on the same Wi-Fi (pair with: openview phone)")
     st.add_argument("--phone-no-screen", action="store_true", help="the phone does not see the screen")
     st.set_defaults(fn=cmd_start)
+    mc = sub.add_parser("mcp", help="serve OpenView to coding agents (Claude Code, Cursor, Codex, Kiro) over MCP on stdio; "
+                                    "risky steps still wait for your yes on the screen")
+    mc.add_argument("--print-config", action="store_true", help="print the lines to paste into Claude Code, Cursor, Codex and Kiro")
+    mc.add_argument("--model", default=None, help=MODEL_HELP)
+    mc.add_argument("--service", metavar="NAME", help="start with this saved cloud service (openview key --list)")
+    mc.add_argument("--protect", action="append", help="folder that Rewind snapshots before each task (repeatable)")
+    mc.add_argument("--blackout-app", action="append", help="app the model and the client never see (repeatable)")
+    mc.add_argument("--blackout-title", action="append", help="window title pattern the model and the client never see (repeatable)")
+    mc.add_argument("--hide-open-windows", action="store_true", help="hide the programs that are open now")
+    mc.add_argument("--my-browser", action="store_true", help="let tasks use your own browser with your logins (default: a separate one)")
+    mc.add_argument("--phone", action="store_true", help="also answer the questions on your paired phone")
+    mc.add_argument("--dry-run", action="store_true", help=DRY_HELP)
+    mc.add_argument("--mouse-speed", choices=MOUSE_SPEEDS, default="fast", help=MOUSE_HELP)
+    mc.add_argument("--grounding", choices=GROUNDINGS, default="auto", help=GROUNDING_HELP)
+    mc.add_argument("--background", action="store_true", help="Linux: work in a desktop of its own (a second, invisible KWin) while you keep the mouse and keyboard; the island shows a live picture of it")
+    mc.set_defaults(fn=cmd_mcp)
     ph = sub.add_parser("phone", help="the QR code that pairs your phone")
     ph.add_argument("--new", action="store_true", help="a new code; phones paired before must scan it again")
     ph.add_argument("--unlock-pin", action="store_true", help="let the paired phone unlock this computer's locked screen with a PIN (Linux; asks for the PIN)")

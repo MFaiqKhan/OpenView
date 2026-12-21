@@ -2,6 +2,47 @@
 
 ## Unreleased
 
+- Talk over OpenView (Linux, PipeWire): with echo cancellation the microphone stays open while OpenView speaks.
+  Words said over its voice make it go quiet, and "stop" acts on its first words. `--echo-cancel auto|load|off`
+  (Settings, Voice, *Talk over OpenView*): `auto` uses an echo-cancel pair PipeWire already has, `load` switches
+  PipeWire's WebRTC canceller on for the session and off at the end, `off` mutes as before; without a pair it mutes
+  as before. `openview doctor` says which. Over its voice a person must be 2.5 times as loud as the rest of its voice
+  measured in the first half second, and its own words coming back are taken out of what was heard. Measured with
+  synthetic voices and echo (`bench/fast_paths.py`): "Stop." said over it was heard 9 of 9 times (before: 0 of 3) and
+  stopped the task 0.83 to 0.99 s (median) after the word ended; its echo alone stopped or cut off nothing in 9
+  tries. Not measured in a real room yet.
+- Change gate: when the screen still moves at the end of the usual wait (a spinner, "Loading…", a progress bar),
+  OpenView waits up to 2.5 s more for it to hold still, and a model's "wait" that saw no change gets one more wait
+  without the model. On a scripted loading page: 36 model calls instead of 51, 3,144 observation tokens instead of 4,797.
+- The direct way: exact requests about files ("move report.pdf to Documents"), a folder ("how many files are in
+  Pictures"), the clipboard ("make the clipboard upper case"), cells ("set B3 to 42", with a spreadsheet in front) and
+  labelled fields ("type Sam into the Name field") are done with OpenView's own tools and no model. A sentence with a
+  second request ("make a folder Receipts in Documents and move the jpgs there") goes to the model whole. They pass the
+  safety gate and get the task's snapshot like any step. Ten such requests: no model call instead of 27.
+- Finding things by look (Settings, Model; `--grounding auto|local|verify`): `local` never sends a picture to a cloud
+  model only to point at something; `verify` also checks the model's clicks by position with the small model on this
+  computer and refuses one that is more than 40 px (or 5% of the screen width) away.
+- `--background` (Linux; `openview run` and `openview mcp`): the task works in a desktop of its own, a second KWin
+  with no screen, while you keep the mouse and keyboard. The island shows a live picture of it (click to enlarge)
+  and its questions. Tested in the walled test desktop: the page there got the click and the text, the visible window
+  got nothing, and the pointer never moved.
+
+- `openview mcp`: OpenView as an MCP server for coding agents (Claude Code, Cursor, Codex, Kiro), with
+  `observe_screen`, `run_task`, `task_status`, `stop_task`, `execute_action`, `list_snapshots` and `rewind_task`.
+  Risky steps wait for the user's yes on the island or the phone; no tool, text or key of a client can give it.
+  Every client step that may change files gets its own undo point. `openview mcp --print-config` prints the setup
+  lines; [SKILL.md](SKILL.md) describes the install and the safety boundaries.
+- The island has a text bar (⌨, or right-click: Type a task…): type and talk in the same session. Typed words never
+  answer a question. An **Undo** button shows after a task that changed files.
+- Show numbers: "show numbers" puts a numbered tag on every control of the window in front; "click 4" and "type
+  into 2 ..." use them, with no model. "show me the Save button" draws a circle when no model is set up.
+- The welcome window has **Skip for now (local commands only)** (`--model none`): quick commands and show numbers
+  work without any key.
+- `--dry-run` (start, run, mcp): the model plans and the screen shows where it would act; no input is sent and no
+  file changes. The planned steps are logged and printed.
+- Mouse speed: deliberate, balanced or fast (Settings, General; `--mouse-speed`). Fast, the default, jumps as before.
+- The agent never presses the island's own answer keys (Meta+Shift+Enter / Backspace).
+
 - Finish line: before Post, Send or Submit, OpenView compares the page with the finished result the task asks for (every dictated text there once, no empty box in a thread or list, nothing twice, the right order). The model sees what still differs and cannot send until nothing does.
 - `post_thread`: on X the model writes the whole thread once; plain code adds boxes, waits until each is there, types, reads every box back, removes empty leftover boxes and attaches the named file. Posting stays a separate step with its question.
 - A task is a conversation: a "no" turns down one step and the task goes on (four in a row end it); words said instead of yes or no answer the question and steer the task; words said as a task ends are not lost.

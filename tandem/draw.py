@@ -4,8 +4,9 @@
 `paint` draws the shapes with Cairo (Linux); overlay_tk.py draws the same ones on Windows. Nobody can click on them:
 every click goes to the program below.
 
-A mark: {"shape": "circle" | "box" | "underline" | "arrow" | "text", "box": [x, y, w, h], "to": [x, y, w, h] (arrow),
+A mark: {"shape": "circle" | "box" | "underline" | "arrow" | "text" | "number", "box": [x, y, w, h], "to": [x, y, w, h] (arrow),
 "note": "Click here", "number": 1, "color": "orange" | "blue" | "green" | "red"}
+"number" is a numbered tag only (show numbers): up to MAX_NUMBERS of them, at the top left of their boxes.
 """
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ import textwrap
 SHAPES = ("circle", "box", "underline", "arrow", "text")
 COLORS = {"orange": "#ff7a45", "blue": "#4c8dff", "green": "#35b26a", "red": "#e5484d"}
 MAX_MARKS, LINE, GAP = 8, 32, 44
+MAX_NUMBERS = 99
 
 
 def center(b):
@@ -69,6 +71,12 @@ def layout(marks: list[dict], W: int, H: int, measure, avoid=()) -> list[tuple]:
     out, notes = [], []
     taken = [tuple(b) for b in avoid]
     good = []
+    # show numbers (numbers.py): a small tag at the top left of each control, many of them, and no cap of MAX_MARKS
+    for m in [m for m in marks if m.get("shape") == "number"][:MAX_NUMBERS]:
+        b = clip(m["box"], W, H) if m.get("box") else None
+        if b is not None and m.get("number"):
+            out.append(("tag", min(max(0, b[0] - 2), W - 28), min(max(0, b[1] - 2), H - 18), str(m["number"]), COLORS.get(m.get("color"), COLORS["blue"])))
+    marks = [m for m in marks if m.get("shape") != "number"]
     for m in marks[:MAX_MARKS]:
         b = clip(m["box"], W, H) if m.get("box") else None
         to = clip(m["to"], W, H) if m.get("to") else None
@@ -177,6 +185,24 @@ def paint(cr, shapes, done: float = 1.0, font: str = "Sans", size: float = 14):
             for n, ln in enumerate(lines):
                 cr.move_to(x + 12, y + 9 + n * step + asc)
                 cr.show_text(ln)
+        elif s[0] == "tag":
+            _, x, y, text, color = s
+            cr.set_font_size(max(10.0, size - 2))
+            e = cr.text_extents(text)
+            w, h = max(18.0, e[2] + 10), 18.0
+            cr.new_path()
+            r = h / 2
+            cr.arc(x + w - r, y + r, r, -math.pi / 2, math.pi / 2)
+            cr.arc(x + r, y + r, r, math.pi / 2, 3 * math.pi / 2)
+            cr.close_path()
+            cr.set_source_rgba(0.07, 0.08, 0.10, 0.92)
+            cr.fill_preserve()
+            cr.set_source_rgba(*rgb(color), 1)
+            cr.set_line_width(1.5)
+            cr.stroke()
+            cr.set_source_rgba(1, 1, 1, 1)
+            cr.move_to(x + w / 2 - e[2] / 2 - e[0], y + h / 2 - e[3] / 2 - e[1])
+            cr.show_text(text)
         elif s[0] == "badge":
             _, x, y, text, color = s
             cr.new_path()

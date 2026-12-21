@@ -59,6 +59,49 @@ Written on 16 December 2026 and tested only under Wine (Proton 11), never on a r
 - **The bottom of the well must be on the screen.** If the page cuts it off, the player stops ("does not fit on screen"); zooming the page out helps.
 - **The game player does not hold a piece or use the preview**, and it reads every piece from the screen. Only the speeds of the simulated game and one web game were tried; faster levels are untested.
 
+## MCP, the island's text bar, show numbers, dry runs (20 December 2026)
+
+- **The MCP server has not met a real client yet.** It is tested offline (`tests/test_mcp.py`), as a real process
+  over stdio, and on a real window and island in a private headless KWin with no model (`tests/mcp_live.py`). It has
+  not run with Claude Code, Cursor, Codex or Kiro, nor on Windows.
+- **One request at a time.** A client's `run_task` holds its other calls until the task ends or `wait_seconds`
+  passes. Only one OpenView can run: the app must be quit before a client starts `openview mcp`.
+- **An undo point per client step.** `execute_action` snapshots the protected folders before every step that may
+  change something. On btrfs that costs almost nothing; on other drives (ext4, NTFS) the folders are copied each
+  time (up to 2 GB).
+- **The text bar was tested on KDE Wayland only** (headless KWin). On X11 it takes the keyboard with a grab that has
+  not run yet; the Windows text box (a small window under the corner panel) has not run on Windows.
+- **Show numbers trusts the boxes a program reports.** A program that reports wrong places gets tags in the wrong
+  places. At most 99 controls get a number.
+- **A dry run sees an unchanged screen.** After the first step the plan is the model's guess. Checks that read the
+  screen still apply: a click on Send after typing into an empty field is refused even on paper, because the field
+  is still empty.
+- **The gliding pointer** (balanced, deliberate) does not look at the stop key during one glide, at most 0.6 s.
+
+## Talking over OpenView, the change gate, the direct way, background (21 December 2026)
+
+- **Talking over OpenView was measured with synthetic sound only.** `bench/fast_paths.py` mixes Kokoro voices with
+  OpenView's own voice turned down to stand for what a canceller leaves (none, -30 dB, -20 dB). PipeWire's WebRTC
+  canceller has not been measured with a real microphone and speakers in a room, and not on Windows (there the
+  microphone is still muted while OpenView speaks).
+- **Over its voice, a person must be louder than its echo.** In the first half second of each answer OpenView
+  measures what is left of its voice in the microphone, and a person must then be 2.5 times as loud as its loudest
+  part. Nobody can talk over it in that first half second. A person far from the microphone, or a canceller that
+  leaves much of the voice, is not heard until OpenView is quiet (as without echo cancellation).
+- **OpenView's own words are taken out of what it hears while it speaks.** A person who repeats two or more of its
+  words in its order at that moment is not heard there ("... in a note" said over "Should I write them in a note?").
+- **The change gate can add up to 2.5 s to a step** on a screen that never holds still (a video, an animation),
+  and one more wait when the model asks to wait and nothing changed.
+- **The direct way knows English and exact sentences only.** "move the report to Documents" (no file name) and
+  "set A1 to bold" go to the model. A file name must match one file only. Cells need a spreadsheet in front.
+  The clipboard needs `wl-clipboard` or `xclip`; without them, and on Windows, such a request goes to the model.
+- **Grounding `local` and `verify` need `openview eyes --find`** (3.4 GB through Ollama). Without it, `local` cannot
+  point at a thing by its look at all, and `verify` checks nothing.
+- **Background mode (`--background`) is for `openview run` and `openview mcp` on Linux only.** It needs KWin and
+  the programs of the test desktop (`scripts/wayland_sandbox.sh`). Its browser has a profile of its own with no
+  logins. Programs there work on your real files. The question on the island was tested offline only, and
+  `openview mcp --background` has not run live.
+
 ## macOS
 
 Nothing but the trash code exists, and that is untested. Needed: ScreenCaptureKit, CGEvent, the Accessibility API with its roles mapped to the names in `tandem/elements.py`, `open` for apps, TextEdit steps in `tandem/hands.py`, an NSPanel, CoreAudio.

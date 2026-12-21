@@ -115,6 +115,9 @@ def shared_linux_checks():
     if os.environ.get("NO_AT_BRIDGE") == "1":
         yield "NO_AT_BRIDGE not set", False, "it hides GTK apps from accessibility; OpenView unsets it for apps it opens", False
     yield "microphone tools (pw-record)", shutil.which("pw-record") is not None, "install pipewire", False
+    from . import echo
+    on, said = echo.status()
+    yield "talking over OpenView (echo cancellation)", on, said, False
     docs = Path.home() / "Documents"
     fs = subprocess.run(["stat", "-f", "-c", "%T", str(docs if docs.exists() else Path.home())], capture_output=True, text=True).stdout.strip()
     yield f"rewind storage ({fs})", True, "" if fs in ("btrfs", "xfs") else "not copy-on-write: snapshots are real copies (2 GB limit)", False

@@ -9,8 +9,14 @@ Parent -> overlay (JSON lines on stdin):
   {"heard": "..."}  {"say": "..."}  {"confirm": {"id": 1, "text": "...", "seconds": 15}}
   {"timer": {"until": <epoch s>, "total": <s>} | null}  {"key": "yes|no|move"}  {"keys": {"yes": "Meta+Shift+Enter", "no": "...", "move": "..."}}
   {"busy": true|false}  {"level": 0.0-1.0}  {"confirm_done": 1}  {"target": [x, y, w, h] | null}  {"marks": [see draw.py] | null, "moved": false}  {"edge": "top|bottom"}  {"recording": true|false}  {"quit": true}
+  {"can_undo": true|false}  {"type": true|false} (open or close the text bar)
+  {"preview": {"jpeg": base64, "w": 240, "h": 150} | null} (the background desktop, background.py)  {"preview_big": true|false}
 Overlay -> parent (JSON lines on stdout):
   {"ready": true, "layer": true}  {"island": {"cx": 960, "top": 0} | null}  {"layout": {"size": [w, h], "stop": [x, y, w, h] | null, ...}}  {"stop": true}  {"close": true}  {"confirm": {"id": 1, "ok": true|false, "why": "button|timeout"}}
+  {"typed": "a task"} (the text bar)  {"typing": true|false} (it opened or closed)  {"undo": true} (the Undo button)
+
+The text bar lets the user type instead of talk in the same session. The island takes the keyboard only while the bar is
+open, and closes the bar when a question comes: typed words never answer one (session.py).
 """
 from __future__ import annotations
 
@@ -79,6 +85,12 @@ button.stop { background-color: rgba(255,69,58,0.16); padding: 2px 12px; }
 button.stop label { color: #ff6961; }
 button.stop:hover { background-color: #ff453a; } button.stop:hover label { color: #ffffff; }
 button.yes { background-color: #0a84ff; padding: 4px 18px; } button.yes:hover { background-color: #2f96ff; }
+button.undo { background-color: rgba(255,255,255,0.10); padding: 2px 12px; } button.undo:hover { background-color: rgba(255,255,255,0.18); }
+entry.bar { background-color: rgba(255,255,255,0.10); background-image: none; color: #ffffff; caret-color: #ffffff; border: none;
+            box-shadow: none; border-radius: 10px; padding: 3px 10px; min-height: 26px; font-size: 13px; }
+entry.bar image { color: rgba(255,255,255,0.5); }
+window.light entry.bar { background-color: rgba(17,19,22,0.07); color: #111316; caret-color: #111316; }
+window.light button.undo { background-color: rgba(17,19,22,0.07); } window.light button.undo label { color: #111316; }
 button.no { background-color: rgba(255,255,255,0.10); padding: 4px 18px; } button.no:hover { background-color: rgba(255,255,255,0.16); }
 window.light .state, window.light .question, window.light .clock { color: #111316; }
 window.light .line { color: #111316; }
@@ -465,6 +477,20 @@ def main():
     gear = cls(Gtk.Button(label="⚙", can_focus=False, tooltip_text="Settings and more (or right-click the island)"), "gear")
     gear.set_no_show_all(True)          # shown while the pointer is on the island
     close.set_no_show_all(True)
+    # typing instead of talking, in the same session: the bar below the top row (it takes the keyboard only while open)
+    kbd = cls(Gtk.Button(label="⌨", can_focus=False, tooltip_text="Type a task instead of saying it"), "gear")
+    kbd.set_no_show_all(True)
+    undo_b = cls(Gtk.Button(label="Undo", can_focus=False, tooltip_text="Put back the files the last task changed"), "undo")
+    undo_b.set_no_show_all(True)
+    undo_b.connect("clicked", lambda *_: (undo_b.hide(), out({"undo": True}), reshape()))
+    bar = cls(Gtk.Entry(placeholder_text="Type a task, then Enter. Esc closes."), "bar")
+    bar.set_no_show_all(True)
+    # --background (background.py): a live picture of the desktop OpenView works in; a click makes it bigger or smaller
+    shot = Gtk.Image()
+    shot_box = Gtk.EventBox(tooltip_text="The desktop OpenView works in. Click: bigger or smaller.")
+    shot_box.add(shot)
+    shot.show()
+    shot_box.set_no_show_all(True)
     heard = label("heard", 2)
     heard.set_no_show_all(True)
     heard.set_max_width_chars(60)
@@ -473,9 +499,10 @@ def main():
     texts.pack_start(st, False, False, 0)
     texts.pack_start(line, False, False, 0)
     texts.pack_start(heard, False, False, 0)
-    for w in (clock, rec, stop, gear, close, light):
+    for w in (clock, rec, stop, gear, close, light, kbd, undo_b):
         w.set_valign(Gtk.Align.CENTER)
-    for w, grow in ((light, False), (texts, False), (gap, True), (clock, False), (rec, False), (wave, False), (stop, False), (gear, False), (close, False)):
+    for w, grow in ((light, False), (texts, False), (gap, True), (clock, False), (rec, False), (wave, False), (undo_b, False), (stop, False),
+                    (kbd, False), (gear, False), (close, False)):
         row.pack_start(w, grow, grow, 0)
     question = label("question", 12)
     question.set_no_show_all(True)
@@ -493,6 +520,8 @@ def main():
     no.show()
     yes.show()
     inner.pack_start(row, False, False, 0)      # the top row never moves: Stop stays where a hand reaches for it
+    inner.pack_start(bar, False, False, 0)
+    inner.pack_start(shot_box, False, False, 0)
     inner.pack_start(question, False, False, 0)
     inner.pack_start(btns, False, False, 0)
     room = Gtk.Box(margin=SHADOW)
@@ -615,6 +644,7 @@ def main():
         if gear.get_visible() != on:
             gear.set_visible(on)
             close.set_visible(on)
+        kbd.set_visible(on or bar.get_visible())
         reshape()
 
     win.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
@@ -623,13 +653,13 @@ def main():
 
     def measure():
         """How wide the island wants to be for what it shows now."""
-        if state["confirm"]:
+        if state["confirm"] or bar.get_visible() or shot_box.get_visible():
             return WIDE
         if state["compact"]:
             return NARROW
         # the row's own natural width: every part as wide as its content, the line of text unshortened
         want = 12 + 8 + 2
-        parts = [light, clock, rec, stop, gear, close]
+        parts = [light, clock, rec, undo_b, stop, kbd, gear, close]
         shown = [p_ for p_ in parts if p_.get_visible()]
         for p_ in shown:
             want += p_.get_preferred_width()[1]
@@ -767,6 +797,8 @@ def main():
         sw, sh = win.get_size()
         out({"layout": {"size": [sw, sh], "stop": box(stop), "close": box(close), "yes": box(yes), "no": box(no),
                         "clock": box(clock), "clock_text": clock.get_text(), "gear": box(gear),
+                        "type": box(kbd), "bar": box(bar), "undo": box(undo_b), "preview": box(shot_box),
+                        "preview_big": bool(state.get("preview_big")),
                         "menu_open": bool(menu["w"] is not None and menu["w"].get_visible()), "theme": state["theme"],
                         "blur": bool(blur is not None and blur.ok)}})
 
@@ -856,7 +888,12 @@ def main():
 
     def pick(key):
         out({"menu_pick": key})
-        if key == "settings":
+        if key == "type":
+            open_bar(True)
+        elif key == "undo":
+            undo_b.hide()
+            out({"undo": True})
+        elif key == "settings":
             launch("settings")
         elif key == "phone":
             launch("phone")
@@ -873,7 +910,8 @@ def main():
 
     def build_menu():
         m = Gtk.Menu()
-        for key, text in (("settings", "Settings…"), ("phone", "Phone…"), ("log", "Open the log"), (None, None),
+        for key, text in (("type", "Type a task…"), *((("undo", "Undo last task"),) if undo_b.get_visible() else ()), (None, None),
+                          ("settings", "Settings…"), ("phone", "Phone…"), ("log", "Open the log"), (None, None),
                           ("top", "Back to the top middle"), ("corner", "Next corner   (Meta+Shift+M)"), (None, None),
                           ("light" if state["theme"] == "dark" else "dark", "Light look" if state["theme"] == "dark" else "Dark look"),
                           (None, None), ("quit", "Quit OpenView")):
@@ -990,6 +1028,108 @@ def main():
 
     yes.connect("clicked", lambda *_: answer(True, "button"))
     no.connect("clicked", lambda *_: answer(False, "button"))
+
+    grab = {"seat": None}
+
+    def keyboard(on):
+        """The island takes the keyboard only while its text bar is open; otherwise typing goes to the app below."""
+        if layer is not None:
+            mode = getattr(layer.KeyboardMode, "ON_DEMAND", None)
+            if mode is not None:
+                layer.set_keyboard_mode(win, mode if on else layer.KeyboardMode.NONE)
+            elif hasattr(layer, "set_keyboard_interactivity"):     # gtk-layer-shell before 0.6
+                layer.set_keyboard_interactivity(win, on)
+            return
+        win.set_accept_focus(on)
+        if on:
+            win.present()
+            if free and win.get_window() is not None:          # an X11 popup window gets keys only through a grab
+                seat = Gdk.Display.get_default().get_default_seat()
+                if seat.grab(win.get_window(), Gdk.SeatCapabilities.KEYBOARD, True, None, None, None, None) == Gdk.GrabStatus.SUCCESS:
+                    grab["seat"] = seat
+        elif grab["seat"] is not None:
+            grab["seat"].ungrab()
+            grab["seat"] = None
+
+    def open_bar(on):
+        if on == bar.get_visible():
+            if on:
+                bar.grab_focus()
+            return
+        if on and state["confirm"]:
+            return                       # a question is open: Do it / Cancel, its keys or the voice answer it
+        if on:
+            bar.set_text("")
+            bar.show()
+            kbd.show()
+            keyboard(True)
+            bar.grab_focus()
+            state["bar_t"] = time.time()
+            GLib.timeout_add(1000, bar_idle)
+        else:
+            bar.hide()
+            keyboard(False)
+        out({"typing": bool(on)})
+        reshape()
+        GLib.idle_add(lambda: report() and False)
+
+    def bar_idle():
+        """An open bar that nobody types into gives the keyboard back after a minute."""
+        if not bar.get_visible():
+            return False
+        if time.time() - state.get("bar_t", 0) > 60:
+            open_bar(False)
+            return False
+        return True
+
+    def submit(*_):
+        text = bar.get_text().strip()
+        if text:
+            out({"typed": text})
+        open_bar(False)
+
+    def bar_key(w, e):
+        state["bar_t"] = time.time()
+        if e.keyval == Gdk.KEY_Escape:
+            open_bar(False)
+            return True
+        return False
+
+    bar.connect("activate", submit)
+    bar.connect("key-press-event", bar_key)
+
+    def show_preview():
+        p = state.get("preview")
+        if not p:
+            shot_box.hide()
+            reshape()
+            return
+        try:
+            import base64
+            gi.require_version("GdkPixbuf", "2.0")
+            from gi.repository import GdkPixbuf
+            loader = GdkPixbuf.PixbufLoader.new_with_type("jpeg")
+            loader.write(base64.b64decode(p["jpeg"]))
+            loader.close()
+            pb = loader.get_pixbuf()
+            wide = WIDE - 48 if state.get("preview_big") else p.get("w", 240)
+            shot.set_from_pixbuf(pb.scale_simple(wide, max(1, round(pb.get_height() * wide / pb.get_width())), GdkPixbuf.InterpType.BILINEAR))
+        except Exception:   # noqa: BLE001  a picture that does not decode is skipped
+            return
+        if not shot_box.get_visible():
+            shot_box.show()
+            reshape()
+            GLib.idle_add(lambda: report() and False)
+
+    def toggle_preview(*_):
+        state["preview_big"] = not state.get("preview_big")
+        show_preview()
+        reshape()
+        GLib.timeout_add(120, lambda: report() and False)
+        return True
+
+    shot_box.connect("button-press-event", toggle_preview)
+    kbd.connect("clicked", lambda *_: open_bar(not bar.get_visible()))
 
     def tick():
         c = state["confirm"]
@@ -1213,6 +1353,16 @@ def main():
         if "busy" in d:
             state["busy"] = bool(d["busy"])
             stop.set_visible(bool(d["busy"]))
+        if "can_undo" in d:
+            undo_b.set_visible(bool(d["can_undo"]) and not state["busy"])
+        if "preview" in d:
+            state["preview"] = d["preview"]
+            show_preview()
+        if d.get("preview_big") is not None:          # tests: bigger or smaller
+            if bool(d["preview_big"]) != bool(state.get("preview_big")):
+                toggle_preview()
+        if d.get("type") is not None:      # tests and the menu: open or close the text bar
+            open_bar(bool(d["type"]))
         if "level" in d:              # the voice shows in the state icon; no separate meter
             state["levels"] = state["levels"][1:] + [min(1.0, max(0.0, float(d["level"])))]
             light.queue_draw()
@@ -1249,6 +1399,7 @@ def main():
             place()
         if "confirm" in d:
             c = d["confirm"]
+            open_bar(False)                  # typed words never answer a question; the buttons and keys do
             state["confirm"] = {"id": c["id"], "until": time.time() + c.get("seconds", 15)}
             question.set_text(c["text"])     # the question says what goes out: all of it must be readable
             question.show()
@@ -1283,12 +1434,16 @@ def main():
 class Overlay:
     """Parent side."""
 
-    def __init__(self, on_stop=None):
+    def __init__(self, on_stop=None, env: dict | None = None):
+        """env: the session the island appears in (background.py works in another desktop, and its island stays on the real screen)."""
         self.on_stop = on_stop or (lambda: None)
+        self.on_typed = lambda text: None      # the island's text bar
+        self.on_typing = lambda on: None
+        self.on_undo = lambda: None            # its Undo button
         self._on_close = lambda: None
         self.close_asked = False       # X pressed; kept, because it can come before anyone listens (while starting)
         self.lock = threading.Lock()   # several threads write to the panel
-        env = {k: v for k, v in os.environ.items() if k != "GTK_MODULES"}
+        env = {k: v for k, v in (env if env is not None else os.environ).items() if k != "GTK_MODULES"}
         env.update(PYTHONUTF8="1", NO_AT_BRIDGE="1")  # keep our own buttons out of the accessibility tree the agent reads
         self.p = subprocess.Popen([sys.executable, "-m", "tandem.overlay"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, text=True, encoding="utf-8", cwd=Path(__file__).resolve().parent.parent, env=env,
@@ -1313,6 +1468,12 @@ class Overlay:
                 self.ready.set()
             if d.get("stop"):
                 self.on_stop()
+            if isinstance(d.get("typed"), str):
+                self.on_typed(d["typed"])
+            if "typing" in d:
+                self.on_typing(bool(d["typing"]))
+            if d.get("undo"):
+                self.on_undo()
             if d.get("close"):
                 self.close_asked = True
                 self._on_close()

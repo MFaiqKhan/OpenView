@@ -103,8 +103,9 @@ class Sandbox:
     def home(self) -> Path:
         return self.dir / "home"
 
-    def start(self, fresh: bool = True, timeout: float = 15.0) -> "Sandbox":
-        gap = wall_gap()
+    def start(self, fresh: bool = True, timeout: float = 15.0, walled: bool = True) -> "Sandbox":
+        # walled=False only for background.py: a desktop of the user's own, on purpose with the user's own files
+        gap = wall_gap() if walled else ""
         if gap:
             raise RuntimeError(f"the test desktop could reach {gap}. Start it behind the wall: scripts/contained.sh -- <your command>")
         if fresh and self.dir.exists():

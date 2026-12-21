@@ -349,6 +349,7 @@ class X11Desktop(Backend):
     # ---------- hands ----------
     def move(self, x, y, steps: int = 1, duration: float = 0.0):
         x0, y0 = self._cursor
+        steps, duration = self.glide_for(steps, duration)
         for i in range(1, steps + 1):
             xi, yi = round(x0 + (x - x0) * i / steps), round(y0 + (y - y0) * i / steps)
             self._our_moves.append((time.time(), xi, yi))

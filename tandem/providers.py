@@ -47,6 +47,8 @@ CATALOG: dict[str, dict] = {
                     "key_from": "tokenrouter.com dashboard", "suggest": ["deepseek/deepseek-v4.1-flash-1214-free"], "tested": False},
     "aimlapi": {"label": "AI/ML API", "url": "https://api.aimlapi.com/v1", "kind": "openai",
                 "key_from": "aimlapi.com dashboard", "suggest": ["aimlapi/muse-glimmer-1.5-30b-uncensored"], "tested": False},
+    "empero": {"label": "Empero", "url": "https://api.empero.org/v1", "kind": "openai",
+               "key_from": "empero.org dashboard", "suggest": ["empero/Muse-Glimmer-1.5-30B", "empero/otter-alpha", "empero/NemoChonk-Nano-95B-A7B-Preview"], "tested": False},
     "ollama": {"label": "Ollama on this computer", "url": "http://localhost:11434/v1", "kind": "openai", "local": True,
                "key_from": "no key needed", "tested": False},
     "lmstudio": {"label": "LM Studio on this computer", "url": "http://localhost:1234/v1", "kind": "openai", "local": True,

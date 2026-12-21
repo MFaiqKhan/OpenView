@@ -19,7 +19,7 @@ You need KDE Plasma 6 on Wayland and Python 3.12 or newer. Other desktops are th
 Run the desktop tests only behind the wall:
 
 ```bash
-.venv/bin/python -m unittest tests.test_offline        # fast, no desktop needed: run this before every pull request
+.venv/bin/python -m pytest tests/test_offline.py tests/test_mcp.py tests/test_local_tools.py tests/test_fast_paths.py   # fast, no desktop needed: run this before every pull request
 scripts/contained.sh -- .venv/bin/python tests/hands.py # real programs in a private KDE session
 ```
 

@@ -53,9 +53,24 @@ def normalize_combo(combo: str) -> list[str]:
     return [aliases.get(p, p) for p in parts]
 
 
+# How the pointer travels to where it clicks (Settings, General; --mouse-speed): steps and seconds per move.
+# fast jumps at once, as OpenView always did; the slower ones glide, so a person can follow the pointer.
+MOUSE_SPEEDS = {"fast": (1, 0.0), "balanced": (12, 0.18), "deliberate": (30, 0.6)}
+
+
 class Backend:
     name = "base"
     frame_size = (1280, 800)
+    glide = MOUSE_SPEEDS["fast"]
+
+    def set_mouse_speed(self, speed: str | None):
+        """deliberate, balanced or fast; anything else is fast."""
+        self.glide = MOUSE_SPEEDS.get((speed or "fast").lower(), MOUSE_SPEEDS["fast"])
+        return self
+
+    def glide_for(self, steps: int, duration: float) -> tuple[int, float]:
+        """A move asked for without a path of its own glides at the chosen mouse speed."""
+        return (steps, duration) if steps != 1 or duration else self.glide
 
     def start(self):
         return self

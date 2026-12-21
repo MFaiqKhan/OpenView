@@ -1,0 +1,179 @@
+"""Live test, inside the wall: --background leaves the user's pointer and keyboard alone.
+
+Desktop A (a headless KWin) plays the user's own desktop, with a window that writes down every key and click it
+gets. OpenView runs a task with --background from inside A's session, the way a user starts it: it opens a page in
+a desktop of its own, clicks a button there and types into a field. The page reports what it received.
+Checked: the page got the click and the text; A's window got nothing; A's pointer never moved; the island showed
+up on A with its live picture.
+Run: scripts/contained.sh -- .venv/bin/python tests/background_live.py"""
+import http.server
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+CHILD = r'''
+import json, os, sys, time
+sys.path.insert(0, sys.argv[1])
+from tandem import background
+from tandem.agent import Options
+
+class Script:
+    """Open the page, press its button, type into its field, done. Finds the ids by name, as a model would."""
+    model, check_steers, series = "script", False, False
+    def __init__(self, url): self.url, self.n = url, 0
+    def plan_checks(self, goal, files=None): return [], 0.0
+    def judge(self, words, action): return True, "", 0.0
+    def addressed(self, goal, heard): return False
+    def warm(self): pass
+    def decide(self, obs, img=None):
+        self.n += 1
+        at = lambda name: next((int(x.split("]")[0].strip(" [")) for x in obs.split("ELEMENTS:")[-1].splitlines()
+                                if x.strip().startswith("[") and name in x), None)
+        if at("'Press me'") is None:
+            return ({"action": "open_app", "app": "browser", "text": self.url} if self.n < 3 else {"action": "wait"}), 0.0, ""
+        if "'Press me' ->" not in obs:
+            return {"action": "click", "id": at("'Press me'")}, 0.0, ""
+        if "typed" not in obs:
+            return {"action": "type", "id": at("'Long text'"), "text": "hello from the background"}, 0.0, ""
+        return {"action": "done", "summary": "pressed and typed"}, 0.0, ""
+
+home = os.environ["HOME"]
+r = background.run("open the page, press the button and type hello from the background", Script(sys.argv[2]),
+                   Options(mode="drive", done_check=False, max_steps=12, hard_steps=12), dict(os.environ),
+                   [os.path.join(home, "Documents")], home=home, on_status=lambda s, t="": print(f"[{time.strftime('%X')}] [{s}] {t}", flush=True))
+print("RESULT " + json.dumps({k: r.get(k) for k in ("status", "summary", "background", "steps")}), flush=True)
+'''
+TYPIST = r'''
+import sys, gi
+gi.require_version("Gtk", "3.0")
+from gi.repository import Gtk
+out = sys.argv[1]
+w = Gtk.Window(title="The user's own work")
+e = Gtk.Entry()
+e.connect("changed", lambda *_: open(out, "a").write("key\n"))
+w.connect("button-press-event", lambda *_: open(out, "a").write("click\n"))
+w.connect("motion-notify-event", lambda *_: open(out, "a").write("motion\n"))
+w.add_events((1 << 8) | (1 << 2))
+w.add(e)
+w.maximize()
+w.show_all()
+Gtk.main()
+'''
+PAGE = b"""<title>Background page</title><body style="margin:20px;font:16px sans-serif"><h1>Background</h1><button id=b>Press me</button>
+<input id=i aria-label="Long text" size=60><script>
+const say = (k, v) => fetch('/e', {method: 'POST', body: JSON.stringify({k, v}), keepalive: true});
+document.getElementById('b').addEventListener('click', () => say('click', ''));
+document.getElementById('i').addEventListener('input', e => say('input', e.target.value));
+</script></body>"""
+events = []
+
+
+class Site(http.server.BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def answer(self, body):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self): self.answer(PAGE)
+
+    def do_POST(self):
+        events.append(json.loads(self.rfile.read(int(self.headers["Content-Length"]))))
+        self.answer(b"")
+
+    def log_message(self, *a): pass
+
+
+ok = []
+
+
+def check(name, cond, extra=""):
+    ok.append(bool(cond))
+    print(("PASS " if cond else "FAIL ") + name, extra, flush=True)
+
+
+from tandem.sandbox import Sandbox  # noqa: E402
+
+front = Sandbox("bgfront", 78, kind="wayland").start(fresh=True)
+srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+code = 1
+try:
+    os.environ.update(front.a11y_env())
+    os.environ["XDG_DATA_HOME"] = str(front.home / ".local/share")
+    from tandem.backends import wayland
+    wayland.STATE_DIR = front.dir / "state"
+    wayland.TOKEN_FILE = wayland.STATE_DIR / "token"
+    a = wayland.WaylandDesktop().start()
+    log = front.dir / "typist.txt"
+    log.write_text("")
+    (front.dir / "typist.py").write_text(TYPIST)
+    subprocess.Popen([sys.executable, str(front.dir / "typist.py"), str(log)], env=front.app_env("gtk"), cwd=front.home,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    time.sleep(2.5)
+    W, H = a.screen_size()
+    a.click(W // 2, H // 2)                 # the user's window has the keyboard and the pointer is over it
+    time.sleep(0.6)
+    log.write_text("")
+    cursor0, t0 = tuple(a._cursor), time.time()
+    env = front.app_env("plain")             # the user's session, as a terminal in it would have it
+    import site
+    env.update(HOME=str(front.home), PYTHONPATH=str(ROOT), TANDEM_DATA=str(front.dir / "data"),
+               XDG_DATA_HOME=str(front.home / ".local/share"), PYTHONUSERBASE=site.getuserbase())   # the packages stay where they are
+    child_log = front.dir / "child.log"
+    child = subprocess.Popen([str(ROOT / ".venv/bin/python"), "-u", "-c", CHILD, str(ROOT), f"http://127.0.0.1:{srv.server_address[1]}/"],
+                             env=env, stdout=open(child_log, "w"), stderr=subprocess.STDOUT, text=True)
+    island = []
+
+    def look_for_island():
+        while child.poll() is None:
+            for pid in subprocess.run(["pgrep", "-f", "tandem.overlay"], capture_output=True, text=True).stdout.split():
+                a.own_pids.add(int(pid))
+            if a.overlay_boxes():
+                island.append(a.overlay_boxes()[0])
+            time.sleep(0.3)
+    threading.Thread(target=look_for_island, daemon=True).start()
+    try:
+        child.wait(timeout=150)
+    except subprocess.TimeoutExpired:
+        child.kill()
+        print("the child did not end in time", flush=True)
+    out = child_log.read_text()
+    t1 = time.time()
+    res = next((json.loads(x[7:]) for x in out.splitlines() if x.startswith("RESULT ")), None)
+    if res is None:
+        print(out[-3000:])
+    check("the task ran to its end", res and str(res["status"]).startswith("done"), res)
+    check("the page in the background desktop got the click", any(e["k"] == "click" for e in events), events[-5:])
+    check("and the text", any(e["k"] == "input" and e["v"] == "hello from the background" for e in events), events[-3:])
+    seen = log.read_text()
+    check("the user's window got no key, no click and no pointer movement", seen == "", seen[:200])
+    foreign = [e for e in list(a._cursor_events) if t0 <= e[0] <= t1]
+    check("the user's pointer never moved", tuple(a._cursor) == cursor0 and not foreign, f"{cursor0} -> {a._cursor}, {len(foreign)} reports")
+    a.move(W // 3, H // 3)                    # the control: a real movement on A is seen by both watches
+    a.move(W // 2 + 40, H // 2 + 40, steps=8, duration=0.2)
+    time.sleep(0.8)
+    check("(control: a real pointer movement on A is noticed)", "motion" in log.read_text(), log.read_text()[:100])
+    check("the island showed up on the user's desktop", bool(island), island[:1])
+    check("with a live picture of the background desktop", res and res["background"]["previews"] > 0 and res["background"]["island_preview"],
+          res and res["background"])
+    a.stop()
+    code = 0 if all(ok) else 1
+except Exception:  # noqa: BLE001
+    import traceback
+    traceback.print_exc()
+finally:
+    front.stop()
+    subprocess.run(["pkill", "-f", "tandem/background"], capture_output=True)
+print(f"{sum(ok)}/{len(ok)} passed", flush=True)
+os._exit(code)

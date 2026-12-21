@@ -125,14 +125,14 @@ For a local model start Ollama, set `TANDEM_OLLAMA=http://127.0.0.1:11434` and r
 .venv/bin/openview install-app              # add --autostart to start it at login
 ```
 
-Then open **OpenView** from the app menu. The first time, the welcome window comes first. After that the island appears at the top of the screen; say "OpenView, ..." and what you need. Close it with the ✕ on the island. Right-click the icon for **OpenView settings**, in four tabs. **General**: mode, browser, privacy, start at login, *Check this computer*, the log. **Model**: cloud or on this computer, which service first, saved services (add with +, delete with the bin). **Voice**: voice, speed, *Hear it*, microphone with a live level and a test that shows what it heard, Quick or Hears better listening. **Phone**: switch it on and show the pairing code. Every change is saved at once. *Restart OpenView* at the bottom applies it to the running copy. A second click on the icon while OpenView runs does not start a second copy. Messages go to `~/.local/share/tandem/app.log`; problems also go to a desktop notification. Without libadwaita the older GTK 3 settings window opens instead.
+Then open **OpenView** from the app menu. The first time, the welcome window comes first. After that the island appears at the top of the screen; say "OpenView, ..." and what you need. Close it with the ✕ on the island. Right-click the icon for **OpenView settings**, in four tabs. **General**: mode, browser, mouse speed, privacy, start at login, *Check this computer*, the log. **Model**: cloud or on this computer, which service first, saved services (add with +, delete with the bin). **Voice**: voice, speed, *Hear it*, microphone with a live level and a test that shows what it heard, Quick or Hears better listening. **Phone**: switch it on and show the pairing code. Every change is saved at once. *Restart OpenView* at the bottom applies it to the running copy. A second click on the icon while OpenView runs does not start a second copy. Messages go to `~/.local/share/tandem/app.log`; problems also go to a desktop notification. Without libadwaita the older GTK 3 settings window opens instead.
 
 **From a terminal:**
 
 ```bash
 .venv/bin/openview start                         # guide mode: it points at the next step and never acts
 .venv/bin/openview start --mode drive            # it does the work
-.venv/bin/openview start --mode drive --typed    # type instead of talking
+.venv/bin/openview start --mode drive --typed    # type in this terminal instead of talking (the island's ⌨ bar works in every session)
 ```
 
 The first time, KDE asks whether OpenView may see the screen and use the mouse and keyboard. `openview forget-permission` takes that back.
@@ -145,6 +145,12 @@ The first time, KDE asks whether OpenView may see the screen and use the mouse a
 | `--record-frames` | keep the exact pictures the model got, on your disk |
 | `--record FILE.mp4` | film the session for a demo (Linux, Wayland), see below |
 | `--phone`, `--phone-no-screen` | control OpenView from your phone on the same Wi-Fi, see below |
+| `--dry-run` | plan and show where it would act, and do nothing, see below |
+| `--mouse-speed deliberate\|balanced\|fast` | how the pointer moves to what it clicks (settings: General, Mouse speed). `fast` (the default) jumps there as before; `balanced` and `deliberate` glide, so you can follow it |
+| `--model none` | no model: local commands only, see below |
+| `--echo-cancel auto\|load\|off` | talk over OpenView while it speaks (settings: Voice, Talk over OpenView), see below. `auto` uses an echo cancellation PipeWire already has; `load` switches PipeWire's on for this session; `off` mutes the microphone while OpenView speaks |
+| `--grounding auto\|local\|verify` | finding things by their look (settings: Model, Finding things by look), see below |
+| `--background` | `openview run` and `openview mcp` only, Linux: work in a desktop of its own while you keep the mouse and keyboard, see below |
 
 **The panel** is an island at the top middle of the screen. At rest it is a small pill with a light and the microphone level. It grows with what OpenView says and does, shows Stop while a task runs, and opens into a card with Cancel and Do it when OpenView asks.
 
@@ -196,6 +202,130 @@ openview log            # recent tasks; add a session name for every step and wh
 openview rewind         # snapshots; add a session name to see and undo its changes
 ```
 
+### Typing in the island, and Undo
+
+You can type instead of talking in the same session. Point at the island and press **⌨** (it shows next to the
+gear), or right-click the island: **Type a task…**. A text bar opens under the top row; type the task and press
+Enter, or Esc to close it. What you type works like what you say: a new task when nothing runs, and a change of the
+running task while one runs (the task holds still while the bar is open). The island takes the keyboard only while
+the bar is open; after that your typing goes to the app below again. If nobody types for a minute, the bar closes
+by itself.
+
+Typed words never answer a question. When OpenView asks, the bar closes, and only Do it, Cancel, their keys, a
+spoken yes or no, or the phone answer it. Typing "no" or other words still counts as no.
+
+After a task that changed files, the island shows **Undo** (also in the right-click menu: **Undo last task**). It
+does the same as saying "undo that": the files go back as they were before the task. The phone has its own Undo
+button. On Windows, the corner panel offers **Type a task…** and **Undo last task** in its menu.
+
+`openview start --typed` still works: you type tasks in the terminal and the microphone stays off.
+
+### Without a model: local commands and show numbers
+
+The welcome window has **Skip for now (local commands only)** next to the cloud and local models (in settings:
+Model, Brain, *None yet*; on the command line `--model none`). Then nothing is sent anywhere, and these work at
+once, with no model and no key:
+
+- quick commands: "scroll down", "next tab", "go back", "click Sign in", "press Enter", "go to wikipedia.org";
+- **show numbers**: every control of the window in front gets a small numbered tag. Then "click 4", "double click
+  2", "right click 7" or "type into 3 Dear Sam" acts on that control. "hide numbers" takes the tags away. The
+  numbers come from the accessibility tree, or from the words read in the picture when a program tells nothing. If
+  the screen changed so much that a number cannot be found again, OpenView says so and asks you to show the
+  numbers again; it never guesses;
+- a circle around a named control: "show me the Save button", "where is the Search field".
+
+A numbered click is an ordinary step: the safety gate judges it, and "click 5" on a Send button still asks first.
+"click 3" is a number only while numbers are shown; otherwise it is the button named 3, as on a calculator. Show
+numbers works with a model too. Anything else says that it needs a model, and where to add one.
+
+### Dry run
+
+`openview start --dry-run` (or `openview run "..." --backend desktop --dry-run`, or `openview mcp --dry-run`) lets
+the model plan on your real screen and shows each step: a ring and a label where it would click or type, and the
+step on the island. No click, key, typed text, program start or file change reaches the computer. Steps are not
+asked about; the plan notes the ones it would have asked you about. (A question whether the model may see a window
+you hide, or which browser to use, can still come: the model plans from what it sees.) Each planned step is written
+to the session log, and `openview run` prints the list at the end. The screen does not change in a dry run, so a plan of many steps is the
+model's guess about what comes next; it stops after 15 steps.
+
+### In the background (Linux)
+
+`openview run "..." --background` (and `openview mcp --background`) does the task in a desktop of its own: a second
+KWin with no screen, 1280×800, with its own input, screen share and accessibility bus. Your pointer, keyboard and
+windows stay yours while it works. On your screen there is only the island, with a small live picture of the
+background desktop (a new one every second; click it to make it bigger), Stop, and the questions. A question says
+that it is about the background desktop and waits for your click, as always.
+
+The programs it opens there get your real home folder, so they work on your real files, and the folders you protect
+get their snapshot before the task as always. The browser there uses a profile of its own
+(`~/.local/share/tandem/background-browser`), so it has none of your logins; your own browser stays on your desktop.
+
+Tested on 20 December 2026 in the walled test desktop (`tests/background_live.py`): a task clicked a button and typed
+into a page in the background desktop, the window on the visible desktop got nothing, the pointer did not move, and
+the island showed up on the visible desktop with the live picture. The question on the island is tested offline only
+(`tests/test_fast_paths.py`), and `mcp --background` has not run live. `--background` is only for `run` and `mcp`:
+one program can read one accessibility bus, and a voice session also needs your own desktop.
+
+### Coding agents (MCP)
+
+`openview mcp` serves OpenView over MCP (JSON-RPC on standard input and output) to coding agents such as Claude
+Code, Cursor, Codex and Kiro. `openview mcp --print-config` prints the lines to paste into each of them;
+[SKILL.md](../SKILL.md) has the details. The tools:
+
+| Tool | What it does |
+|---|---|
+| `observe_screen` | the window titles and the window in front as elements with ids, and (if asked) its masked picture |
+| `run_task` | a whole task in plain words; returns when it ends or after `wait_seconds` |
+| `task_status` | idle, running, `awaiting_confirmation` with the question, or the last result |
+| `stop_task` | the Stop button |
+| `execute_action` | one step, judged by the safety gate; an undo point first if it may change something |
+| `list_snapshots`, `rewind_task` | undo points, and undo (the user is asked first) |
+
+The client is never the user. Every risky step waits for your yes on the island (or the phone), and no tool, no
+text a client sends and no key it presses can give that yes. While a question waits or a task runs, the client's
+own steps and undo are refused. A client's own step counts as something you did not ask for, so a risky one always
+becomes a question. Only one OpenView runs at a time: quit the app before a client starts `openview mcp`.
+
+### Fewer model calls: the change gate and the direct way
+
+**The change gate.** After each step OpenView waits until the screen is still before it looks again. When the screen
+still moves at the end of the usual wait (a spinner, a progress bar, "Loading…", "Please wait"), it keeps waiting, up
+to 2.5 s more, until the elements and the picture hold still. When the model asks to wait and nothing changed in that
+time, OpenView waits once more by itself before it asks the model again.
+
+**The direct way.** Some requests are exact enough for OpenView's own tools, with no model and no clicks:
+
+- files: "move report.pdf to Documents", "copy ~/a.txt to ~/Desktop", "rename notes.txt to old-notes.txt", "make a
+  folder called Receipts in Documents", "delete old.log" (to the trash). The file must be found once, and only once;
+- reading a folder in your home folder: "list the files in Downloads", "how many files are in Pictures", "how big is
+  video.mp4";
+- the clipboard: "make the clipboard upper case", "trim the clipboard", "remove the line breaks from the clipboard"
+  (needs `wl-clipboard` or `xclip`);
+- a spreadsheet in front: "set B3 to 42", "put Total in cell A10";
+- a field by its label: "type Sam into the Name field", "fill the Email field with sam@example.org".
+
+Each one is an ordinary step: the safety gate judges it, and a file change gets the task's snapshot, so "undo that"
+works. Anything that does not match exactly, in English, goes to the model as before ("set A1 to bold" does too).
+
+Measured with `bench/fast_paths.py` and scripted models (`eval/results/bench-fast-paths.md`): on a page that loads for
+1.5 to 3 s, 12 runs took 36 model calls instead of 51 and 3,144 screen tokens instead of 4,797; the median run took
+3.4 s instead of 3.2 s, because the scripted model answers at once and the gate waits instead. Ten requests of the
+kinds above took no model call instead of 27 (the fewest a model could need: one action, then done).
+
+### Finding things by look
+
+Settings, Model, **Finding things by look** (`--grounding`) says what may point at a thing that has no name, such as
+a gear icon:
+
+| | What it does |
+|---|---|
+| `auto` (default) | the small model on this computer if it is installed (`openview eyes --find`, 3.4 GB through Ollama), else the cloud model, if it sees pictures |
+| `local` | never sends a picture to a cloud model only to point at something |
+| `verify` | `local`, and before a click by position that names what it aims at, the small model looks for that thing too. A click more than 40 px (or 5% of the screen width) away from it is not made, and the model is told why |
+
+Without `openview eyes --find` there is nothing on this computer to point or check with: `local` then points at
+nothing by look, and `verify` lets the model's clicks through as before.
+
 ### Talking to it
 
 OpenView says "On it" as soon as it has your task. If a task takes longer, it says "Still working" and the step it is on, after about 20 s and again after about 55 s, unless it is waiting for your answer. If a free model is full, it says that it is waiting. Longer answers are spoken sentence by sentence: the first sentence plays while the next one is being made. Time from answer to first sound, measured with `bench/tts_first_sound.py` (CPU busy with another test): 5.4 s → 1.2 s for a 130-character answer, 2.9 s → 0.6 s for 110 characters, 1.1 s → 0.7 s for 46. Choose the voice and speed with `--voice` (af_heart, af_bella, af_nicole, am_michael, am_fenrir, am_puck, bf_emma, bm_george) and `--voice-speed 0.7-1.5`, or in settings.
@@ -207,7 +337,31 @@ Listening runs on this computer. `--stt small.en` (settings: "Hears better") mak
 | base.en (default) | 2.4% | 30 of 36 | 0.63 |
 | small.en | 1.0% | 34 of 36 | 2.03 |
 
-These are synthetic voices, so real microphones will do worse with both. Both models heard "No, the other one" as "Know the other one". While OpenView speaks, the microphone is muted (otherwise it would hear itself), so you cannot talk over it. Say "stop" after it finishes, or press the stop button.
+These are synthetic voices, so real microphones will do worse with both. Both models heard "No, the other one" as "Know the other one".
+
+**Talking over it.** Without echo cancellation the microphone is muted while OpenView speaks (otherwise it would hear
+itself): say "stop" after it finishes, or press Stop. On Linux with PipeWire, echo cancellation keeps the microphone
+open (`--echo-cancel`; settings: Voice, *Talk over OpenView*). `auto` uses an echo-cancel pair that PipeWire already
+has, `load` switches PipeWire's WebRTC canceller on for this session and off again when OpenView ends, and `off`
+mutes. `openview doctor` says which one you have. OpenView then plays its voice into the canceller and listens to the
+cleaned microphone. Words said over its voice make it go quiet (0.2 to 0.6 s after "No, the other one" ended, median,
+in the measurement below), and "stop" acts on its first words, before the sentence is over. To tell you from what is left of its own voice, a person over it must be 2.5 times as loud as the
+loudest part of that rest in the first half second of the answer, and its own words coming back are taken out of what
+was heard.
+
+Measured with `bench/fast_paths.py` on 21 December 2026 (`eval/results/bench-fast-paths.md`): synthetic voices (three
+Kokoro voices) speak 2 s into OpenView's own 7.8 s answer while a task runs, and that answer is mixed in, turned down,
+as the echo a canceller leaves.
+
+| | "Stop." heard over its voice | task stopped after the word ends (median) | "No, the other one" taken as a correction | stops or cut-offs from its echo alone |
+|---|---|---|---|---|
+| muted (before) | 0 of 3 | not heard: wait about 5 s for it to finish, then say it again | 0 of 3 | - |
+| echo cancellation, no echo left | 3 of 3 | 0.99 s | 3 of 3 | 0 of 3 |
+| echo cancellation, -30 dB left | 3 of 3 | 0.84 s | 3 of 3 | 0 of 3 |
+| echo cancellation, -20 dB left | 3 of 3 | 0.83 s | 3 of 3 | 0 of 3 |
+
+This measures OpenView's side only. How well PipeWire's canceller works with a real microphone and speakers in a
+room is not measured yet, and Windows still mutes the microphone while OpenView speaks.
 
 ### A bigger model in the cloud (optional)
 
@@ -320,7 +474,18 @@ $W tests/panes.py                      # settings scrolled out of sight in KDE p
 $W tests/layouts.py                    # German, French, Russian and American keyboards
 $W tests/voice_session.py              # spoken task, interruption, stop, undo (add --see for the voice models and node)
 $W tests/record_demo.py                # the demo recorder: picture, captions, inset, and the agent's own view stays fresh
+$W tests/island_typing.py              # the island's text bar and Undo button
+$W tests/numbers_live.py               # show numbers, click N, type into N and a dry run on a real window, no model
+$W tests/mcp_live.py                   # the MCP server on a real window: a client cannot answer the island's question
+$W tests/background_live.py            # --background: the task works in its own desktop, your pointer and window stay untouched
 ```
+
+The MCP server, show numbers, dry runs, the island's text bar and the mouse speed also have offline tests:
+`.venv/bin/python -m pytest tests/test_mcp.py tests/test_local_tools.py`. Talking over OpenView, the change gate, the
+direct way, grounding and the background desktop's parts: `tests/test_fast_paths.py`. Their before and after numbers:
+`.venv/bin/python bench/fast_paths.py`, and the capture cost behind the wall with
+`scripts/contained.sh -- .venv/bin/python bench/fast_paths.py --desktop --no-voice`. Both write
+`eval/results/bench-fast-paths.md`.
 
 Do not run the test desktop in any other way. A separate home folder is not enough: KDE's file manager shows the trash of every mounted drive, and on 16 December 2026 a test run restored three of the developer's own deleted files from it.
 
@@ -330,7 +495,7 @@ Do not run the test desktop in any other way. A separate home folder is not enou
 - It knows file manager, text editor, browser and LibreOffice best. Other programs work as far as their accessibility tree tells what is on the screen; the rest is read from the picture, as words.
 - A model that gets no pictures (the text-only cloud models) cannot judge photos or drawings.
 - Typing on your keyboard does not pause it (Wayland gives no way to see that without root; on Windows it is not built yet). Moving the mouse does. If another window comes to the front, it stops and looks again before it types.
-- It does not hear you while it is speaking (there is no echo cancellation). The Stop button, the shortcut and the mouse still work.
+- Without echo cancellation, and on Windows, it does not hear you while it is speaking. With PipeWire's echo cancellation (`--echo-cancel`) you can talk over it, but that was measured with synthetic sound only. The Stop button, the shortcut and the mouse always work.
 - Undo covers files in the protected folders. It cannot take back a sent form.
 - The guard lowers the risk of planted instructions; it does not remove it. Do not point an agent at accounts you cannot afford to lose.
 - A 4-billion-parameter model makes mistakes that a larger one would not.

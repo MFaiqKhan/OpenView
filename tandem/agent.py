@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import a11y, cloud, donecheck, osp, safety, vision
+from . import a11y, cloud, donecheck, numbers, osp, router, safety, vision
 from . import quick as quick_cmd
 from . import eyes as sight
 from .brain import ACTIONS, STEP_SCHEMA, Brain, points
@@ -42,6 +42,10 @@ SPEED = {  # settle timeout, quiet window, image policy
 
 
 HAND_GRACE = 1.0      # seconds at the start of a task in which the mouse may still move
+DRY_STEPS = 15        # a dry run plans at most this many steps: the screen does not change, so more would be guesses
+SETTLE_MORE = 2.5     # change gate: seconds a screen that still builds up may take before the model is asked about it
+LOCAL_WAITS = 1       # change gate: waits OpenView adds by itself when the model's wait saw nothing change
+BUSY = re.compile(r"\b(loading|please wait|one moment|processing|uploading|searching)\b", re.I)   # a window that says it is not ready
 TOOK = 'You took over the mouse or keyboard, so I stopped. Say "continue" or "stop".'
 HOLD = "You are using the mouse or keyboard, so I am holding still. I go on {s:g} s after you stop. To end the task: Stop."
 HAND_STILL = 2.0      # seconds without a person's mouse movement before OpenView goes on by itself
@@ -67,6 +71,10 @@ class Options:
     quick: bool = True             # "scroll down", "click Sign in": done at once, without the model
     hold_for_hand: bool = True     # the user's mouse: hold still and go on after they let go (False: pause until "continue")
     file_ops: str = os.environ.get("TANDEM_FILE_OPS", "direct")  # direct: through the operating system; gui: by clicking in the file manager
+    dry_run: bool = False          # plan and show where it would act, but send no input and change nothing (dryrun.py)
+    route: bool = True             # the direct way first, with no model (router.py): files, folders read, clipboard, cells, fields
+    change_gate: bool = True       # no model call for a screen that still builds up, nor one more for a wait that saw nothing change
+    grounding: str = "auto"        # finding things by look: auto, local (never a cloud model only to point), verify (also check x,y clicks)
 
 
 class Recorder:
@@ -227,6 +235,15 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
         self.home = osp.slashes(home) if osp.WINDOWS else home
         self.launcher = launcher
         self.o = options or Options()
+        self.planned: list[dict] = []             # a dry run: the steps it would have taken
+        self.numbered: list[dict] = []            # show numbers: what each number stood on (numbers.py)
+        self.on_numbers = lambda items: None
+        if self.o.dry_run:
+            # the second wall: whatever path a step takes, no input and no program start leaves this process
+            from .dryrun import DryRunBackend, DryRunLauncher
+            self.held: list[dict] = []
+            self.b = DryRunBackend(backend, self.held)
+            self.launcher = DryRunLauncher(launcher, self.held) if launcher is not None else None
         self.rewind = rewind
         self.sandbox = sandbox
         self.allowed_roots = allowed_roots or [home]
@@ -561,7 +578,31 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
         """What can find a thing by its look: the small model on this computer, else the cloud model, if the user lets it see."""
         if self.eyes.can_find():
             return self.eyes.finder
+        if self.o.grounding in ("local", "verify"):
+            return None           # Settings, Model: never a picture to a cloud model only to point at something
         return cloud.Pointer(self.brain) if cloud.is_cloud(self.brain) and self.brain.sees else None
+
+    def _verify_point(self, x: float, y: float, look: str) -> str:
+        """grounding = verify: before a click by position, the small model on this computer looks for the described
+        thing too. "" if it agrees (or cannot look); else why the click is not made. No cloud round trip."""
+        if not self.eyes.can_find() or self._front_hidden():
+            return ""
+        W, H = self.b.screen_size()
+        frame = self._model_frame()
+        fh, fw = frame.shape[:2]
+        a = self.b.active_window() if hasattr(self.b, "active_window") else None
+        x0, y0, w, h = next((wi["box"] for wi in self.b.windows() if a and wi.get("id") == a["id"]), (0, 0, W, H))
+        cut = frame[max(0, int(y0 * fh / H)):int((y0 + h) * fh / H), max(0, int(x0 * fw / W)):int((x0 + w) * fw / W)]
+        p = self.eyes.finder.find(cut, look[:200])
+        far = None if p is None else ((max(0, x0) + p[0] * W / fw - x) ** 2 + (max(0, y0) + p[1] * H / fh - y) ** 2) ** 0.5
+        self._rec.event("verify_point", look=look[:200], point=p, distance=round(far, 1) if far is not None else None,
+                        seconds=round(getattr(self.eyes.finder, "seconds", 0.0), 2))
+        if p is None:
+            return f"the check on this computer did not find {look[:80]!r} in the window. Give an id, or look again"
+        if far > max(40.0, 0.05 * W):
+            return (f"the check on this computer found {look[:80]!r} {far:.0f} px away from that point. Give an id, "
+                    "or use look instead of x and y")
+        return ""
 
     def _look_for(self, act: dict) -> str:
         """The model describes a thing that has no number: find it in the picture and give it one."""
@@ -1270,6 +1311,9 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
             self._repairs.append({"typed": act["text"], "used": "pressed it as keys"})
             act = {"action": "key", "keys": act["text"]}
             a = "key"
+        if a == "key" and answers_own_question(act.get("keys") or "", getattr(self.b, "keys", None)):
+            # the island's answer keys: pressed by the agent (or an MCP client through it) they would approve its own question
+            return "NOT pressed: that key answers OpenView's own questions, and only the user may answer them"
         el = self._elements.get(act.get("id")) if act.get("id") is not None else None
         if act.get("id") is not None and el is None and a in ("click", "double_click", "right_click", "drag"):
             if "x" in act and "y" in act:
@@ -1358,6 +1402,10 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
                             + ("describe it in a few words with look (it is found in the picture), or " if self._finder() is not None else "")
                             + "open the menu, tab, panel or dialog that has it, or use a key")
                 x, y = self._safe_point(*self._xy(act))
+                if self.o.grounding == "verify" and act.get("look"):
+                    wrong = self._verify_point(x, y, str(act["look"]))
+                    if wrong:
+                        return f"NOT clicked: {wrong}"
                 self.b.click(x, y, button=button, count=count)
                 if self._game_seen and button == "left":
                     self._game_mouse = True       # a click into the game takes the mouse
@@ -2054,11 +2102,37 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
 
     def _quick_for(self, goal: str) -> dict | None:
         """The request as one plain command, if it is one."""
-        if not self.o.quick or self.teaching or self.before:
+        if not self.o.quick:
+            return None
+        nq = numbers.parse(goal)
+        if nq is not None and nq["cmd"] == "show":
+            return {"action": "numbers", "said": ""}
+        if nq is not None and nq["cmd"] in ("pick", "type") and self.numbered:
+            # only while numbers are shown: otherwise "click 3" is the button named 3 (a calculator)
+            if nq["cmd"] == "type":
+                return {"action": "type", "number": nq["n"], "text": nq["text"], "said": "Typed."}
+            return {"action": nq["action"], "number": nq["n"], "said": ""}
+        if self.teaching or self.before:
             return None
         q = quick_cmd.parse(goal)
+        if q is None and self.o.route:
+            q = router.parse(goal)               # the direct way: files, folders read, the clipboard, cells, fields
+            if q is not None and q.get("needs") == "sheet" and not self._sheet_in_front():
+                q = None
+            if q is not None and q.get("route") == "files" and q["action"] != "make_folder":
+                found, missing = self._find_files(q.get("files") or [q.get("path")])
+                if missing or not found:
+                    q = None                     # a name that fits no file, or two: the model looks, or asks
+                elif "files" in q:
+                    q = {**q, "files": [self._short(f) for f in found]}
+                else:
+                    q = {**q, "path": self._short(found[0])}
+            if q is not None and q["action"] == "clipboard" and router.clipboard_tools() is None:
+                q = None
         if q is None or q["action"] == "open_app" and self.launcher is None:
             return None
+        if q["action"] == "show" and not getattr(self.brain, "none", False):
+            return None       # with a model, "where is ..." gets its drawing with notes; the bare circle is for no model
         kind = self._front_kind()
         if q.get("browser") and kind != "browser" and not (kind == "files" and q["keys"] in ("alt+left", "alt+right", "f5")):
             return None
@@ -2068,7 +2142,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
         """The action for a plain command, what is on the screen, and its picture. Nothing of this goes to a model,
         so it also works in a window that is hidden from the model."""
         self._front, self._elements, self._focused, els = self._front_id(), {}, None, []
-        if not quick_cmd.changes_nothing(q):
+        if not quick_cmd.changes_nothing(q) or "labels" in q or q["action"] == "numbers":
             els = self._by_sight(self.b.snapshot(max_elems=400))
             if "labels" in q and quick_cmd.find(q["labels"], q["kind"], els) is None:
                 els = self._read_screen()     # a page that has just opened tells its content a little later
@@ -2077,11 +2151,74 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
             self._elements = {e.id: e for e in els}
             self._focused = next((e for e in els if "focused" in e.states and e.role != "menu"), None)
         self._obs_time = 0.0
-        act = {k: v for k, v in q.items() if k in ("action", "direction", "keys", "text", "app")}
+        act = {k: v for k, v in q.items() if k in ("action", "direction", "keys", "text", "app", "files", "to", "path", "name", "cell", "rows")}
         if "labels" in q:
             el = quick_cmd.find(q["labels"], q["kind"], els)
-            act = {"action": "click", "id": el.id} if el is not None else None
+            act = None if el is None else {"action": "show", "marks": [{"shape": "circle", "id": el.id}]} if q["action"] == "show" \
+                else {"action": "type", "id": el.id, "text": q["text"]} if q["action"] == "type" else {"action": "click", "id": el.id}
+        if q.get("number") is not None:
+            el = numbers.find(self.numbered, q["number"], els)
+            act = {**act, "id": el.id} if el is not None else None
         return act, els, self.b.frame()[0]
+
+    def _sheet_in_front(self) -> bool:
+        a = self.b.active_window() if hasattr(self.b, "active_window") else None
+        return bool(a) and bool(re.search(r"calc|spreadsheet|\.(ods|xlsx?|csv)\b", f"{a.get('title') or ''} {a.get('app') or ''}", re.I))
+
+    def _settle_more(self, frame, before):
+        """The screen still moved when the usual wait ended (a page that loads, a dialog that builds up). Wait on, at
+        most SETTLE_MORE seconds, until the window's elements hold still too, so that the model is not asked about a
+        half-built screen and does not spend a step on "wait". Elements that hold still while pixels move (a video, a
+        spinner) end it as well."""
+        t0, same_els, same_px = time.time(), 0, 0
+        own = self._own_frame_boxes()
+        last_px = vision.mask(self.b.frame()[0], own)[::8, ::8] // 24
+        last_sig = None
+        while time.time() - t0 < SETTLE_MORE and not self.stop_event.is_set() and not self.pause_event.is_set():
+            time.sleep(0.15)
+            try:
+                els = self.b.snapshot(max_elems=200)
+                sig = hash(tuple((e.role, e.name, e.value, e.box) for e in els))
+                busy = any(e.role == "progress bar" or BUSY.search(e.name or "") for e in els)
+            except Exception:  # noqa: BLE001  (a window that does not answer is still building up)
+                sig, busy = None, True
+            px = vision.mask(self.b.frame()[0], own)[::8, ::8] // 24
+            same_els = same_els + 1 if sig is not None and sig == last_sig else 0
+            same_px = same_px + 1 if px.shape == last_px.shape and (px == last_px).mean() > 0.995 else 0
+            last_sig, last_px = sig, px
+            if same_els >= 2 and same_px >= 1 or same_els >= 3 and not busy:
+                break
+        cur = self.b.frame()[0]
+        return cur, before is not None and vision.changed_pixels(vision.mask(cur, own), vision.mask(before, own)) > 25, time.time() - t0
+
+    def _show_numbers(self, els) -> list[dict]:
+        """Badges on every control of the window in front; the list is kept for "click 4" (numbers.py)."""
+        front = next((w for w in self.b.windows() if w.get("active")), None) or (self.b.active_window() if hasattr(self.b, "active_window") else None)
+        items = numbers.number(els, front, self.b.screen_size())
+        self.numbered = items
+        self.on_numbers(items)
+        self.on_marks(numbers.marks(items), False)
+        return items
+
+    def _dry_step(self, step: int, act: dict, target, dec) -> str:
+        """A dry run: write the step down, show where it would act, and tell the model that nothing happened."""
+        what = describe_action(act, target)
+        box = list(target.box) if target is not None and getattr(target, "box", None) else None
+        if box is None and "x" in act and "y" in act:
+            x, y = self._xy(act)
+            box = [int(x) - 12, int(y) - 12, 24, 24]
+        self.planned.append({"step": step, "action": {k: v for k, v in act.items() if k != "thought"}, "would": what,
+                             "target": {"role": target.role, "name": target.name, "box": box} if target is not None else ({"box": box} if box else None),
+                             "gate": dec.kind, **({"would_ask": dec.reason} if dec.kind == CONFIRM else {})})
+        self.on_status("acting", f"Dry run: {what}")
+        if box:
+            try:
+                self.on_aim(box, f"Dry run · {AIM_VERBS.get(act.get('action'), 'Here')} · {((target.name or target.role) if target is not None else 'here')[:40]}")
+            except Exception:  # noqa: BLE001  only a picture
+                pass
+        asks = f" It would ask the user first ({dec.reason})." if dec.kind == CONFIRM else ""
+        return ("DRY RUN: not done, nothing on the screen changed." + asks +
+                " Assume it worked and give the next step of the plan; reply done when the whole plan is given")
 
     def _start(self, goal: str) -> "Plan | None":
         """Before the model gets to see anything: may it look here, and whose browser? Then plan the done-check."""
@@ -2115,6 +2252,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
     def _fresh(self, goal: str):
         """Nothing is remembered from the task before."""
         self.ledger = Ledger(goal)
+        self.planned = []
         self.teaching = self.o.mode == "guide" or (bool(TEACH.search(goal)) and not self.o.nobody_there)
         self._shown = None
         self.gate = Gate(self.ledger, self.home, sandbox=self.sandbox, allowed_roots=self.allowed_roots)
@@ -2172,6 +2310,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
         checks, tplan = self._planned(plan, 120) if self.steers() else ([], 0.0)
         if quick is not None and quick_cmd.changes_nothing(quick):
             self.rewind = None                # "undo" then still means the task before
+        self._gate = {"local_waits": 0, "settle_more_s": 0.0}
         if self.rewind is not None:
             try:
                 snap = self.rewind.snapshot("session start")
@@ -2185,7 +2324,8 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
         self.brain.finds = self._finder() is not None
         warm0 = getattr(self.brain, "temperature", 0.0)
         steps = []
-        result = {"session": sid, "goal": goal, "status": "step-limit", "checks": checks}
+        result = {"session": sid, "goal": goal, "status": "step-limit", "checks": checks, "gate": self._gate,
+                  **({"route": quick["route"]} if quick and quick.get("route") else {})}
         timed = task_seconds(goal)              # "play it for 100 seconds": the clock ends it, not the step count
         self._deadline = time.time() + timed if timed else None
         self._timed = timed
@@ -2194,6 +2334,9 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
         if timed:
             self.on_timer(self._deadline, timed)
         limit = max(self.o.max_steps, min(600, int(timed * 2) + 25)) if timed else max(self.o.max_steps, self.o.hard_steps)
+        if self.o.dry_run:
+            limit = min(limit, DRY_STEPS)        # the screen never changes in a dry run: a plan, not a task
+            result["planned"] = self.planned
         retries, looked = self.o.retries_after_failed_check, False
         last_sig, same = None, 0
         changed_last = True
@@ -2233,6 +2376,26 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
             if quick is not None:
                 act, shown, frame_before = self._quick_step(quick)
                 img, tdec = None, 0.0
+                if quick["action"] == "numbers":       # show numbers: drawn here, nothing is done to any program
+                    items = self._show_numbers(shown)
+                    rec.event("numbers", count=len(items))
+                    result.update(status="done-quick", numbers=len(items),
+                                  summary=(f"{len(items)} numbers. Say or type “click” and a number, or “type into” a number and the words."
+                                           if items else "I found nothing to number in this window."))
+                    break
+                if quick["action"] in ("inspect", "clipboard"):    # the direct way (router.py): read here, or the clipboard changed here
+                    if quick["action"] == "inspect":
+                        said = router.inspect(quick, self.home, osp.expand, osp.short)
+                    elif self.o.dry_run:
+                        said = f"Dry run: I would change the clipboard ({quick['op']}). Nothing was done."
+                    else:
+                        said = router.clipboard(quick["op"])
+                    rec.event("routed", route=quick.get("route"), action=quick["action"], said=said[:300])
+                    result.update(status="declined" if said.startswith("NOT") else "done-quick", summary=said, route=quick.get("route"))
+                    break
+                if act is None and quick.get("number") is not None:     # never a case for the model: it cannot know the numbers
+                    result.update(status="numbers-gone", summary=f"Number {quick['number']} is not on the screen any more. Say “show numbers” again.")
+                    break
                 if act is None:               # not that simple after all: the model takes over
                     quick, plan = None, self._start(goal)
                     checks, tplan = self._planned(plan, 120) if self.steers() else ([], 0.0)
@@ -2385,6 +2548,12 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
                 result.update(status="asked", question=act.get("question", ""))
                 rec.event("step", **st)
                 steps.append(st)
+                break
+            if a == "done" and self.o.dry_run:
+                rec.event("step", **st)
+                steps.append(st)
+                n = len(self.planned)
+                result.update(status="done-dry-run", summary=f"Dry run: {n} step{'s' if n != 1 else ''} planned, nothing done. " + str(act.get("summary") or ""))
                 break
             if a == "done" and self._deadline is not None and self._deadline - time.time() > 3:
                 left = self._deadline - time.time()
@@ -2567,6 +2736,17 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
                     result["injections_blocked"] += 1
                 changed_last = True
                 continue
+            if self.o.dry_run and a not in ("wait", "show"):
+                outcome = self._dry_step(step, act, target, dec)
+                st["outcome"], st["dry_run"] = outcome, True
+                history.append(f"{describe_action(act, target)} -> {outcome}")
+                rec.event("step", **st)
+                steps.append(st)
+                changed_last = True
+                if quick is not None:
+                    result.update(status="done-dry-run", summary=f"Dry run: I would {describe_action(act, target)}. Nothing was done.")
+                    break
+                continue
             if self.teaching and a not in ("show", "wait"):
                 done = self._teach_step(act, target, sum("taught" in s for s in steps) + 1, dec.reason if dec.kind == CONFIRM else "")
                 st["taught"] = st["outcome"] = done
@@ -2735,6 +2915,13 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
             frame, changed, tset = vision.wait_settled(self.b, frame_before, timeout=sp["timeout"], quiet=sp["quiet"],
                                                        stop=self.stop_event, ignore=self._own_frame_boxes())
             st["settle_s"] = round(tset, 3)
+            if self.o.change_gate and quick is None and a not in ("wait", "turn", "play", "watch", "show") and not self._game_seen \
+                    and tset >= sp["timeout"] - 0.05 and not self.stop_event.is_set():
+                # still moving when the usual wait ended: wait for the window to hold still instead of asking the model now
+                frame, moved, extra = self._settle_more(frame, frame_before)     # ("more" is the model's own next steps)
+                changed = changed or moved
+                st["settle_more_s"] = round(extra, 3)
+                self._gate["settle_more_s"] = round(self._gate["settle_more_s"] + extra, 3)
             if a in ("click", "double_click", "choose") and target is not None and target.role in ("check box", "radio button") and \
                     not outcome.startswith(("NOT", "error")):
                 outcome += tick_state(target)
@@ -2749,6 +2936,17 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
             history.append(f"{describe_action(act, target)} -> {outcome}" + ("" if changed or a in ("wait", "remember", "recall") else " (screen did not change)"))
             rec.event("step", **st)
             steps.append(st)
+            if a == "wait" and self.o.change_gate and quick is None and "something changed" not in outcome:
+                # the model waited and nothing changed: asking it now costs a call and it would wait again, so wait on
+                for _ in range(LOCAL_WAITS):
+                    if self.stop_event.is_set() or self.pause_event.is_set() or len(self.extra_user_text) != heard_before:
+                        break
+                    more_out = self._wait()
+                    self._gate["local_waits"] += 1
+                    rec.event("gate", what="local_wait", outcome=more_out)
+                    history.append(f"wait -> {more_out} (OpenView waited on by itself: the screen had not changed)")
+                    if "something changed" in more_out:
+                        break
             if quick is not None and not outcome.startswith(("NOT", "error")):
                 said = quick.get("said") or f"Clicked {target.name if target is not None else 'it'}."
                 result.update(status="done-quick", summary=said + ("" if changed or a == "open_app" else " Nothing changed on the screen."))
@@ -2808,6 +3006,22 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
         result["steps_detail"] = steps
         self.on_status("idle", result["status"])
         return result
+
+
+ANSWER_KEYS = ("Meta+Shift+Return", "Meta+Shift+Backspace")   # the island's Do it / Cancel keys (backends/wayland.py KEYS)
+
+
+def _key_set(combo: str) -> frozenset:
+    from .backends.base import normalize_combo
+    same = {"super": "meta", "win": "meta", "windows": "meta", "enter": "return", "kp_enter": "return"}
+    return frozenset(same.get(k, k) for k in normalize_combo(combo))
+
+
+def answers_own_question(combo: str, keys: dict | None = None) -> bool:
+    """Is this key combination one of the keys that answer OpenView's own question cards?"""
+    own = [*ANSWER_KEYS, *(v for k, v in (keys or {}).items() if k in ("yes", "no") and isinstance(v, str))]
+    want = _key_set(combo)
+    return bool(want) and any(want == _key_set(k) for k in own)
 
 
 def stamp(path: str) -> tuple | None:

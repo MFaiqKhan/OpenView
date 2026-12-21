@@ -15,8 +15,9 @@ import threading
 import time
 from pathlib import Path
 
-from . import quick
+from . import numbers, quick, router
 from .agent import DATA, Agent, Options, Recorder, describe_action
+from .brain import NO_MODEL
 from .donecheck import describe
 from .rewind import Rewind, prune
 from .teach import CLEAR, NEXT
@@ -116,10 +117,16 @@ class Session:
         self._ended_at = 0.0
         self._following = threading.Event()   # set: stop following the drawings
         self._follower: threading.Thread | None = None
+        self.numbers: list[dict] = []    # show numbers: what each number on the screen stands on (numbers.py)
+        self.question: str | None = None  # the question the island shows now
+        self._stopped_early = 0.0        # when a "stop" was acted on from its first words (a partial transcript)
         if overlay is not None:
             overlay.on_stop = lambda: self.stop_task("Stop button")
             overlay.on_close = self.end
-            overlay.send(busy=False)
+            overlay.on_typed = self.typed_from_island
+            overlay.on_typing = self._island_typing
+            overlay.on_undo = lambda: self.events.put(Speech("undo", t=time.time()))
+            overlay.send(busy=False, can_undo=False)
         if hasattr(backend, "on_stop"):
             backend.on_stop = lambda: self.stop_task("shortcut")
         if overlay is not None and getattr(backend, "keys", None):
@@ -230,7 +237,68 @@ class Session:
             self.handle(ev)
         self.close()
 
+    # ---------- the island's own text bar and Undo button ----------
+    def typed_from_island(self, text: str):
+        """The user typed into the island's text bar (overlay.py). From the overlay's thread: queued for this one."""
+        if text.strip():
+            now = time.time()
+            self.events.put(Speech("island", text.strip(), now, now))
+
+    def _island_typing(self, on: bool):
+        self.events.put(Speech("island_open" if on else "island_closed", t=time.time()))
+
+    def _from_island(self, text: str):
+        self.rec.event("typed", text=text, where="island")
+        self.log(f"  You (typed): {text}")
+        if self.overlay is not None:
+            self.overlay.send(heard=text)
+        if self._awaiting:
+            _, rest = strip_wake(text)
+            if YES.match(rest) and not (NO.match(rest) or STOP.match(rest)):
+                # a yes is a press of Do it, its key, or the spoken word: typed text could come from anywhere
+                self.show("waiting", "Typed words do not say yes. Press Do it, or say “yes”.")
+                return
+            self._answer(text)
+            return
+        now = time.time()
+        self.marks["speech_end"] = now
+        if self.running():
+            self._while_running("OpenView, " + text)
+        else:
+            self._while_idle("OpenView, " + text)
+
     def handle(self, ev: Speech):
+        if ev.kind == "external":
+            # a task from an MCP client (mcp.py): started only while nothing runs and no question waits. It goes
+            # straight to start_task, never through _answer: nothing a client sends can be taken for the user's yes
+            ok = not (self.running() or self._awaiting or self.result is not None)
+            if ok:
+                self.rec.event("external_task", text=ev.text)
+                self.log(f"  MCP client: {ev.text}")
+                self.start_task(ev.text)
+            ev.started = ok and self.running()
+            done = getattr(ev, "done", None)
+            if done is not None:
+                done.set()
+            return
+        if ev.kind == "undo":                 # the island's Undo button
+            if self.running():
+                self.show("thinking", "Stop the task first, then undo.")
+            else:
+                self.undo()
+            return
+        if ev.kind == "island":
+            self._from_island(ev.text)
+            return
+        if ev.kind == "island_open":          # the text bar opened: the task holds still, as when someone speaks
+            self._cut_in = self.running() and not self._awaiting
+            if self._cut_in:
+                self.agent.pause_event.set()
+                self.rec.event("paused", why="typing")
+            return
+        if ev.kind == "island_closed":
+            self._settle()
+            return
         if ev.kind == "start":
             self.marks["speech_start"], self._talking = ev.t, True
             self._early_app = None
@@ -246,9 +314,30 @@ class Session:
         if ev.kind == "partial":
             if self.overlay is not None:
                 self.overlay.send(heard=ev.text)
+            if ev.over and self.speaker is not None and self.speaker.busy():
+                # barge-in (echo cancellation, echo.py): real words over OpenView's voice, so OpenView goes quiet
+                self.speaker.shutup()
+                self.rec.event("barge_in", text=ev.text, after_speech_start_s=round(ev.t - self.marks.get("speech_start", ev.t), 3))
+            _, rest = strip_wake(ev.text)
+            if STOP.match(rest) and len(rest.split()) <= 4 and (self.running() or self._awaiting):
+                # "stop" acts on the first words already, before the sentence is over; stopping early is never wrong
+                self._stopped_early = time.time()
+                t = self.marks.get("speech_start")
+                self.rec.event("stop_early", text=ev.text, after_speech_start_s=round(time.time() - t, 3) if t else None)
+                if self._awaiting:
+                    self._voice_answer = False
+                self.stop_task("voice")
+                return
             if self.early_start and not self.running() and self._early_app is None:
                 self._try_early(ev.text)
             return
+        if ev.kind == "final" and self._stopped_early and time.time() - self._stopped_early < 6:
+            self._stopped_early = 0.0
+            _, rest = strip_wake(ev.text)
+            if not rest or STOP.match(rest):
+                self._talking = False
+                self.rec.event("heard", text=ev.text, stt_s=round(ev.stt_s, 3), after_early_stop=True)
+                return            # the same "stop" again, now as the whole sentence: it was done already
         self._talking = False
         self.rec.event("heard", text=ev.text, stt_s=round(ev.stt_s, 3), lag_s=round(ev.t - ev.t_end, 3) if ev.t_end else None)
         self.marks["speech_end"], self.marks["final"] = ev.t_end, ev.t
@@ -448,6 +537,10 @@ class Session:
             self.show("idle", "Nothing is running.")
         elif UNDO.match(rest):
             self.undo()
+        elif (nq := numbers.parse(rest)) is not None and nq["cmd"] == "hide":
+            self.numbers = []
+            self.clear_marks()
+            self.show("idle", "Numbers hidden.")
         else:
             self.start_task(rest)
 
@@ -473,7 +566,18 @@ class Session:
             self.rec.event("early_error", error=str(e))
 
     # ---------- tasks ----------
+    def local_command(self, goal: str) -> bool:
+        """Done without any model: quick commands, show numbers and the number commands, and (with no model at all)
+        a circle around a control."""
+        q = quick.parse(goal)
+        return q is not None and (q["action"] != "show" or getattr(self.brain, "none", False)) or numbers.parse(goal) is not None \
+            or self.o.route and router.parse(goal) is not None
+
     def start_task(self, goal: str, goes_back: bool = False):
+        if getattr(self.brain, "none", False) and not self.local_command(goal):
+            self.rec.event("needs_model", goal=goal)
+            self.say(NO_MODEL)               # "Skip for now" in the welcome window: no model is set up yet
+            return
         self.clear_marks()
         sid = time.strftime("%Y%m%d-%H%M%S")
         rw = Rewind(sid, [r for r in self.roots if Path(r).is_dir()])
@@ -483,8 +587,10 @@ class Session:
                   allowed_roots=self.roots)  # anywhere else cannot be undone, so it needs a yes
         a.can_resume = True
         a.before = self._before(goal, goes_back)
+        a.numbered = self.numbers
+        a.on_numbers = lambda items: setattr(self, "numbers", items)
         if self.overlay is not None:
-            self.overlay.send(busy=True)
+            self.overlay.send(busy=True, can_undo=False)
             a.on_marks = lambda marks, moved: self.overlay.send(marks=marks, moved=moved)
             a.on_aim = lambda box, label: self.overlay.send(aim={"box": box, "label": label})
             a.on_dodge = lambda y: self.overlay.send(edge="bottom" if y < a.b.screen_size()[1] / 2 else "top")
@@ -492,7 +598,7 @@ class Session:
         self.agent, self.result = a, None
         self.awake.hold(f"OpenView: {goal[:80]}")      # a locked screen would stop the task
         self._doing, self._said_busy = "", False
-        if self.speaker is not None and not quick.parse(goal):
+        if self.speaker is not None and not self.local_command(goal):
             self.speaker.say("On it.")                 # heard at once; the first step takes a few seconds
         if self._early_app:
             time.sleep(0.2)
@@ -514,7 +620,7 @@ class Session:
         self._first_act = None
         self.worker = threading.Thread(target=work, daemon=True)
         self.worker.start()
-        if self.speaker is not None and not quick.parse(goal):
+        if self.speaker is not None and not self.local_command(goal):
             threading.Thread(target=self._progress, args=(a, time.time()), daemon=True).start()
 
     def _before(self, goal: str, goes_back: bool = False) -> str:
@@ -594,6 +700,7 @@ class Session:
         if getattr(self, "listener", None) is not None:
             text += "\nOr just say “yes” or “no”."
         self.log(f"  [waiting] {text}")
+        self.question = text                 # what the island asks now (mcp.py tells a client it waits for the user)
         if self.speaker is not None:
             self.speaker.say(("You did not ask for this. " if dec.not_asked else "") + f"Should I {spoken(act, self.agent)}?" +
                              (f" It says: {dec.shows}." if dec.shows and dec.category == "purchase" and len(dec.shows) < 160 else ""))
@@ -610,6 +717,7 @@ class Session:
                     time.sleep(0.05)
         finally:
             self._awaiting = False
+            self.question = None
         if ok is None and self.agent.stop_event.is_set():
             ok = False
         self.rec.event("confirm_answer", ok=ok)
@@ -653,7 +761,10 @@ class Session:
                 "unanswered": "You did not answer, so I did not do it. Say yes or give the task again when you are ready.",
                 "stopped": "Stopped.",
                 "paused-by-user": "I stopped because you took over.",
-                }.get(st, "I got stuck, so I stopped." if st == "stuck" else
+                "done-dry-run": summary or "Dry run: nothing was done.",
+                "numbers-gone": summary or "The screen changed. Say “show numbers” again.",
+                }.get(st, NO_MODEL if st == "model-error" and getattr(self.brain, "none", False) else
+                      "I got stuck, so I stopped." if st == "stuck" else
                      f"I stopped after {r.get('steps', 'many')} steps without finishing; tell me how to go on, or give the task again." if st == "step-limit"
                      else f"Something went wrong: {r.get('error', st)}")
         if text and text[-1] not in ".!?":
@@ -671,6 +782,8 @@ class Session:
             self._follower.start()
         self.history.append(r)
         self._ended_at = time.time()
+        if self.overlay is not None:          # the island's Undo button: there while the last task's changes can be put back
+            self.overlay.send(can_undo=bool(r.get("changes")) and self.last_rewind is not None)
         self.rec.event("result", status=st, text=text, steps=r.get("steps"), seconds=r.get("seconds"),
                        changes=r.get("changes"))
         self.show("done" if st.startswith("done") and "failed" not in st else "idle", text)
@@ -706,6 +819,8 @@ class Session:
         done = rw.restore(0)
         self.rec.event("undo", items=done)
         left = rw.changes(0)
+        if self.overlay is not None:
+            self.overlay.send(can_undo=bool(left))
         n = n_files([c["path"] for c in ch])
         self.say(f"Undone. {n} file{'s' if n != 1 else ''} put back." if not left
                  else f"I put {n} files back, but {n_files([c['path'] for c in left])} are still different.")

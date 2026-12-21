@@ -41,6 +41,9 @@ NO = re.compile(r"^\s*(no|nope|don't|do not|stop|cancel|never mind)\b", re.I)
 UNFINISHED = re.compile(r"(\b(and|or|but|then|to|the|a|an|in|into|on|of|with|from|for|as|at|my|called|named|that|which|if|when|so|because|is|are|it'?s|um+|uh+|like)[\s.]*"
                         r"|[,:;\-\u2014]|\.\.\.|\u2026)\s*$", re.I)
 QUICK_PAUSE, PAUSE, LONG_PAUSE, LOOK = 0.32, 0.65, 1.4, 0.26   # seconds of silence; LOOK: the words are read already then
+# talking over OpenView (Listener._person): a person starts this many times louder than the loudest rest of its voice,
+# and goes on above ECHO_GOING times it; the first ECHO_WARMUP s of each answer only measure that rest
+ECHO_LOUDER, ECHO_GOING, ECHO_WARMUP = 2.5, 1.2, 0.5
 
 
 def pause_needed(text: str) -> float:
@@ -218,6 +221,7 @@ class Speech:
     t: float = 0.0       # wall time of the event
     t_end: float = 0.0   # for final: when the person stopped talking
     stt_s: float = 0.0
+    over: bool = False   # said while OpenView itself was speaking (only heard with echo cancellation: echo.py)
 
 
 def transcribe(stt, audio: np.ndarray) -> tuple[str, float]:
@@ -241,11 +245,12 @@ class Listener(threading.Thread):
 
     def __init__(self, mic: Mic, model_name: str = "base.en", partial_every: float = 0.8,
                  end_silence: float | None = None, start_frames: int = 4, thr: float = 0.5,
-                 cpu_threads: int = 4, stt=None):
+                 cpu_threads: int = 4, stt=None, barge_in: bool = False, first_partial: float = 0.45):
         super().__init__(daemon=True)
         self.mic = mic
         self.events: queue.Queue[Speech] = queue.Queue()
         self.partial_every = partial_every
+        self.first_partial = first_partial  # the first words of a sentence come sooner: "stop" is short
         self.end_silence = end_silence      # a fixed pause; None: as the words need it (pause_needed)
         self.start_frames = start_frames
         self.thr = thr
@@ -257,9 +262,49 @@ class Listener(threading.Thread):
         self.muted_until = 0.0
         self.level = 0.0
         self.speaking = False
+        # with echo cancellation (echo.py) the microphone stays open while OpenView speaks: what is heard then must be
+        # a person, louder than what the canceller leaves of OpenView's voice, and its own words coming back are dropped
+        self.barge_in = barge_in
+        self.talking_until = self.talk_started = 0.0
+        self.echo_level = 0.0
+        self.saying = ""
 
     def mute(self, seconds: float):
-        self.muted_until = max(self.muted_until, time.time() + seconds)
+        """OpenView speaks for this long. Without echo cancellation the microphone is deaf meanwhile."""
+        if self.barge_in:
+            now = time.time()
+            if now > self.talking_until + 0.3:        # a new answer: how loud its echo is gets measured again
+                self.talk_started, self.echo_level = now, 0.0
+            self.talking_until = max(self.talking_until, now + seconds)
+        else:
+            self.muted_until = max(self.muted_until, time.time() + seconds)
+
+    def over_own_voice(self, at: float | None = None) -> bool:
+        at = at or time.time()
+        return self.barge_in and self.talk_started - 0.05 <= at < self.talking_until + 0.3
+
+    def _person(self, level: float, at: float, going: bool) -> bool:
+        """Heard while OpenView speaks: is this a person? A person close to the microphone is louder than what the
+        canceller leaves of OpenView's voice. The first ECHO_WARMUP s of each answer only measure that rest (its
+        loudest chunk). 21 December 2026, bench/fast_paths.py: without this, the rest of its voice at -30 dB cut
+        OpenView off by itself in 3 of 3 tries, and kept a "stop" open until its voice ended."""
+        if at - self.talk_started < ECHO_WARMUP:
+            self.echo_level = max(self.echo_level, level)
+            return False
+        # measured only then: measured later, a person's own first, softer sounds would raise it above their voice
+        return level > (ECHO_GOING if going else ECHO_LOUDER) * self.echo_level
+
+    def _clean(self, text: str, over: bool) -> str:
+        """What the person said. Heard over OpenView's voice, its own words coming back are taken out ("I found three
+        flights to Lisbon. Stop." is "Stop."); nothing is left when it was all OpenView's voice. 21 December 2026: the
+        whole sentence was dropped as an echo then, and "stop" waited about 2 s for OpenView's voice to end."""
+        if not text or not over:
+            return text
+        from .echo import echoes, strip
+        rest = strip(text, self.saying)
+        if STOP.match(rest):
+            return rest
+        return "" if echoes(rest, self.saying) else rest
 
     def _transcribe(self, audio: np.ndarray) -> tuple[str, float]:
         return transcribe(self.stt, audio)
@@ -290,6 +335,7 @@ class Listener(threading.Thread):
         speech_frames = 0
         silence = 0.0
         last_partial = last_word = 0.0
+        partials, started_over = 0, False
         guess = None      # the words so far, read while the person pauses: (text, seconds it took, pause that ends it)
         for heard_at, chunk in self._unbroken(self.mic.chunks()):
             now = time.time()
@@ -297,17 +343,23 @@ class Listener(threading.Thread):
                 pre, buf, speech_frames, self.speaking = [], [], 0, False
                 self.vad.reset()
                 continue
-            self.level = 0.9 * self.level + 0.1 * float(np.abs(chunk).mean())
+            level = float(np.abs(chunk).mean())
+            self.level = 0.9 * self.level + 0.1 * level
             p = self.vad.prob(chunk)
+            over = self.over_own_voice(heard_at)
+            if over and (started_over or not self.speaking) and not self._person(level, heard_at, self.speaking):
+                p, chunk = 0.0, np.zeros_like(chunk)    # what the canceller left of our voice: silence, to the VAD and to Whisper
             if not self.speaking:
                 pre = (pre + [chunk])[-12:]
+                # over OpenView's voice the level (_person) tells a person from its echo; a higher VAD threshold
+                # there missed a soft "Stop." with no echo at all (bench/fast_paths.py, 21 December 2026)
                 speech_frames = speech_frames + 1 if p > self.thr else 0
                 if speech_frames >= self.start_frames:
                     self.speaking, last_word = True, now
                     buf = list(pre)
                     silence = 0.0
-                    last_partial = now
-                    self.events.put(Speech("start", t=now))
+                    last_partial, partials, started_over = now, 0, over
+                    self.events.put(Speech("start", t=now, over=over))
                 continue
             buf.append(chunk)
             silence = 0.0 if p > 0.35 else silence + CHUNK / SR
@@ -322,22 +374,28 @@ class Listener(threading.Thread):
                 self.vad.reset()
                 text, dt = guess[:2] if guess else self._transcribe(np.concatenate(buf))
                 buf, guess = [], None
+                over = started_over or self.over_own_voice(t_end)
+                text = self._clean(text, over)  # all OpenView's own words: like a cough, it only lets a paused task go on
                 # also sent when empty (a cough, a door): a paused task must resume
-                self.events.put(Speech("final", text, time.time(), t_end, dt))
-            elif now - last_partial > self.partial_every and silence < 0.2:
+                self.events.put(Speech("final", text, time.time(), t_end, dt, over=over))
+            elif now - last_partial > (self.first_partial if partials == 0 else self.partial_every) and silence < 0.2:
                 last_partial = now
+                partials += 1
                 text, dt = self._transcribe(np.concatenate(buf))
                 last_partial = time.time()
+                over = started_over or self.over_own_voice(now)
+                text = self._clean(text, over)
                 if text:
-                    self.events.put(Speech("partial", text, time.time(), 0.0, dt))
+                    self.events.put(Speech("partial", text, time.time(), 0.0, dt, over=over))
 
 
 class Speaker:
     """Local TTS with Kokoro in a node process; plays with pw-play, on Windows with winsound.
     Without Node.js or Kokoro the voice that is part of Windows speaks; on Linux OpenView then only writes."""
 
-    def __init__(self, voice: str = "af_heart", listener: Listener | None = None, speed: float = 1.05):
+    def __init__(self, voice: str = "af_heart", listener: Listener | None = None, speed: float = 1.05, sink: str | None = None):
         self.listener = listener
+        self.sink = sink      # echo cancellation (echo.py): the voice goes into the canceller's speaker, so it can take it out again
         self.voice, self.speed = voice if voice in VOICES else "af_heart", min(1.5, max(0.7, float(speed)))
         self.proc = None
         self.ready = False
@@ -412,6 +470,8 @@ class Speaker:
             if not self.ready:
                 return None
             parts = pieces(text)
+            if self.listener is not None:
+                self.listener.saying = text           # what may come back through the microphone
             t0 = time.time()
             waiting = [self._gen(parts[0])]
             first, total, made, r = None, 0.0, 0.0, {}
@@ -429,7 +489,8 @@ class Speaker:
                 if self.listener is not None:
                     self.listener.mute(r["audio_s"] + 0.4)
                 total += r["audio_s"]
-                self.play_proc = _Playing(job["out"]) if sys.platform == "win32" else subprocess.Popen(["pw-play", job["out"]], stderr=subprocess.DEVNULL)
+                self.play_proc = _Playing(job["out"]) if sys.platform == "win32" else \
+                    subprocess.Popen(["pw-play", *(["--target", self.sink] if getattr(self, "sink", None) else []), job["out"]], stderr=subprocess.DEVNULL)
                 self.play_proc.wait()
                 _drop(job["out"])
             for job in waiting:                                    # a failed piece: nothing more is played

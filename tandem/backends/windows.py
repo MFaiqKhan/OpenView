@@ -270,6 +270,7 @@ class WindowsDesktop(Backend):
 
     def move(self, x, y, steps: int = 1, duration: float = 0.0):
         x0, y0 = self.cursor()
+        steps, duration = self.glide_for(steps, duration)
         for i in range(1, steps + 1):
             self._send([self._mouse(MOVE | ABSOLUTE, int(x0 + (x - x0) * i / steps), int(y0 + (y - y0) * i / steps))])
             if duration and steps > 1:

@@ -576,6 +576,7 @@ class WaylandDesktop(Backend):
 
     def move(self, x, y, steps: int = 1, duration: float = 0.0):
         x0, y0 = self._cursor
+        steps, duration = self.glide_for(steps, duration)
         for i in range(1, steps + 1):
             xi = x0 + (x - x0) * i / steps
             yi = y0 + (y - y0) * i / steps

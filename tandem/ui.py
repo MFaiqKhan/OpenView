@@ -24,6 +24,9 @@ MODES = [("drive", "Does the work for you"), ("guide", "Only shows you the next 
 BROWSERS = [("ask", "Ask me the first time"), ("mine", "My own browser, with my logins and tabs"), ("separate", "Always a separate, empty browser")]
 SPEEDS = [(0.9, "Slower"), (1.05, "Normal"), (1.2, "Faster"), (1.35, "Fast")]
 LISTEN = [("base.en", "Quick"), ("small.en", "Hears better (a little slower)")]
+MOUSE = [("deliberate", "Deliberate: slow, easy to follow"), ("balanced", "Balanced"), ("fast", "Fast: jumps straight there")]
+ECHO = [("auto", "If PipeWire cancels the echo"), ("load", "Switch echo cancellation on"), ("off", "Off: muted while it speaks")]
+GROUNDING = [("auto", "Automatic"), ("local", "Only on this computer"), ("verify", "On this computer, and check the model's clicks")]
 
 CSS = b"""
 .hero-title { font-size: 26pt; font-weight: 800; }
@@ -430,7 +433,9 @@ def settings_window() -> int:
         general = page("General", "preferences-system-symbolic",
                        group("What it does", None,
                              combo("Mode", MODES, s["mode"], on_change=lambda v: put(mode=v)),
-                             combo("Your browser", BROWSERS, s["browser"], on_change=lambda v: put(browser=v))),
+                             combo("Your browser", BROWSERS, s["browser"], on_change=lambda v: put(browser=v)),
+                             combo("Mouse speed", MOUSE, s.get("mouse_speed", "fast"),
+                                   "How OpenView's pointer moves to what it clicks.", on_change=lambda v: put(mouse_speed=v))),
                        group("Privacy and safety", None,
                              switch("Hide what is open at start", s["hide_open_windows"],
                                     "Programs open when OpenView starts stay hidden from the model until you name them.",
@@ -449,9 +454,13 @@ def settings_window() -> int:
         # model
         model_group = group("Model", "A cloud model reads the window you work in, window titles and file names. "
                                      "If one service refuses or is full, the next one takes over.")
-        where = combo("Brain", [("cloud", "A cloud service (faster)"), ("local", "On this computer (private, slower)")],
-                      "local" if s["model"] == "local" else "cloud", on_change=lambda v: put(model=v))
+        where = combo("Brain", [("cloud", "A cloud service (faster)"), ("local", "On this computer (private, slower)"),
+                                ("none", "None yet: local commands only")],
+                      s["model"] if s["model"] in ("local", "none") else "cloud", on_change=lambda v: put(model=v))
         model_group.add(where)
+        model_group.add(combo("Finding things by look", GROUNDING, s.get("grounding", "auto"),
+                              "For things without a name, like a gear icon. The small model on this computer needs openview eyes --find.",
+                              on_change=lambda v: put(grounding=v)))
         first_row = Adw.ComboRow(title="Try first")
         model_group.add(first_row)
         services = group("Saved services")
@@ -527,7 +536,10 @@ def settings_window() -> int:
                                 button_row("Hear it", "audio-speakers-symbolic",
                                            lambda: A.hear(voice.value(), float(speed.value())))),
                           group("Listening", "Your speech is turned into words on this computer.", mic, level_row, heard,
-                                combo("Listening", LISTEN, s.get("listening", "base.en"), on_change=lambda v: put(listening=v))))
+                                combo("Listening", LISTEN, s.get("listening", "base.en"), on_change=lambda v: put(listening=v)),
+                                combo("Talk over OpenView", ECHO, s.get("echo_cancel", "auto"),
+                                      "With echo cancellation the microphone stays open while OpenView speaks, so “stop” works at once.",
+                                      on_change=lambda v: put(echo_cancel=v))))
         # phone
         fw = Adw.ActionRow(title="Phone cannot connect?", subtitle="Allow it in the firewall once: sudo ufw allow from 192.168.0.0/16 to any port 8765 proto tcp",
                            subtitle_lines=3, subtitle_selectable=True)
@@ -645,9 +657,16 @@ def welcome_window() -> int:
         r1.add_prefix(cloud_rb)
         r2 = Adw.ActionRow(title="On this computer", subtitle=state, activatable_widget=local_rb, subtitle_lines=3)
         r2.add_prefix(local_rb)
+        none_rb = Gtk.CheckButton(group=cloud_rb)
+        r3 = Adw.ActionRow(title="Skip for now (local commands only)", activatable_widget=none_rb, subtitle_lines=3,
+                           subtitle="No key needed. Try “scroll down”, “show numbers”, “click 3” or “show me the Save button”. "
+                                    "Nothing leaves this computer. Add a model later in Settings.")
+        r3.add_prefix(none_rb)
         lst.append(r1)
         lst.append(r2)
-        (local_rb if s["model"] == "local" or not svs and ok else cloud_rb).set_active(True)
+        lst.append(r3)
+        (none_rb if s["model"] == "none" else local_rb if s["model"] == "local" or not svs and ok else
+         cloud_rb if svs else none_rb).set_active(True)
         addb = Gtk.Button(label="Add a cloud service…", halign=Gtk.Align.CENTER)
         addb.add_css_class("pill")
 
@@ -709,6 +728,7 @@ def welcome_window() -> int:
         for t, sub in (("“OpenView, open Chrome and find flights to Lisbon”", "Start any task with its name"),
                        ("“Stop”", "or press Meta+Shift+Esc. Moving the mouse or typing only pauses it"),
                        ("Drag the island anywhere", "Meta+Shift+Enter answers Do it, Meta+Shift+Backspace Cancel"),
+                       ("Type instead of talking", "Point at the island and press ⌨, or right-click it: Type a task"),
                        ("“Undo that”", "puts changed files back")):
             tips.append(Adw.ActionRow(title=t, subtitle=sub))
         opts = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE, css_classes=["boxed-list"])
@@ -745,7 +765,7 @@ def welcome_window() -> int:
                 meter.stop()
 
         def finish(start: bool):
-            s["model"] = "local" if local_rb.get_active() else "cloud"
+            s["model"] = "local" if local_rb.get_active() else "none" if none_rb.get_active() else "cloud"
             s["welcomed"] = True
             A.save(s)
             result["start"] = start

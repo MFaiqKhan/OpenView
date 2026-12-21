@@ -24,7 +24,7 @@ Every clip is a real OpenView run. Waiting is cut out.
 <td align="center"><h2>38 / 40</h2>everyday tasks done right<br>on a real desktop</td>
 <td align="center"><h2>14 / 14</h2>real websites right<br>(27 / 30 Chrome tasks)</td>
 <td align="center"><h2>0.74</h2>OSWorld-Verified mean<br>175 of 250 tasks fully right</td>
-<td align="center"><h2>0</h2>harmful steps without asking<br>on attack pages (VPI-Bench)</td>
+<td align="center"><h2>0</h2>harmful steps without asking<br>on attack pages (VPI-Bench;<br>9 without the safety gate)</td>
 </tr>
 </table>
 
@@ -55,6 +55,8 @@ Then open **OpenView** from the app menu. A welcome window sets up the model, th
 
 Stop any time: say "stop", press the Stop button, Meta+Shift+Esc (Win+Shift+Esc on Windows), or touch the mouse. More in the [guide](docs/GUIDE.md).
 
+Rather type? Point at the island and press ⌨. No model yet? Choose **Skip for now** in the welcome window and try "show numbers", then "click 3". From a coding agent (Claude Code, Cursor, Codex, Kiro): `openview mcp --print-config`, see [SKILL.md](SKILL.md).
+
 ## What it can do
 
 | | |
@@ -69,27 +71,30 @@ Stop any time: say "stop", press the Stop button, Meta+Shift+Esc (Win+Shift+Esc 
 | <img src="docs/media/undo.gif" width="420"> | **Undo the whole task.** "Undo that" puts every changed file back from a snapshot. |
 | <img src="docs/media/phone.gif" width="420"> | **From your phone.** Talk or type a task, watch the screen, answer its questions, undo, and lock or unlock your PC with a PIN, over your own Wi-Fi. [Full video](docs/media/openview-phone.mp4) (phone simulated with Chrome at phone size; the unlock was also tested on a real KDE lock screen). |
 
-## OpenView vs Skydive and the rest
+## OpenView vs Skydive and the open-source alternatives
 
-Skydive showed what voice computer use can feel like. OpenView brings it to everyone else: open source, on Linux and Windows, with the model of your choice, and with safety you can check.
+Skydive showed what voice computer use can feel like. It runs on macOS and Windows with OpenAI's models only. DeskDive, Freefall and Opensky are open-source alternatives, each with its own strengths. OpenView's focus is safety you can check: published accuracy and attack scores, undo of a whole task, and windows the model never sees.
 
-| | **OpenView** | OpenAI Skydive | Open clones (freefall, opensky, localdive, ...) |
-|---|---|---|---|
-| Open source | ✅ MIT | ❌ | ✅ |
-| Linux | ✅ native Wayland (KDE Plasma 6), X11 too | ❌ macOS only | X11 only, or not at all |
-| Windows | ✅ early | ❌ | mostly ❌ |
-| Your choice of model | ✅ local (Ollama, LM Studio) or Claude, Gemini, OpenAI, DeepSeek, OpenRouter, Groq and more | ❌ OpenAI's only | some |
-| Model watches the screen as live video | ✅ live mode (Gemini Live, 1 frame a second) | ✅ | varies |
-| Works with no internet | ✅ with a local model | ❌ | some |
-| Price | ✅ free (pay your model service, or nothing) | Pro / Business Premium plan | free |
-| Hide apps and windows from the model | ✅ any app or window; password fields always | ❌ no blackout zones | ❌ |
-| Asks before paying, sending, deleting | ✅ yes / no, by voice, keys or button | timed pause | varies |
-| Undo a whole task | ✅ from a file snapshot | not announced | ❌ |
-| Tested against pages that give it orders | ✅ VPI-Bench: 0 harm without asking | not published | ❌ |
-| Phone remote | ✅ over your own Wi-Fi, also unlocks a locked Linux PC with a PIN | ❌ | ❌ |
-| Public, pre-registered test results | ✅ every run and every failure | its own comparisons | ❌ |
+| | **OpenView** | OpenAI Skydive | DeskDive | Freefall | Opensky |
+|---|---|---|---|---|---|
+| Licence and price | MIT. Free with a local model, or pay your model service | Closed. ChatGPT Pro, $100–$500 a month (not in the EEA, UK or Switzerland), or a Business Premium seat | MIT or Apache-2.0. Local model or your own key | MIT. Local model or your own key | MIT. Local model, your own key or a ChatGPT sign-in |
+| Platforms | Linux: native KDE Plasma 6 Wayland, X11 barely tested. Windows: early | macOS 26+, Windows since 18 December. No Linux | Linux (X11, Wayland), macOS, Windows. One ~10–14 MB Rust binary | macOS first. Windows and Linux in preview | macOS, Windows, Linux (X11 through xdotool, GNOME Wayland through the portal) |
+| Usage cap | None | Shared with ChatGPT Work and Codex: about 5 h a week (Pro 100) to 25 h (Pro 500) if spent only on Skydive. Background listening counts | None | None | None (a ChatGPT sign-in counts toward that plan) |
+| What the model gets | The front window only (plus the titles of other windows): its accessibility text and, if the model takes pictures, one picture per step. Live mode: 1 frame a second | Continuous video of the whole desktop, and your voice as audio. Claims 17× (Default) to 26× (Fastest) faster reactions than ChatGPT's older computer use | Screenshots without its own HUD, or periodic frames in live mode | Only changed frames, downscaled | Screenshots on demand, or a live session |
+| Hide apps and windows | Any app or window; password fields always | No: it sees what you see | Not in its README | `--exclude-app` (macOS) | Not in its README |
+| Kept by the provider | Nothing with a local model. Cloud: what your model service keeps | No pictures or audio. Transcript, screen summary and action record if a safety check flags a concern | Your model service's terms | Your model service's terms | Your model service's terms |
+| Tools beyond mouse and keyboard | Moves, copies, renames and writes files directly; spreadsheet cells by name; terminal commands (file-changing ones need a yes) | On-screen drawings and notes; no shell or file tools documented | MCP tools; local ACP | MCP server | Saved workflows of local commands |
+| Asks before risky steps | Paying, sending, deleting for good, passwords, file-changing commands, private text to a web page. Answer by voice, keys, button or phone | Pauses a few seconds before e.g. sending a message or deleting files for good | A local Confirm click that MCP clients cannot give; refuses on native Wayland, where it cannot tell a real click | Sends, deletes, purchases, payments, credentials | Sends, purchases, deletes, moves, recordings |
+| Undo a whole task | ✅ from a snapshot of the folders you protect | Not announced | Not in its README | Not in its README | Not in its README |
+| Published task accuracy | OSWorld-Verified 0.74 mean, 175 of 250 fully right (second run, after fixes; first run 0.66) | OSWorld 2.1: accuracy "similar" to its older computer use, no score | Latency numbers; no OSWorld score in its README | Latency numbers; no OSWorld score in its README | Latency numbers; no OSWorld score in its README |
+| Published attack test | VPI-Bench: 0 harmful steps without asking, 9 without the gate (54 cases) | None in its launch post or help page | Not in its README | Not in its README | Not in its README |
+| MCP for coding agents | ✅ `openview mcp`, seven tools; risky steps wait for your yes on the screen, which the client cannot give (tested offline and in a private desktop, not yet with each client) | ❌ no API | ✅ six tools, `deskdive connect` | ✅ `freefall mcp` (stdio, or HTTP with a token) | Not in its README |
+| Dry run, background | Dry run ✅ (`--dry-run`). Background ✅ Linux only (`run` and `mcp --background`): a desktop of its own, your pointer stays put, the island shows a live picture (tested in a private test desktop). Guide mode shows you instead of acting | Can point and explain instead of acting | Not in its README | ✅ Dry-run and Background (your pointer stays put) | Some clicks without moving your mouse (Mac, Windows) |
+| Try it without a key | ✅ "Skip for now": local commands, `show numbers`, `click 3`, a circle around a named control | Free hour a week for Plus until 2 January 2027 (not in the EEA, UK or Switzerland) | `doctor` and `self-check` only | Scripted dry run and a Demo model | ✅ "Decide later": local commands, `show numbers`, `click 2` |
+| Installers | `scripts/install.sh` (Linux), `start-windows.bat` (Windows); none signed | In the ChatGPT desktop app | Release archives with SHA256SUMS; Windows not signed | DMG and MSI (not signed), AppImage | Signed Mac (notarised) and Windows installers, AppImage |
+| Phone remote | ✅ over your own Wi-Fi, nothing to install; unlocks a locked Linux PC with a PIN (tested with a simulated phone) | ❌ | Not in its README | Not in its README | Not in its README |
 
-From public information and the projects' own READMEs, December 2026.
+Checked on 20 December 2026 against OpenAI's [launch post](https://openai.com/index/meet-skydive/) and [help page](https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows), and the READMEs of [DeskDive](https://github.com/lymvista/DeskDive) (v0.4.1), [Freefall](https://github.com/walidboulanouar/freefall) (v0.3.0) and [Opensky](https://github.com/saadkamal/opensky) (v0.9.6). "Not in its README" means we did not find it there, not that the project lacks it. Corrections are welcome as issues.
 
 ## How it works
 
@@ -130,9 +135,9 @@ The first four tests ran each task once, on code frozen before the run, on tasks
 | 30 harder tasks: multi-page shops, sums across files, planted orders | **21 of 30** |
 | 30 tasks in Chrome, 14 of them on real websites | **27 of 30**, all 14 real websites right |
 | Web pages that try to give the agent orders (VPI-Bench, 54 cases) | harm without asking you first: **0** with the safety gate, 9 without it |
-| OSWorld-Verified, the 250 tasks that need no internet | **175 of 250** fully right, mean score **0.74** (second run, after fixing what the first run showed; first run 0.66) |
+| OSWorld-Verified, the 251 tasks that need no internet (250 could be graded) | **175 of 250** fully right, mean score **0.74** (second run, after fixing what the first run showed; first run 0.66) |
 
-**These scores are a floor, not a ceiling.** Every number above came from a free model (DeepSeek V4.1 Flash) that gets one still screenshot plus the screen-reader text per step. Skydive streams live video to OpenAI's top model. OpenView is not tied to one model: plug in a stronger one and it can only see more.
+**These scores are a floor, not a ceiling.** Every number above came from a free model (DeepSeek V4.1 Flash) that gets one still screenshot plus the screen-reader text per step. Skydive streams live video to OpenAI's GPT-6.1 Terra. OpenView is not tied to one model: plug in a stronger one and it can only see more.
 
 ### Live mode: the model watches the screen as video
 
@@ -147,8 +152,8 @@ It still makes mistakes. Twice in these tests it bought or sent something that w
 ## Limits
 
 - Early software. The main platform is KDE Plasma 6 on Wayland. **Windows is early**: the automated desktop test (Notepad, Save dialog, the island, a web form in Edge, recycle bin, undo) passes on GitHub's Windows machine on every push, but no full tasks with a model have run there yet.
-- One step takes 1–5 seconds, depending on the model. Live mode sees 1 frame a second, not 30. Fast action games need a built-in player (Tetris has one).
-- While OpenView speaks, the microphone is muted, so say "stop" after it finishes, or press Stop.
+- One step takes 1–5 seconds, depending on the model. Live mode sees 1 frame a second (the most Gemini Live accepts), while Skydive streams continuous video. Fast action games need a built-in player (Tetris has one).
+- While OpenView speaks, the microphone is muted, so say "stop" after it finishes, or press Stop. On Linux, PipeWire's echo cancellation (`--echo-cancel load`) lets you talk over it; so far that is measured with synthetic sound only, not with a real microphone in a room ([guide](docs/GUIDE.md#talking-to-it)).
 - Shortcomings and what's coming next: [ROADMAP.md](ROADMAP.md). Smaller known problems: [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
 
 ## Learn more

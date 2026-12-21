@@ -9,7 +9,7 @@ Smaller bugs, with details, are in [KNOWN_ISSUES.md](KNOWN_ISSUES.md). Want to h
 **Speed**
 - One step takes about 1–3 s with a fast cloud model and 3–5 s with the local model. A person is faster at most
   single clicks. Fast games only work through the built-in local players (Tetris-like games), not through the model.
-- Live mode (Gemini Live) sees **1 frame a second**, the most that API accepts. Skydive's stream is up to 30.
+- Live mode (Gemini Live) sees **1 frame a second**, the most that API accepts. Skydive streams continuous video.
 
 **Seeing**
 - Most tests used a free model that sees **one still picture per step**. Tasks that need judging pictures
@@ -41,7 +41,8 @@ Smaller bugs, with details, are in [KNOWN_ISSUES.md](KNOWN_ISSUES.md). Want to h
   the phone can lock the PC and keep it awake, not unlock it.
 
 **Voice**
-- No barge-in: the microphone is muted while OpenView speaks.
+- Talking over OpenView needs PipeWire's echo cancellation (`--echo-cancel load`), and it was measured with
+  synthetic sound only. Without it, and on Windows, the microphone is muted while OpenView speaks.
 - A long stretch of speech without a pause (a TV in the room) is never cut.
 
 ## Coming next
@@ -55,7 +56,8 @@ Smaller bugs, with details, are in [KNOWN_ISSUES.md](KNOWN_ISSUES.md). Want to h
 5. **More live-video models.** OpenAI's live model (video over WebRTC) next to Gemini Live.
 6. **Phone on a real phone.** Test the phone link on Android and iPhone, and add Wake-on-LAN for a sleeping PC.
 7. **GNOME and X11.** Run the Linux task sets there and fix what breaks.
-8. **Barge-in.** Interrupt OpenView while it speaks.
+8. **Barge-in in a real room.** Measure talking over OpenView with real microphones and speakers, and bring it to
+   Windows.
 9. **A held-out OSWorld run.** The 0.74 OSWorld score is from a second run after reading the first run's failures,
    so it is not held out. A run on tasks nobody looked at comes next.
 

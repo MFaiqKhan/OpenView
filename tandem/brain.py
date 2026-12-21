@@ -361,6 +361,29 @@ class Brain:
             pass
 
 
+NO_MODEL = ("That needs a model. Without one I do only local commands: “scroll down”, “click Save”, “show numbers”, "
+            "“click 3”, “show me the Save button”. Add a model in Settings, Model.")
+
+
+class NoModelError(RuntimeError):
+    pass
+
+
+class NoModel(Brain):
+    """No model set up yet ("Skip for now" in the welcome window, --model none): what needs no model still works
+    (quick.py, numbers.py), and everything else is refused with one plain sentence. Nothing is sent anywhere."""
+    none = True
+
+    def __init__(self):
+        super().__init__(model="none")
+
+    def _chat(self, messages, schema=None, timeout=180):
+        raise NoModelError(NO_MODEL)
+
+    def warm(self):
+        pass
+
+
 def parse_json(raw: str) -> dict:
     raw = raw.strip()
     try:
