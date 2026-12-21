@@ -1139,7 +1139,8 @@ def main():
         if left <= 0:
             answer(False, "timeout")  # no answer means no
             return False
-        no.set_label(f"Cancel ({int(left) + 1})")
+        from .island_art import left_text
+        no.set_label(f"Cancel ({left_text(int(left) + 1)})")
         return True
 
     # drawings over the whole screen; every click goes through them

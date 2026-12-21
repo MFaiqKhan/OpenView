@@ -1779,7 +1779,7 @@ class SessionTest(unittest.TestCase):
         s, b, _ = self.make([{"action": "click", "id": 1}] * 3, [el(1, "button", "Send")])
         brain = s.agent.brain if getattr(s, "agent", None) is not None else s.brain
         s.confirm_seconds = 0.2
-        s.handle(self.final("OpenView, do it"))
+        s.handle(self.final("OpenView, send my reply to Sara now"))
         self.drain(s)
         self.assertEqual(b.did, [])
         self.assertEqual(s.history[-1]["status"], "unanswered")
@@ -5412,3 +5412,60 @@ class LateYesTest(unittest.TestCase):
         with mock.patch("time.time", return_value=time.time() + 3 * 3600):
             s._while_idle("OpenView, yes")
         self.assertNotIn("run speedup.py", started[0][0] if started else "")
+
+
+class KeepAskingTest(unittest.TestCase):
+    """21 December 2026: a question nobody answered in 60 s ended the task, and the yes typed later had nothing to go
+    back to. Now the question stays open (keep_asking), with one reminder, and a bare yes with nothing waiting is
+    answered, never a task."""
+
+    def session(self, confirm=0.3, keep=1.5):
+        from tandem.session import Session
+        s = Session(FakeBackend([]), FakeBrain([]), tempfile.mkdtemp(dir=TMP), None, [], log=lambda s: None,
+                    confirm_seconds=confirm, keep_asking=keep)
+        s.agent = types.SimpleNamespace(stop_event=threading.Event(), _elements={})
+        s.say = lambda t: None
+        s.notes = []
+        s.notify = s.notes.append
+        shown = []
+        s.show = lambda state, text="", **kw: shown.append(text)
+        return s, shown
+
+    def ask(self, s):
+        dec = types.SimpleNamespace(reason="terminal command", category="command", not_asked=False, shows="")
+        out = {}
+        t = threading.Thread(target=lambda: out.setdefault("ok", s._confirm(dec, {"action": "type", "text": "python3 speedup.py"})))
+        t.start()
+        return t, out
+
+    def test_a_late_yes_still_answers_the_open_question(self):
+        s, _ = self.session()
+        t, out = self.ask(s)
+        time.sleep(0.8)                         # past the first minute (here 0.3 s): still open, one reminder
+        self.assertTrue(s._awaiting)
+        self.assertEqual(len(s.notes), 1)
+        self.assertIn("python3 speedup.py", s.notes[0])
+        s._voice_answer = True                  # the yes comes late and still counts
+        t.join(3)
+        self.assertTrue(out["ok"])
+        self.assertIsNone(s.last_waited)
+
+    def test_after_the_long_wait_a_bare_yes_is_answered_not_started(self):
+        s, shown = self.session(confirm=0.2, keep=0.6)
+        t, out = self.ask(s)
+        t.join(3)
+        self.assertIsNone(out["ok"])
+        self.assertIn("python3 speedup.py", s.last_waited[0])
+        started = []
+        s.start_task = lambda goal, goes_back=False: started.append(goal)
+        s._while_idle("OpenView, yes")
+        self.assertEqual(started, [])
+        self.assertIn("Nothing is waiting for a yes", shown[-1])
+        self.assertIn("python3 speedup.py", shown[-1])
+        s._while_idle("OpenView, open the mail and read the newest message")
+        self.assertEqual(started, ["open the mail and read the newest message"])
+
+    def test_long_countdowns_read_as_minutes(self):
+        from tandem.island_art import left_text
+        self.assertEqual(left_text(1800), "30:00")
+        self.assertEqual(left_text(45), "45")

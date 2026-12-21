@@ -67,6 +67,14 @@ def over(dst, rgb, a):
     dst[..., 3:] = a + dst[..., 3:] * (1 - a)
 
 
+def left_text(left) -> str:
+    """Seconds left on a question: "45", or "29:12" when it stays open for minutes."""
+    if left in ("", None):
+        return ""
+    left = int(left)
+    return f"{left // 60}:{left % 60:02d}" if left >= 100 else str(left)
+
+
 class IslandArt:
     """Keeps the animation (colours easing, the ring turning, the width on a spring) between frames."""
 
@@ -358,7 +366,7 @@ class IslandArt:
             yx = x + wd - 12 * z - yes_w
             nx = yx - 8 * z - no_w
             for name, px2, w2, fill, alpha, label in (("yes", yx, yes_w, BLUE, 1.0, "Do it"),
-                                                       ("no", nx, no_w, ghost, 0.09, f"Cancel ({m['confirm'].get('left', '')})".replace(" ()", ""))):
+                                                       ("no", nx, no_w, ghost, 0.09, f"Cancel ({left_text(m['confirm'].get('left', ''))})".replace(" ()", ""))):
                 hv = hover is not None and px2 <= hover[0] <= px2 + w2 and by <= hover[1] <= by + 30 * z
                 im_, sx_, sy_ = S(px2, by, px2 + w2, by + 30 * z)
                 over(im_, fill, cover(sdf_rrect(sx_, sy_, px2, by, w2, 30 * z, 15 * z)) * min(1.0, alpha * (1.6 if hv and alpha < 0.5 else 1.0)))

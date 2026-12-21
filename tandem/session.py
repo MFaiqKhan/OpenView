@@ -80,13 +80,18 @@ FOLLOW_UP_WAITING = 1800.0    # a yes to a step that waited for one counts this 
 class Session:
     def __init__(self, backend, brain, home: str, launcher, roots: list[str], options: Options | None = None,
                  listener=None, speaker=None, overlay=None, typed: bool = False, confirm_seconds: int = 20,
-                 sandbox: bool = False, early_start: bool = True, log=None, lines=None, trust: bool = False):
+                 sandbox: bool = False, early_start: bool = True, log=None, lines=None, trust: bool = False,
+                 keep_asking: float = 0.0):
         self.b, self.brain, self.home, self.launcher = backend, brain, home, launcher
         if hasattr(brain, "on_busy"):
             brain.on_busy = self._model_busy
         self.roots, self.o = roots, options or Options()
         self.listener, self.speaker, self.overlay = listener, speaker, overlay
         self.sandbox, self.early_start, self.confirm_seconds = sandbox, early_start, confirm_seconds
+        # keep_asking > confirm_seconds: an unanswered question stays open this long (the task waits, nothing is lost),
+        # with one reminder after confirm_seconds (desktop notification, the phone shows the question too)
+        self.keep_asking = keep_asking
+        self.last_waited: tuple[str, float] | None = None    # the step that waited for a yes in vain, and when it ended
         self.log = log or (lambda s: print(s, flush=True))
         self.events: queue.Queue[Speech] = queue.Queue()
         self.quit = threading.Event()
@@ -525,6 +530,16 @@ class Session:
             self.rec.event("follow_up", text=rest, goal=goal)
             self.start_task(f"{goal}. You asked: {question} My answer: {rest}", goes_back=True)
             return
+        if rest and len(rest.split()) <= 4 and (YES.match(rest) or NO.match(rest)) and not quick.parse(rest):
+            # a bare yes or no answers nothing now: never a task of its own (21 December 2026: it became a task "Yes")
+            self.rec.event("nothing_to_answer", text=rest)
+            if self.last_waited:
+                step, at = self.last_waited
+                self.show("idle", f"Nothing is waiting for a yes. The last step that waited was: {step} "
+                                  f"(until {time.strftime('%H:%M', time.localtime(at))}). Give the task again to do it.")
+            else:
+                self.show("idle", "Nothing is waiting for a yes or no.")
+            return
         self._settle()
         if self.running():               # words from just before have started a task
             self._while_running(text)
@@ -726,25 +741,50 @@ class Session:
         if self.speaker is not None:
             self.speaker.say(("You did not ask for this. " if dec.not_asked else "") + f"Should I {spoken(act, self.agent)}?" +
                              (f" It says: {dec.shows}." if dec.shows and dec.category == "purchase" and len(dec.shows) < 160 else ""))
+        total = max(self.confirm_seconds, self.keep_asking)
+        reminder = None
+        if total > self.confirm_seconds:
+            asked_at = time.time()
+
+            def remind():
+                if self._awaiting and self.question == text:
+                    self.rec.event("reminder", what=what, after_s=round(time.time() - asked_at, 1))
+                    self.notify(f"Waiting for your yes: {what}. The question stays open for {int(total // 60)} minutes.")
+            reminder = threading.Timer(self.confirm_seconds, remind)
+            reminder.daemon = True
+            reminder.start()
         try:
             if self.overlay is not None:
-                ok = self.overlay.confirm(text, self.confirm_seconds, also=lambda: self._voice_answer,
+                ok = self.overlay.confirm(text, total, also=lambda: self._voice_answer,
                                           stop=self.agent.stop_event)
             else:
                 t0, ok = time.time(), None
-                while time.time() - t0 < self.confirm_seconds and not self.agent.stop_event.is_set():
+                while time.time() - t0 < total and not self.agent.stop_event.is_set():
                     if self._voice_answer is not None:
                         ok = self._voice_answer
                         break
                     time.sleep(0.05)
         finally:
+            if reminder is not None:
+                reminder.cancel()
             self._awaiting = False
             self.question = None
+        if ok is None:
+            self.last_waited = (what, time.time())
         if ok is None and self.agent.stop_event.is_set():
             ok = False
         self.rec.event("confirm_answer", ok=ok)
         self.log(f"  [{'approved' if ok else 'no answer, nothing done' if ok is None else 'not approved'}]")
         return ok
+
+    def notify(self, text: str):
+        """One desktop notification (and the log); never waits."""
+        self.log(f"  [reminder] {text}")
+        try:
+            from .app import notify
+            notify(text)
+        except Exception:  # noqa: BLE001
+            pass
 
     def paused_by_user(self) -> bool:
         up = getattr(self.agent, "user_paused", None)
@@ -810,7 +850,9 @@ class Session:
                 "done-check-failed": f"{summary.rstrip('.') or 'I finished'}. But my own check does not agree{doubt(r)}. Please look at it.",
                 "asked": r.get("question", "I need more details."),
                 "declined": "Okay, I left that alone.",
-                "unanswered": "You did not answer, so I did not do it. Say or type yes in the next 30 minutes and I go on from there.",
+                "unanswered": ("I waited for your yes and stopped. Nothing was done after that step; give the task again to do it."
+                               if self.keep_asking > self.confirm_seconds else
+                               "You did not answer, so I did not do it. Say or type yes in the next 30 minutes and I go on from there."),
                 "stopped": "Stopped.",
                 "paused-by-user": "I stopped because you took over.",
                 "done-dry-run": summary or "Dry run: nothing was done.",
@@ -846,7 +888,7 @@ class Session:
             self.say(re.sub(r"\.\.+", ".", text))
         if st == "asked":
             self.follow_up = (r["goal"], r.get("question", ""), time.time() + FOLLOW_UP_ASKED, False)
-        elif st == "unanswered":
+        elif st == "unanswered" and self.keep_asking <= self.confirm_seconds:
             what = r.get("waiting_step") or r.get("reason") or "the step that waited"
             self.follow_up = (r["goal"], f"May I do this: {what}? Everything before it is done; only this step is left.",
                               time.time() + FOLLOW_UP_WAITING, True)

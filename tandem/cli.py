@@ -368,7 +368,8 @@ def cmd_start(a):
     if closed_while_starting():       # the microphone reader is a daemon thread: it ends with the process
         return 0
     s = Session(backend, brain, home, DesktopLauncher(a.my_browser), roots, o, listener=listener, speaker=speaker, overlay=overlay,
-                typed=False, confirm_seconds=60, log=term.log if term else None, lines=term, trust=a.trust_my_words)
+                typed=False, confirm_seconds=60, log=term.log if term else None, lines=term, trust=a.trust_my_words,
+                keep_asking=float(os.environ.get("TANDEM_KEEP_ASKING", "1800")))
     if a.dry_run:
         print("Dry run: OpenView plans and shows where it would act. Nothing is clicked, typed or changed.", flush=True)
     if getattr(brain, "none", False):

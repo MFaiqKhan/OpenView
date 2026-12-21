@@ -2,9 +2,13 @@
 
 ## Unreleased
 
-- A yes after a question timed out goes on with that task: for 30 minutes, said or typed on the island, "yes" goes
-  back to the step that waited (it still asks on the island if it is risky) and "no" leaves it. Before, nothing
-  kept the task, and a "Yes" typed later started a new task called "Yes".
+- A question nobody answers no longer ends the task: it stays open for 30 minutes (`TANDEM_KEEP_ASKING`, seconds),
+  the island counts down in minutes ("Cancel (29:12)"), and Do it, the answer keys, a spoken yes or the phone still
+  answer it; the task goes on from that step with everything it knew. After the first minute one desktop
+  notification says what waits for a yes. When the time runs out the task ends and says nothing was done after that step.
+- A bare "yes", "no", "ok" or "do it" with nothing waiting is answered ("Nothing is waiting for a yes. The last step
+  that waited was ...") and never starts a task (a "Yes" typed late had become a task called "Yes").
+- Where no long wait is set, a yes said or typed within 30 minutes still goes back to the task whose step waited.
 
 ## 0.2.0 (21 December 2026)
 
