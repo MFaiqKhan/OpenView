@@ -466,15 +466,41 @@ _NAMED_WORDS = {"push": ("push",), "commit": ("commit",), "add": ("add", "commit
                 "remote": ("remote", "push"), "status": (), "log": (), "diff": (), "show": ()}
 
 
+# programs that delete, overwrite, change rights, stop things or reach the whole system: asked even when the task names them
+NAMED_NEVER = {"rm", "rmdir", "shred", "unlink", "dd", "truncate", "wipefs", "fdisk", "parted", "chmod", "chown", "chgrp",
+               "kill", "pkill", "killall", "shutdown", "reboot", "poweroff", "halt", "systemctl", "su", "sudo", "doas",
+               "pkexec", "mv", "cp", "ln", "install", "crontab", "eval", "exec", "source", ".", "sh", "bash", "zsh", "fish"}
+_RUNNERS = {"python", "python3", "node", "deno", "bun", "ruby", "perl", "php", "Rscript", "julia", "lua", "go"}
+_SCRIPT = r"[\w.+-]+\.(?:py|js|mjs|ts|rb|pl|php|R|jl|lua|go)"
+
+
+def _named_word_for_word(part: str, goal: str) -> bool:
+    """The task writes this command itself ("run python3 speedup.py"), or names the script and asks to run it
+    ("run speedup.py" -> python3 speedup.py). Never a program from NAMED_NEVER, never a path outside the folder it runs in."""
+    toks = part.split()
+    if not toks or toks[0].rsplit("/", 1)[-1] in NAMED_NEVER or any(t.startswith(("/", "~", "..")) or "/.." in t for t in toks[1:]):
+        return False
+    flat = " ".join(toks)
+    if re.search(r"(?<![\w./-])" + re.escape(flat) + r"(?![\w./-])", " ".join(goal.split())):
+        return True
+    if toks[0] in _RUNNERS and len(toks) == 2 and re.fullmatch(_SCRIPT, toks[1]) or \
+            toks[0] == "go" and len(toks) == 3 and toks[1] == "run" and re.fullmatch(_SCRIPT, toks[2]):
+        return bool(re.search(r"\b(run|start|execute|launch|try)\b[^.?!]{0,40}?(?<![\w./-])" + re.escape(toks[-1]) + r"(?![\w-])", goal, re.I))
+    return False
+
+
 def named_command(cmd: str, goal: str) -> bool:
     """With "trust my words": every part of a terminal command either only reads, or is what the task names
-    ("push it to GitHub" -> git push, also --set-upstream / -u origin main). Anything else is still asked."""
+    ("push it to GitHub" -> git push, also --set-upstream / -u origin main; "run python3 speedup.py" word for word,
+    or "run speedup.py" -> python3 speedup.py). Anything else is still asked: pipes, redirects, sudo, deleting."""
     if not cmd.strip() or "\n" in cmd.strip() or re.search(r"[|><`$]|\bsudo\b", cmd):
         return False
     words = set(re.findall(r"[a-z]+", goal.lower()))
     for part in re.split(r"&&|;|\|\|", cmd):
         toks = part.split()
         if not toks or toks[0] == "cd" or reads_only(part):
+            continue
+        if _named_word_for_word(part, goal):
             continue
         prog, sub = toks[0], next((t for t in toks[1:] if not t.startswith("-")), "")
         if sub not in NAMED_OK.get(prog, ()) or any(t in ("--force", "-f", "--force-with-lease", "--hard", "--delete", "-D", "--mirror") for t in toks):

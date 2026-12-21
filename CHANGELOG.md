@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- With "trust my words", a terminal command the task writes itself ("run python3 speedup.py", "run npm test"), or a
+  script it names ("run speedup.py" -> `python3 speedup.py`), runs without a question. Still asked: pipes, redirects,
+  sudo, deleting, moving, rights, killing, shells, and paths outside the folder it runs in.
+- After a question waited the full 30 minutes, the message names the step ("I waited 30 minutes for your yes to run
+  `python3 speedup.py` ...") and "go on" or "yes" within 4 hours picks the task up from that step.
 - When the wait for an answer runs out, the task ends at that step and names it. Before, it went on, a review sent
   its "done" back, and it typed a command into whatever window the user had in front meanwhile (VS Code).
 - Typing and keys are refused when another window came to the front while OpenView waited (a question, a pause):

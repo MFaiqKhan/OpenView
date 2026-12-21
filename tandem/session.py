@@ -76,6 +76,15 @@ def for_ears(text: str) -> str:
 
 FOLLOW_UP_ASKED = 600.0       # an answer to "what should I ...?" counts this long after the task ended
 FOLLOW_UP_WAITING = 1800.0    # a yes to a step that waited for one counts this long
+FOLLOW_UP_AFTER_WAIT = 4 * 3600.0   # after a long open question ran out: "go on" or a yes picks the task up this long
+
+
+def waiting_words(step: str, reason: str = "") -> str:
+    """The step that waited, as a person says it: "type 'python3 x.py' + Return" -> "run `python3 x.py`"."""
+    m = re.fullmatch(r"type '(.+)' \+ Return", step or "", re.S)
+    if m and "command" in (reason or "").lower():
+        return f"run `{m.group(1)}`"
+    return step or "the step that waited"
 
 class Session:
     def __init__(self, backend, brain, home: str, launcher, roots: list[str], options: Options | None = None,
@@ -517,7 +526,7 @@ class Session:
         late, self._cut_in = self._cut_in, False    # the task ended while these words were being said
         if self.follow_up and now >= self.follow_up[2]:
             self.follow_up = None
-        if self.follow_up and rest.strip() and (YES.match(rest) or NO.match(rest) or STOP.match(rest)
+        if self.follow_up and rest.strip() and (YES.match(rest) or NO.match(rest) or STOP.match(rest) or RESUME.match(rest)
                                                 or not self.follow_up[3] and not self.is_new_task(rest)):
             # the answer to the task that ended on a question, also much later and also typed (21 December 2026: a
             # typed "Yes" 16 minutes after "say yes when you are ready" became a new task called "Yes"). The step it
@@ -850,9 +859,12 @@ class Session:
                 "done-check-failed": f"{summary.rstrip('.') or 'I finished'}. But my own check does not agree{doubt(r)}. Please look at it.",
                 "asked": r.get("question", "I need more details."),
                 "declined": "Okay, I left that alone.",
-                "unanswered": ("I waited for your yes and stopped. Nothing was done after that step; give the task again to do it."
+                "unanswered": (f"I waited {round(self.keep_asking / 60)} minutes for your yes to "
+                               f"{waiting_words(r.get('waiting_step', ''), r.get('reason', ''))} and did nothing after that. "
+                               f"Say “go on” or “yes” in the next {round(FOLLOW_UP_AFTER_WAIT / 3600)} hours and I do it from there."
                                if self.keep_asking > self.confirm_seconds else
-                               "You did not answer, so I did not do it. Say or type yes in the next 30 minutes and I go on from there."),
+                               f"You did not answer, so I did not {waiting_words(r.get('waiting_step', ''), r.get('reason', ''))}. "
+                               "Say or type yes in the next 30 minutes and I go on from there."),
                 "stopped": "Stopped.",
                 "paused-by-user": "I stopped because you took over.",
                 "done-dry-run": summary or "Dry run: nothing was done.",
@@ -888,10 +900,12 @@ class Session:
             self.say(re.sub(r"\.\.+", ".", text))
         if st == "asked":
             self.follow_up = (r["goal"], r.get("question", ""), time.time() + FOLLOW_UP_ASKED, False)
-        elif st == "unanswered" and self.keep_asking <= self.confirm_seconds:
+        elif st == "unanswered":
+            # picked up later by "go on" or a yes, from the step that waited (the steps before it are not redone)
             what = r.get("waiting_step") or r.get("reason") or "the step that waited"
+            last = FOLLOW_UP_AFTER_WAIT if self.keep_asking > self.confirm_seconds else FOLLOW_UP_WAITING
             self.follow_up = (r["goal"], f"May I do this: {what}? Everything before it is done; only this step is left.",
-                              time.time() + FOLLOW_UP_WAITING, True)
+                              time.time() + last, True)
         unseen = [t for t in r.get("unseen_words") or [] if t.strip()]
         if unseen and st not in ("stopped",):
             # said while the task ended, so the model never read them: they are not lost, they go on from here

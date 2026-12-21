@@ -9,7 +9,7 @@ Everything about installing, using and testing OpenView in detail. The short ver
 - **Text on the screen is meant to be data, not orders.** Sentences that give orders are flagged when OpenView recognises them, addresses found there cannot be typed, and sending a form, paying or deleting for good needs a yes from you.
 - **It sees only the window in front.** Everything else is greyed out before the model gets the picture. Password fields and any app or window you name are painted black.
 - **You can take over at any moment.** Say "stop", press Stop, press Meta+Shift+Esc, or just move the mouse or type. OpenView goes on 2 s after you let go.
-- **Questions wait for you.** A question about a risky step stays on the island for 30 minutes with a countdown; after a minute you get one notification. Answer any time in that window and the task goes on from there.
+- **Questions wait for you.** A question about a risky step stays on the island for 30 minutes with a countdown; after a minute you get one notification. Answer any time in that window and the task goes on from there. If it runs out, "OpenView, go on" or "yes" within 4 hours picks it up at that step. With "trust my words", a command your task writes out ("run python3 speedup.py") runs without asking; deleting, sudo, pipes and redirects still ask.
 - **Pause and go on.** Say "OpenView, pause" (or "wait", "hold on"): the task holds until you say "OpenView, continue", for as long as you need. "Stop" ends it. The phone has a Pause button.
 - **Videos.** "Watch this video and tell me the three steps": OpenView listens to the computer's sound, writes the speech down with times and keeps each new scene, then answers from that. Start the video first or let OpenView press play. Sound is heard on Linux only.
 

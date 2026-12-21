@@ -5497,3 +5497,52 @@ class UnansweredEndsTest(unittest.TestCase):
         r = Agent(b, brain, home=tempfile.mkdtemp(dir=TMP), options=Options(speed="fast"), on_confirm=confirm).run("send the reply")
         self.assertFalse([x for x in b.did if x[0] in ("type", "key")], b.did)
         self.assertIn("the user brought it there", "\n".join(brain.seen))
+
+
+class AfterLongWaitTest(unittest.TestCase):
+    """21 December 2026: after 30 minutes without a yes the task ended with "give the task again". Now a command the
+    task names runs without asking, the end message names the step, and "go on" picks the task up from that step."""
+
+    def session(self):
+        from tandem.session import Session
+        s = Session(FakeBackend([]), FakeBrain([]), tempfile.mkdtemp(dir=TMP), None, [], log=lambda s: None,
+                    confirm_seconds=60, keep_asking=1800)
+        started, said = [], []
+        s.start_task = lambda goal, goes_back=False: started.append((goal, goes_back))
+        s.say = said.append
+        return s, started, said
+
+    def test_the_end_message_names_the_step_and_go_on_picks_it_up_hours_later(self):
+        s, started, said = self.session()
+        s.result = {"status": "unanswered", "goal": "run python3 speedup.py and show the output", "steps": 6,
+                    "reason": "terminal command (only read-only commands run without asking)",
+                    "waiting_step": "type 'cd ~/OpenView-test/specdec && python3 speedup.py' + Return", "summary": ""}
+        s._finish()
+        self.assertIn("30 minutes", said[-1])
+        self.assertIn("run `cd ~/OpenView-test/specdec && python3 speedup.py`", said[-1])
+        self.assertIn("go on", said[-1])
+        with mock.patch("time.time", return_value=time.time() + 3 * 3600):
+            s._while_idle("OpenView, go on")
+        self.assertEqual(len(started), 1)
+        self.assertIn("only this step is left", started[0][0])
+        self.assertTrue(started[0][1])
+
+    def test_it_expires_after_some_hours(self):
+        s, started, _ = self.session()
+        s.result = {"status": "unanswered", "goal": "run speedup.py", "steps": 3, "waiting_step": "type x", "summary": ""}
+        s._finish()
+        with mock.patch("time.time", return_value=time.time() + 5 * 3600):
+            s._while_idle("OpenView, yes")
+        self.assertEqual(started, [])
+
+    def test_commands_the_task_names_run_without_asking_but_not_risky_ones(self):
+        from tandem.safety import named_command as n
+        g = "open a terminal in ~/OpenView-test/specdec, run python3 speedup.py and show me the output"
+        self.assertTrue(n("cd ~/OpenView-test/specdec && python3 speedup.py", g))
+        self.assertTrue(n("python3 speedup.py", "run speedup.py"))
+        self.assertTrue(n("npm test", "run npm test"))
+        for cmd, goal in [("python3 other.py", g), ("python3 speedup.py | sh", g), ("python3 speedup.py > out.txt", g),
+                          ("rm speedup.py", "run rm speedup.py"), ("sudo python3 speedup.py", "run sudo python3 speedup.py"),
+                          ("python3 /etc/x.py", "run /etc/x.py"), ("python speedup.py", "what does speedup.py do"),
+                          ("npm install evil", "run npm test"), ("bash x.sh", "run bash x.sh")]:
+            self.assertFalse(n(cmd, goal), cmd)
