@@ -2,6 +2,7 @@
 
 ## 0.2.0 (21 December 2026)
 
+- Long X threads: each post box is scrolled into sight before it is typed into (a box below the compose window's edge lost the start of its post), and a box X is building again is waited for.
 - Your own browser that cannot be read (started while the desktop's accessibility was off, for example by the
   session after a reboot) is closed the clean way and started again by OpenView, readable, with its tabs back; the
   desktop's accessibility switch is turned on so later starts are readable too. Before, every click in it was a guess.

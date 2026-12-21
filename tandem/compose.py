@@ -60,11 +60,21 @@ class Compose:
         """Type text into box i alone, and read it back. '' if it holds exactly that now."""
         for attempt in range(2):
             got = self._thread_boxes()
+            t0 = time.time()
+            while i >= len(got) and time.time() - t0 < 3:
+                # X builds a new box again right after it appears (21 December 2026: box 5 of 5 was missing for a
+                # moment, the thread stopped at post 4 and the empty box blocked 'Add post' for the rest)
+                time.sleep(0.25)
+                got = self._thread_boxes()
             if i >= len(got):
                 return f"box {i + 1} is gone"
             box = got[i]
             if finish.norm(a11y.read_value(box) or box.value) == finish.norm(text):
                 return ""
+            if box.page:
+                # a long thread runs below the bottom of X's compose window: the box is in the page but not in sight,
+                # and a click at its place lands outside the window (21 December 2026, box 5 of 7)
+                self._into_view(box)
             self._click_el(box)
             time.sleep(0.25)
             self.b.key("ctrl+a")
