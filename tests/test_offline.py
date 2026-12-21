@@ -1567,9 +1567,12 @@ class VoiceTest(unittest.TestCase):
         self.assertEqual(strip_wake("OpenView, open it."), (True, "open it."))
         self.assertEqual(strip_wake("Hey OpenView stop")[0], True)
         self.assertEqual(strip_wake("Open it")[0], False)
-        for t in ("Stop.", "Wait!", "hold on", "Never mind."):
+        for t in ("Stop.", "Never mind.", "Cancel!"):
             self.assertTrue(STOP.match(t), t)
-        for t in ("And stop.", "Okay, stop.", "No, stop!", "stop it", "Please stop now", "stop stop stop", "OpenView, stop typing", "hold on"):
+        from tandem.voice import HOLD
+        for t in ("Wait!", "hold on"):              # 21 December 2026: these pause the task now, they do not end it
+            self.assertTrue(HOLD.match(t) and not STOP.match(t), t)
+        for t in ("And stop.", "Okay, stop.", "No, stop!", "stop it", "Please stop now", "stop stop stop", "OpenView, stop typing"):
             self.assertTrue(STOP.match(t), t)
         for t in ("Stop the video and open the browser", "stop the music", "wait for the page and then save", "no, the other one"):
             self.assertFalse(STOP.match(t), t)
@@ -5186,3 +5189,148 @@ class AnswerWithWordsTest(unittest.TestCase):
                     "unseen_words": ["it is in the X tab"]}
         s._finish()
         self.assertEqual(started, ["add post 4. Then the user said: it is in the X tab"])
+
+
+class PauseContinueTest(unittest.TestCase):
+    """21 December 2026: "pause", "wait" and "hold on" ended the task like "stop", so it could not go on."""
+
+    def test_pause_words_are_not_stop_words(self):
+        from tandem.voice import HOLD, RESUME, STOP
+        for t in ["pause", "OpenView, pause", "wait", "hold on", "wait a second", "hang on please", "OpenView, pause for now",
+                  "okay pause it", "one moment"]:
+            self.assertTrue(HOLD.match(t), t)
+            self.assertFalse(STOP.match(t), t)
+        for t in ["stop", "OpenView, stop", "cancel that", "never mind"]:
+            self.assertTrue(STOP.match(t), t)
+            self.assertFalse(HOLD.match(t), t)
+        for t in ["continue", "OpenView, go on", "keep going", "unpause"]:
+            self.assertTrue(RESUME.match(t), t)
+        self.assertFalse(HOLD.match("wait for the download and open it"))     # a task, not a pause
+
+    def session(self):
+        from tandem.session import Session
+        s = Session(FakeBackend([]), FakeBrain([]), tempfile.mkdtemp(dir=TMP), None, [], log=lambda s: None)
+        s.say = lambda t: None
+        shown = []
+        s.show = lambda state, text="", **kw: shown.append((state, text))
+        s.agent = types.SimpleNamespace(pause_event=threading.Event(), user_paused=threading.Event(), user_pauses=0,
+                                        stop_event=threading.Event(), steer=mock.Mock(), ledger=types.SimpleNamespace(text=""),
+                                        goal="x")
+        hold = threading.Event()
+        s.worker = threading.Thread(target=hold.wait, daemon=True)
+        s.worker.start()
+        self.addCleanup(hold.set)
+        return s, shown
+
+    def test_pause_holds_until_continue_and_stop_still_ends(self):
+        s, shown = self.session()
+        s._while_running("OpenView, pause")
+        self.assertTrue(s.agent.user_paused.is_set() and s.agent.pause_event.is_set())
+        self.assertFalse(s.agent.stop_event.is_set())
+        self.assertIn("Paused", shown[-1][1])
+        s._settle()                                   # nothing open any more: still paused
+        self.assertTrue(s.agent.pause_event.is_set())
+        s._join("use the second file")                # a change while paused is noted, the task still holds
+        s.agent.steer.assert_called_once()
+        self.assertTrue(s.agent.pause_event.is_set())
+        s._while_running("OpenView, continue")
+        self.assertFalse(s.agent.user_paused.is_set() or s.agent.pause_event.is_set())
+        s._while_running("pause")
+        s._while_running("stop")
+        self.assertTrue(s.agent.stop_event.is_set())
+        self.assertEqual(s.agent.user_pauses, 2)
+
+    def test_wait_while_a_question_is_open_keeps_the_question(self):
+        s, shown = self.session()
+        s._awaiting = True
+        s._voice_answer = None
+        s._answer("wait")
+        self.assertIsNone(s._voice_answer)
+        self.assertFalse(s.agent.stop_event.is_set())
+
+    def test_agent_holds_past_the_takeover_limit_while_paused_by_the_user(self):
+        a = types.SimpleNamespace(pause_event=threading.Event(), user_paused=threading.Event(), stop_event=threading.Event(),
+                                  pause_limit=0.2, _deadline=time.time() + 50, _timed=60, on_timer=mock.Mock())
+        a.pause_event.set()
+        a.user_paused.set()
+        threading.Timer(1.2, lambda: (a.user_paused.clear(), a.pause_event.clear())).start()
+        d0 = a._deadline
+        self.assertTrue(agent_mod.Agent._wait_if_paused(a))       # 1.2 s > pause_limit 0.2 s, still went on
+        self.assertGreater(a._deadline, d0 + 1.0)                  # a timed task gets the paused time back
+        a.pause_event.set()                                        # not paused by the user: the old limit
+        self.assertFalse(agent_mod.Agent._wait_if_paused(a))
+
+
+class VideoWatchTest(unittest.TestCase):
+    """21 December 2026: OpenView saw one still per step and no sound, so it could not say what a video showed or said."""
+
+    class Sound:
+        def __init__(self, audio, loud=True):
+            self.audio, self.loud, self.proc, self.error = audio, loud, object(), ""
+
+        def start(self):
+            return self
+
+        def level(self, seconds):
+            return 0.1 if self.loud else 0.0
+
+        def stop(self):
+            return self.audio
+
+    class STT:
+        def transcribe(self, audio, **kw):
+            seg = types.SimpleNamespace
+            return [seg(start=1.0, text=" Welcome to the course.", no_speech_prob=0.1),
+                    seg(start=7.5, text=" The answer is forty two.", no_speech_prob=0.2)], None
+
+    def frames(self, scenes):
+        it = iter(scenes)
+
+        def f():
+            try:
+                return next(it)
+            except StopIteration:
+                return scenes[-1]
+        return f
+
+    def test_scenes_speech_and_text_make_one_timeline(self):
+        from tandem import videowatch
+        red, blue = np.zeros((90, 160, 3), np.uint8), np.zeros((90, 160, 3), np.uint8)
+        red[..., 0], blue[..., 2] = 200, 200
+        seq = [red] * 4 + [blue] * 4
+        audio = (np.sin(np.arange(16000 * 3) / 5) * 0.2).astype(np.float32)
+        out = Path(tempfile.mkdtemp(dir=TMP))
+        w = videowatch.VideoWatch(self.frames(seq), read_text=lambda img: ["Slide 2"] if img[0, 0, 2] > 100 else ["Slide 1"],
+                                  sound=self.Sound(audio), stt=self.STT(), out_dir=out, look_every=0.01)
+        r = w.run(seconds=3.2)
+        self.assertEqual(len(r["scenes"]), 2)
+        self.assertIn("[0:01] said: Welcome to the course.", r["timeline"])
+        self.assertIn("[0:07] said: The answer is forty two.", r["timeline"])
+        self.assertIn("on screen: Slide 1", r["timeline"])
+        self.assertIn("on screen: Slide 2", r["timeline"])
+        self.assertEqual(r["why"], "the time was up")
+        self.assertTrue((out / "video-sheet.png").exists() and (out / "video-sound.wav").exists())
+        self.assertEqual(w.sheet.shape[2], 3)
+
+    def test_ends_when_still_and_silent_and_on_stop(self):
+        from tandem import videowatch
+        still = np.full((90, 160, 3), 50, np.uint8)
+        w = videowatch.VideoWatch(self.frames([still]), sound=self.Sound(np.zeros(0, np.float32), loud=False),
+                                  stt=self.STT(), calm_end=0.3, look_every=0.02)
+        r = w.run(seconds=30)
+        self.assertIn("stood still", r["why"])
+        self.assertLess(r["seconds"], 5)
+        self.assertEqual(r["said"], [])                       # silence is never sent to Whisper
+        stop = threading.Event()
+        stop.set()
+        r = videowatch.VideoWatch(self.frames([still]), sound=self.Sound(np.zeros(0, np.float32)), stt=self.STT(), stop=stop).run(30)
+        self.assertEqual(r["why"], "stopped")
+
+    def test_long_timelines_are_cut_in_the_middle(self):
+        from tandem import videowatch
+        said = [(i * 2.0, f"line {i} " + "x" * 80) for i in range(400)]
+        t = videowatch.timeline(said, [], [], limit=3000)
+        self.assertIn("[... middle cut ...]", t)
+        self.assertIn("line 0 ", t)
+        self.assertIn("line 399 ", t)
+        self.assertEqual(videowatch.clock(3725), "1:02:05")

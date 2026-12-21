@@ -134,7 +134,7 @@ body.unpaired main,body.unpaired .dock,body.unpaired .island{display:none}
     <button class="talk" id="talk" aria-label="Hold to talk">
       <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
       <span id="talkl">Hold</span></button>
-    <div class="side"><button class="pill stop" id="stop" hidden>Stop</button></div>
+    <div class="side"><button class="pill" id="pause" hidden>Pause</button> <button class="pill stop" id="stop" hidden>Stop</button></div>
   </div>
 </div>
 <div class="shade" id="shade"></div>
@@ -187,7 +187,8 @@ function render(s){
   $("label").textContent = LABEL[st] || st;
   $("line").textContent = cap(s.text) || (st==="idle" ? "Ready for a task." : "");
   $("rec").classList.toggle("on", !!s.recording);
-  $("stop").hidden = !s.busy; $("undo").hidden = !!s.busy;
+  $("stop").hidden = !s.busy; $("undo").hidden = !!s.busy; $("pause").hidden = !s.busy;
+  $("pause").textContent = st==="paused" && /^Paused/.test(s.text||"") ? "Continue" : "Pause";
   $("heard").textContent = st==="listening" && s.heard ? "“"+s.heard+"”" : "";
   const log = $("log"); const items = s.log || [];
   $("empty").style.display = items.length ? "none" : "";
@@ -249,6 +250,7 @@ async function shots(){
 $("text").oninput = ()=>{ $("send").disabled = !$("text").value.trim(); };
 $("form").onsubmit = async ev=>{ ev.preventDefault(); const t=$("text").value.trim(); if(!t) return;
   $("text").value=""; $("send").disabled=true; try { await post("/api/task",{text:t}); } catch(e){ toast(e.message); $("text").value=t; } };
+$("pause").onclick = async ()=>{ try{ await post("/api/pause"); }catch(e){ toast(e.message); } };
 $("stop").onclick = async ()=>{ try{ await post("/api/stop"); }catch(e){ toast(e.message); } };
 $("undo").onclick = async ()=>{ try{ await post("/api/undo"); }catch(e){ toast(e.message); } };
 

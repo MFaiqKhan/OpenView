@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+- Settings, General, *Long memory*: choose the Obsidian vault (or any folder) where OpenView keeps one note per task
+  and finds earlier ones; *Off* switches it off. Before, the vault could only be set with TANDEM_MEMORY_VAULT.
+- Pause and continue. "OpenView, pause" (also "wait", "hold on", "one moment") now holds the running task instead
+  of ending it, for up to 4 hours; "OpenView, continue" goes on from where it was, after looking at the screen
+  again (a step decided before the pause is not carried out). "Stop" still ends the task. While paused, a correction
+  is noted and the task keeps holding; "wait" while a question is open keeps the question open. The phone page has
+  a Pause / Continue button. A timed task gets the paused time back.
+- Watch a video (`watch_video`): OpenView watches the video in the window in front on this computer, without a
+  model call per second. It records the computer's sound and writes the speech down with times (Whisper), looks at
+  the window twice a second, keeps each new scene, reads text on the scenes, and ends after the time asked for or
+  8 s after the picture stood still and the sound went silent. The model gets a timeline ("[0:05] said: ...",
+  "[0:05] on screen: ...") and, if it sees pictures, a sheet of the scenes as its next picture; with a memory vault
+  the timeline is saved as a note. Linux sound only (PipeWire/PulseAudio); on Windows pictures only. The sound is
+  the whole computer's sound. Test: `tests/video_live.py` (a two-slide lesson with spoken sentences, played by
+  ffplay in the walled test desktop with its own PipeWire): 8/8.
+
 - Talk over OpenView (Linux, PipeWire): with echo cancellation the microphone stays open while OpenView speaks.
   Words said over its voice make it go quiet, and "stop" acts on its first words. `--echo-cancel auto|load|off`
   (Settings, Voice, *Talk over OpenView*): `auto` uses an echo-cancel pair PipeWire already has, `load` switches

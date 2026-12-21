@@ -410,6 +410,49 @@ def doctor_dialog(parent):
 
 
 # ---------- settings ----------
+def memory_row(win, now: str, put):
+    """Long memory: the Obsidian vault (any folder) where OpenView keeps one note per task and reads earlier ones."""
+    row = Adw.ActionRow(title="Memory vault", subtitle_lines=2)
+
+    def show(path):
+        row.set_subtitle(path if path else "Off. Choose your Obsidian vault (or any folder) to keep notes between tasks.")
+        off.set_visible(bool(path))
+
+    def choose(*_):
+        d = Gtk.FileDialog(title="Choose your Obsidian vault folder", modal=True)
+        start = os.path.expanduser(now_[0] or "~")
+        if os.path.isdir(start):
+            d.set_initial_folder(Gio.File.new_for_path(start))
+
+        def done(dlg, res):
+            try:
+                f = dlg.select_folder_finish(res)
+            except GLib.Error:
+                return                       # closed without a choice
+            path = f.get_path() if f else ""
+            if path:
+                home = os.path.expanduser("~")
+                now_[0] = "~" + path[len(home):] if path == home or path.startswith(home + os.sep) else path
+                put(memory_vault=now_[0])
+                show(now_[0])
+        d.select_folder(win, None, done)
+
+    def turn_off(*_):
+        now_[0] = ""
+        put(memory_vault="")
+        show("")
+
+    now_ = [now or ""]
+    pick = Gtk.Button(label="Choose…", valign=Gtk.Align.CENTER)
+    pick.connect("clicked", choose)
+    off = Gtk.Button(label="Off", valign=Gtk.Align.CENTER)
+    off.connect("clicked", turn_off)
+    row.add_suffix(off)
+    row.add_suffix(pick)
+    show(now_[0])
+    return row
+
+
 def settings_window() -> int:
     s = A.load()
 
@@ -443,6 +486,10 @@ def settings_window() -> int:
                              switch("Trust my words", s["trust_my_words"],
                                     "Does what your task names (book, send, delete) without asking. Paying, deleting for good, "
                                     "passwords and commands are always asked.", lambda v: put(trust_my_words=v))),
+                       group("Long memory", "OpenView writes one Markdown note per task into OpenView/Tasks in this folder, "
+                             "and at the start of a task shows the model earlier notes that share its words. Obsidian shows "
+                             "and links them; Obsidian itself is not needed.",
+                             memory_row(win, s.get("memory_vault", ""), put)),
                        group("Everyday", None,
                              combo("Island look", [("dark", "Dark"), ("light", "Light")], s.get("island_theme", "dark"),
                                    "Changes at once, also while OpenView runs.", on_change=lambda v: put(island_theme=v)),

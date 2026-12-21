@@ -29,9 +29,14 @@ CHUNK = 512  # 32 ms
 
 # "OpenView, ..." (the name), as Whisper writes it; the old name still works
 WAKE = re.compile(r"^\s*(hey|hi|ok|okay)?[\s,]*(open[\s-]?view|open[\s-]?few|open[\s-]?you|opener view|tandem|tendem|tandum|tan dem|tandom)\b[\s,.!]*", re.I)
-STOP = re.compile(r"^\s*((tandem|open[\s-]?view|open(?=\s*,))[\s,]*)?((and|ok|okay|no|please|just|hey|now|oh)[\s,]+)*(stop|cancel|abort|never mind|nevermind|wait|hold on|pause)"
+STOP = re.compile(r"^\s*((tandem|open[\s-]?view|open(?=\s*,))[\s,]*)?((and|ok|okay|no|please|just|hey|now|oh)[\s,]+)*(stop|cancel|abort|never mind|nevermind)"
                   r"([\s,]+(stop|it|that|this|now|please|there|wait|right now|tandem|openview|open view|working|typing))*[\s.,!]*$", re.I)
-RESUME = re.compile(r"^\s*((tandem|open[\s-]?view)[\s,]*)?(continue|resume|go on|go ahead|keep going|carry on)\b[\s.!]*$", re.I)
+# "pause" holds the task until "continue"; "stop" ends it
+HOLD = re.compile(r"^\s*((tandem|open[\s-]?view|open(?=\s*,))[\s,]*)?((and|ok|okay|please|just|hey|now|oh)[\s,]+)*"
+                  r"(pause|hold on|hold it|hang on|wait|wait a (sec|second|moment|minute|bit)|one (sec|second|moment)|"
+                  r"give me a (sec|second|moment|minute)|take a break)"
+                  r"([\s,]+(it|that|this|now|please|there|for now|for a (sec|second|moment|minute|bit)|a (sec|second|moment|minute|bit)|tandem|openview|open view|working))*[\s.,!]*$", re.I)
+RESUME = re.compile(r"^\s*((tandem|open[\s-]?view)[\s,]*)?(continue|resume|go on|go ahead|keep going|carry on|unpause|you can go on|go back to work)\b[\s.!]*$", re.I)
 YES = re.compile(r"^\s*(yes|yeah|yep|sure|ok|okay|do it|go ahead|confirm|approve|please do)"
                  r"([\s,.!]+(yes|yeah|sure|ok|okay|do it|go ahead|please|fine|that'?s fine|thanks|thank you|tandem|openview|open view))*[\s.,!]*$", re.I)
 NO = re.compile(r"^\s*(no|nope|don't|do not|stop|cancel|never mind)\b", re.I)
@@ -53,7 +58,7 @@ def pause_needed(text: str) -> float:
     wake, rest = strip_wake(text)
     if not rest:
         return PAUSE
-    if any(r.match(rest) for r in (STOP, RESUME, YES, NO)) and len(rest.split()) <= 4 or wake and quick.parse(rest) is not None:
+    if any(r.match(rest) for r in (STOP, HOLD, RESUME, YES, NO)) and len(rest.split()) <= 4 or wake and quick.parse(rest) is not None:
         return QUICK_PAUSE
     return LONG_PAUSE if UNFINISHED.search(rest) else PAUSE
 
@@ -302,7 +307,7 @@ class Listener(threading.Thread):
             return text
         from .echo import echoes, strip
         rest = strip(text, self.saying)
-        if STOP.match(rest):
+        if STOP.match(rest) or HOLD.match(rest):
             return rest
         return "" if echoes(rest, self.saying) else rest
 

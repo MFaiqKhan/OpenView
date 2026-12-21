@@ -101,7 +101,7 @@ try:
     check("closing the welcome is not a yes", p.wait(timeout=10) != 0 and settings().get("welcomed") is False)
 
     # ---- settings ----
-    A.save({**settings(), "welcomed": True, "trust_my_words": False})
+    A.save({**settings(), "welcomed": True, "trust_my_words": False, "memory_vault": "~/Notes/Vault"})
     p = subprocess.Popen([sys.executable, "-m", "tandem.cli", "settings"], env=env, stderr=subprocess.PIPE, text=True)
     time.sleep(3.5)
     sw = find(lambda c: (c.get_name() or "").startswith("Trust my words") and c.get_state_set().contains(Atspi.StateType.SHOWING))
@@ -127,6 +127,11 @@ try:
         target.get_action_iface().do_action(0)
     time.sleep(1)
     check("a switch is saved the moment it changes", settings().get("trust_my_words") is True, str(settings().get("trust_my_words")))
+    vault = find(lambda c: (c.get_name() or "").startswith("Memory vault") and c.get_state_set().contains(Atspi.StateType.SHOWING))
+    shown_path = find(named("~/Notes/Vault"))
+    check("Memory vault row shows the saved vault", vault is not None and shown_path is not None, "row" if vault else "no row")
+    check("Off switches the long memory off", press("Off") and settings().get("memory_vault") == "", str(settings().get("memory_vault")))
+    check("Choose… is there", find(named("Choose…", "button")) is not None)
     check("Model tab", press("Model", None) or True)
     opened = press("Add a model service", None)
     time.sleep(1.2)

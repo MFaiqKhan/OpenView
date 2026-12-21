@@ -21,7 +21,7 @@ from .brain import NO_MODEL
 from .donecheck import describe
 from .rewind import Rewind, prune
 from .teach import CLEAR, NEXT
-from .voice import NO, RESUME, STOP, YES, Speech, strip_wake
+from .voice import HOLD, NO, RESUME, STOP, YES, Speech, strip_wake
 
 UNDO = re.compile(r"^\s*(please\s+)?(undo( that| it| this| everything)?|rewind( that| it)?|put (it|that|everything) back|revert( that| it)?)\b[\s.!]*$", re.I)
 QUIT = re.compile(r"^\s*(quit|exit|goodbye|good bye|go to sleep)\b[\s.!]*$", re.I)
@@ -354,6 +354,9 @@ class Session:
 
     def _answer(self, text: str):
         _, rest = strip_wake(text)
+        if HOLD.match(rest):
+            self.show("waiting", "The question waits. Say yes or no when you are ready.")
+            return
         if NO.match(rest) or STOP.match(rest):
             self._voice_answer = False
             more = NO.sub("", rest, count=1).strip(" ,.;:-") if NO.match(rest) and not STOP.match(rest) else ""
@@ -376,6 +379,10 @@ class Session:
             self._unclear.clear()
             self.stop_task("voice")
             return
+        if rest and HOLD.match(rest):
+            self._unclear.clear()
+            self.pause_task("voice")
+            return
         if rest and getattr(self.agent, "teaching", False) and NEXT.match(rest):
             self._unclear.clear()
             self.agent.next_event.set()
@@ -383,8 +390,7 @@ class Session:
             return
         if rest and RESUME.match(rest):
             self._unclear.clear()
-            self._taken_over = False
-            self._resume("continue")
+            self.continue_task("voice")
             return
         if wake and self.is_new_task(rest):
             self._unclear.clear()
@@ -438,6 +444,9 @@ class Session:
         self.agent.steer(text)
         self.rec.event("steer", text=text)
         self._taken_over = False
+        if self.paused_by_user():
+            self.show("paused", 'Noted. Still paused: say "OpenView, continue" to go on.')
+            return
         self._resume("steer")
 
     def _settle(self):
@@ -456,7 +465,8 @@ class Session:
                     self.start_task(text, goes_back=True)
             else:
                 not_me = True
-        if self.running() and not self._unclear and not self._taken_over and not self._awaiting and self.agent.pause_event.is_set():
+        if self.running() and not self._unclear and not self._taken_over and not self._awaiting and self.agent.pause_event.is_set() \
+                and not self.paused_by_user():
             self._resume("not for OpenView")
             if not_me:
                 self.show("thinking", 'Not for me, so I carry on. If it was, start with "OpenView".')
@@ -533,7 +543,7 @@ class Session:
         elif QUIT.match(rest):
             self.say("Goodbye.")
             self.quit.set()
-        elif STOP.match(rest):
+        elif STOP.match(rest) or HOLD.match(rest):
             self.show("idle", "Nothing is running.")
         elif UNDO.match(rest):
             self.undo()
@@ -723,6 +733,36 @@ class Session:
         self.rec.event("confirm_answer", ok=ok)
         self.log(f"  [{'approved' if ok else 'no answer, nothing done' if ok is None else 'not approved'}]")
         return ok
+
+    def paused_by_user(self) -> bool:
+        up = getattr(self.agent, "user_paused", None)
+        return self.running() and up is not None and up.is_set()
+
+    def pause_task(self, why: str = "") -> bool:
+        """Hold the running task until continue_task (the word "continue", the island, the phone). Stop still ends it."""
+        if not self.running():
+            self.show("idle", "Nothing is running.")
+            return False
+        if self.speaker is not None:
+            self.speaker.shutup()
+        self.agent.user_pauses += 1
+        self.agent.user_paused.set()
+        self.agent.pause_event.set()
+        self.rec.event("user_pause", why=why)
+        self.show("paused", 'Paused. Say "OpenView, continue" to go on, or "stop" to end it.')
+        return True
+
+    def continue_task(self, why: str = "") -> bool:
+        if not self.running():
+            self.show("idle", "Nothing is running.")
+            return False
+        was = self.agent.user_paused.is_set()
+        self.agent.user_paused.clear()
+        self._taken_over = False
+        if was:
+            self.rec.event("user_continue", why=why)
+        self._resume("continue")
+        return True
 
     def stop_task(self, why: str = ""):
         if self.speaker is not None:

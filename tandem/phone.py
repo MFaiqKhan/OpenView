@@ -345,6 +345,13 @@ class Phone:
     def stop(self):
         self.session.stop_task("phone")
 
+    def pause(self):
+        """Pause holds the running task, Continue goes on: the same as saying "pause" and "continue"."""
+        if self.session.paused_by_user():
+            self.session.continue_task("phone")
+        else:
+            self.session.pause_task("phone")
+
     def undo(self):
         self.task("undo that")
 
@@ -527,6 +534,8 @@ class Phone:
                         phone.talking()
                     elif path == "/api/stop":
                         phone.stop()
+                    elif path == "/api/pause":
+                        phone.pause()
                     elif path == "/api/undo":
                         phone.undo()
                     elif path == "/api/unlock":
