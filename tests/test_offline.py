@@ -5334,3 +5334,40 @@ class VideoWatchTest(unittest.TestCase):
         self.assertIn("line 0 ", t)
         self.assertIn("line 399 ", t)
         self.assertEqual(videowatch.clock(3725), "1:02:05")
+
+
+class VideoClockTest(unittest.TestCase):
+    """21 December 2026, a real YouTube watch in parts: every part's timeline began at 0:00, so the model could not
+    tell where in the video a point was said and started the video again and again."""
+
+    def test_the_timeline_uses_the_video_clock(self):
+        from tandem import videowatch
+        self.assertEqual(videowatch.seconds_of("6:57"), 417)
+        self.assertEqual(videowatch.seconds_of("1:02:05"), 3725)
+        self.assertIsNone(videowatch.seconds_of("hello"))
+        self.assertEqual(videowatch.player_time(["Settings", "6:57 / 9:38"]), 417)
+        f = np.zeros((90, 160, 3), np.uint8)
+        S = VideoWatchTest.Sound
+        w = videowatch.VideoWatch(lambda: f, sound=S(np.zeros(16000 * 2, np.float32) + 0.1), stt=VideoWatchTest.STT(), look_every=0.01)
+        r = w.run(seconds=1.0, start=417)
+        self.assertIn("[7:04] said: The answer is forty two.", r["timeline"])     # 417 + 7.5 s = 7:04
+        w = videowatch.VideoWatch(lambda: f, read_text=lambda img: ["2:00 / 9:38"], sound=S(np.zeros(0, np.float32)),
+                                  stt=VideoWatchTest.STT(), look_every=0.01)
+        r = w.run(seconds=1.0)
+        self.assertEqual(r["clock"], "read from the player")
+        self.assertAlmostEqual(r["start"], 120, places=1)
+
+
+class VideoLinkTest(unittest.TestCase):
+    """21 December 2026: after a YouTube watch the model wrote the video's right link into the summary, and the
+    check for made-up post links told it to replace it with 'no link' (no note had that link)."""
+
+    def test_a_watched_videos_address_counts_as_saved(self):
+        from tandem.agent import Agent
+        it = types.SimpleNamespace(link="https://youtube.com/watch?v=VkWILSTdHs8")
+        a = types.SimpleNamespace(_note=types.SimpleNamespace(items=[it]), PERMALINK=Agent.PERMALINK, _clean_link=Agent._clean_link)
+        self.assertEqual(Agent._unsaved_links(a, "**Link:** https://www.youtube.com/watch?v=VkWILSTdHs8\n"), "")
+        self.assertIn("not in your notes", Agent._unsaved_links(a, "https://www.youtube.com/watch?v=other123"))
+        E = lambda r, v: types.SimpleNamespace(role=r, value=v)  # noqa: E731
+        self.assertEqual(Agent._address(types.SimpleNamespace(_elements={2: E("entry", "youtube.com/watch?v=VkWILSTdHs8")})),
+                         "https://youtube.com/watch?v=VkWILSTdHs8")

@@ -370,7 +370,9 @@ class Session:
             self._voice_answer = False
             self.rec.event("answered_with_words", text=rest)
             self._join(rest)
-        if STOP.match(rest) and not NO.match(rest):
+        if STOP.match(rest) and (not NO.match(rest) or re.search(r"\b(stop|abort)\b", rest, re.I)):
+            # "stop" ends the task also while a question is open (21 December 2026: it only declined the step);
+            # "cancel" or "never mind" decline just this step
             self.stop_task("voice")
 
     def _while_running(self, text: str):

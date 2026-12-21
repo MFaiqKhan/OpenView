@@ -1,7 +1,13 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (21 December 2026)
 
+- Video watching, after a first real YouTube run (IBM's 9:38 talk on speculative decoding): the island shows the
+  watch time, the number of scenes and whether there is sound every 2 s (a talk at one board kept "0:00, 1 scene"
+  for minutes); timelines use the video's own clock (`from` = the player's time, or "6:57 / 9:38" read off the
+  player), so a video watched in parts lines up; words from you end a watch at once; the video's address is saved
+  with its note, so a summary's real link is no longer taken for a made-up one.
+- "Stop" while a question is open now ends the task; "cancel" or "never mind" turn down only that step.
 - Settings, General, *Long memory*: choose the Obsidian vault (or any folder) where OpenView keeps one note per task
   and finds earlier ones; *Off* switches it off. Before, the vault could only be set with TANDEM_MEMORY_VAULT.
 - Pause and continue. "OpenView, pause" (also "wait", "hold on", "one moment") now holds the running task instead

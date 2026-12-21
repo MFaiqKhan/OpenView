@@ -22,6 +22,7 @@ over in the pictures, but a call or music in another program would be heard too.
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -47,6 +48,27 @@ _stt_lock = threading.Lock()
 def clock(t: float) -> str:
     t = max(0, int(t))
     return f"{t // 3600}:{t % 3600 // 60:02d}:{t % 60:02d}" if t >= 3600 else f"{t // 60}:{t % 60:02d}"
+
+
+PLAYER_TIME = re.compile(r"\b(\d{1,2}(?::\d{2}){1,2})\s*/\s*(\d{1,2}(?::\d{2}){1,2})\b")
+
+
+def seconds_of(text: str) -> float | None:
+    """'6:57' or '1:02:05' -> seconds; None if it is not a clock."""
+    m = re.fullmatch(r"\s*(\d{1,2})(?::(\d{2}))(?::(\d{2}))?\s*", text or "")
+    if not m:
+        return None
+    a, b, c = m.group(1), m.group(2), m.group(3)
+    return int(a) * 3600 + int(b) * 60 + int(c) if c is not None else int(a) * 60 + int(b)
+
+
+def player_time(words: list[str]) -> float | None:
+    """The player's own clock read on the screen ("6:57 / 9:38"): where the video was in that picture."""
+    for w in words:
+        m = PLAYER_TIME.search(w or "")
+        if m:
+            return seconds_of(m.group(1))
+    return None
 
 
 def small_grey(frame: np.ndarray) -> np.ndarray:
@@ -202,13 +224,16 @@ class VideoWatch:
         c = f[y0:y1, x0:x1]
         return c if c.size else f
 
-    def run(self, seconds: float = 60.0) -> dict:
+    def run(self, seconds: float = 60.0, start: float | None = None) -> dict:
+        """start: where the video was when watching began, by its own clock (None: read the player's clock on the
+        kept pictures if it shows, else count from 0). The timeline then gives the video's own times."""
         t0 = time.time()
         end = t0 + max(3.0, float(seconds))
         if self.deadline is not None:
             end = min(end, self.deadline)
         self.sound.start()
         last_kept, last, still_since, why = None, None, t0, "the time was up"
+        shown_at = -99.0
         scenes = []
         try:
             while time.time() < end:
@@ -233,7 +258,11 @@ class VideoWatch:
                         scenes.append(now)
                         if len(self.kept) < MAX_KEPT:
                             self.kept.append((now, np.array(f)))
-                        self.status(f"Watching the video: {clock(now)}, {len(self.kept)} scenes")
+                if now - shown_at >= 2.0:
+                    # every 2 s, not only on a new scene: a talk in front of one board keeps 1 scene for minutes
+                    shown_at = now
+                    hearing = "sound on" if self.sound.proc is not None and self.sound.level(2.0) >= QUIET_RMS else "silent"
+                    self.status(f"Watching for {clock(now)} · {len(self.kept)} scene{'s' if len(self.kept) != 1 else ''} · {hearing}")
                 quiet = self.sound.proc is None or self.sound.level(self.calm_end) < QUIET_RMS
                 if now > self.calm_end and time.time() - still_since > self.calm_end and quiet:
                     why = "the picture stood still and it was silent (the video ended or is paused)"
@@ -259,10 +288,25 @@ class VideoWatch:
                 seen.update(w.lower() for w in words)
                 if new:
                     shown.append((t, " | ".join(new)[:300]))
+        offset, how = (start, "given") if start is not None else (None, "")
+        if offset is None and self.read_text is not None:
+            for t, f in self.kept:
+                try:
+                    pt = player_time(self.read_text(f))
+                except Exception:  # noqa: BLE001
+                    pt = None
+                if pt is not None:
+                    offset, how = max(0.0, pt - t), "read from the player"
+                    break
+        if offset:
+            said = [(t + offset, x) for t, x in said]
+            shown = [(t + offset, x) for t, x in shown]
+            scenes = [t + offset for t in scenes]
+            self.kept = [(t + offset, f) for t, f in self.kept]
         self.sheet = contact_sheet(self.kept)
         if self.out_dir is not None:
             self._save(audio)
-        return {"seconds": round(watched, 1), "why": why, "said": said, "shown": shown, "scenes": scenes,
+        return {"seconds": round(watched, 1), "why": why, "start": offset or 0.0, "clock": how or "from the start of this watch", "said": said, "shown": shown, "scenes": scenes,
                 "timeline": timeline(said, shown, scenes), "sound": "" if self.sound.proc else err or self.sound.error,
                 "error": err if self.sound.proc else "", "files": self.files}
 
