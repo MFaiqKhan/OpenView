@@ -76,6 +76,7 @@ def for_ears(text: str) -> str:
 
 FOLLOW_UP_ASKED = 600.0       # an answer to "what should I ...?" counts this long after the task ended
 FOLLOW_UP_WAITING = 1800.0    # a yes to a step that waited for one counts this long
+ACCESS = ("careful", "normal", "full")
 FOLLOW_UP_AFTER_WAIT = 4 * 3600.0   # after a long open question ran out: "go on" or a yes picks the task up this long
 
 
@@ -90,7 +91,7 @@ class Session:
     def __init__(self, backend, brain, home: str, launcher, roots: list[str], options: Options | None = None,
                  listener=None, speaker=None, overlay=None, typed: bool = False, confirm_seconds: int = 20,
                  sandbox: bool = False, early_start: bool = True, log=None, lines=None, trust: bool = False,
-                 keep_asking: float = 0.0):
+                 keep_asking: float = 0.0, access: str = ""):
         self.b, self.brain, self.home, self.launcher = backend, brain, home, launcher
         if hasattr(brain, "on_busy"):
             brain.on_busy = self._model_busy
@@ -121,7 +122,12 @@ class Session:
         self._talking = False            # somebody is speaking right now
         self._cut_in = False             # the user began to speak while a task was running
         self.queue: list[str] = []       # new tasks said while one was running, done one after another
-        self.trust = trust               # "trust my words": what the task itself names is done without a question
+        # access: careful = asks before what cannot be undone; normal = "trust my words", what the task names is done
+        # without a question; full = never asks: a step the task's words cover is done (also sudo, also paying), one they
+        # do not cover is skipped and listed at the end (user, 22 December 2026)
+        self.access = access if access in ACCESS else ("normal" if trust else "careful")
+        self.trust = self.access in ("normal", "full")
+        self.skipped: list[str] = []
         from .awake import Awake
         self.awake = Awake(log=lambda t: self.rec.event("awake", text=t))
         self._metered, self._loud, self._sound_at, self._floor = 0.0, 0.0, time.time(), None
@@ -625,6 +631,7 @@ class Session:
             self.say(NO_MODEL)               # "Skip for now" in the welcome window: no model is set up yet
             return
         self.clear_marks()
+        self.skipped = []
         sid = time.strftime("%Y%m%d-%H%M%S")
         rw = Rewind(sid, [r for r in self.roots if Path(r).is_dir()])
         self._taken_over = False
@@ -729,6 +736,22 @@ class Session:
 
     def _confirm(self, dec, act) -> bool:
         what = describe_action(act, self.agent._elements.get(act.get("id")))
+        if self.access == "full" and not self.trusted(dec, act):
+            # full access never waits: covered by the task's words -> done; not covered (the separate judge says the
+            # user did not ask for it, as with orders written on a page) -> skipped, listed at the end
+            if dec.not_asked:
+                self.skipped.append(what)
+                try:
+                    dec.skipped = True
+                except AttributeError:
+                    pass
+                self.rec.event("confirm", what=what, reason=dec.reason, skipped=True)
+                self.log(f"  [skipped: your words do not cover it] {what}")
+                return False
+            self.rec.event("confirm", what=what, reason=dec.reason, full_access=True)
+            self.log(f"  [done without asking: full access] {what}")
+            self.show("acting", f"{what[:1].upper() + what[1:]}")
+            return True
         if self.trusted(dec, act):
             self.rec.event("confirm", what=what, reason=dec.reason, trusted=True)
             self.log(f"  [done without asking: your task says so] {what}")
@@ -875,6 +898,8 @@ class Session:
                      else f"Something went wrong: {r.get('error', st)}")
         if text and text[-1] not in ".!?":
             text += "."
+        if self.skipped:
+            text += " Left out, because your words did not ask for it: " + "; ".join(dict.fromkeys(self.skipped))[:300] + "."
         new = [t for t in r.get("orders_on_screen") or [] if t not in self._warned]
         self._warned.update(new)
         if new:

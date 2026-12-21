@@ -26,6 +26,8 @@ SPEEDS = [(0.9, "Slower"), (1.05, "Normal"), (1.2, "Faster"), (1.35, "Fast")]
 LISTEN = [("base.en", "Quick"), ("small.en", "Hears better (a little slower)")]
 MOUSE = [("deliberate", "Deliberate: slow, easy to follow"), ("balanced", "Balanced"), ("fast", "Fast: jumps straight there")]
 ECHO = [("auto", "If PipeWire cancels the echo"), ("load", "Switch echo cancellation on"), ("off", "Off: muted while it speaks")]
+ACCESS = [("careful", "Careful: asks before what cannot be undone"), ("normal", "Normal: does what your words name"),
+          ("full", "Full: never asks")]
 GROUNDING = [("auto", "Automatic"), ("local", "Only on this computer"), ("verify", "On this computer, and check the model's clicks")]
 
 CSS = b"""
@@ -483,9 +485,9 @@ def settings_window() -> int:
                              switch("Hide what is open at start", s["hide_open_windows"],
                                     "Programs open when OpenView starts stay hidden from the model until you name them.",
                                     lambda v: put(hide_open_windows=v)),
-                             switch("Trust my words", s["trust_my_words"],
-                                    "Does what your task names (book, send, delete) without asking. Paying, deleting for good, "
-                                    "passwords and commands are always asked.", lambda v: put(trust_my_words=v))),
+                             combo("Access", ACCESS, s.get("access") or ("normal" if s["trust_my_words"] else "careful"),
+                                   "Full never stops to ask: what your words cover is done (also sudo and paying), what they "
+                                   "do not cover is left out and listed at the end.", on_change=lambda v: put(access=v))),
                        group("Long memory", "OpenView writes one Markdown note per task into OpenView/Tasks in this folder, "
                              "and at the start of a task shows the model earlier notes that share its words. Obsidian shows "
                              "and links them; Obsidian itself is not needed.",

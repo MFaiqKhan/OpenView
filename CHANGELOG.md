@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- Three access levels instead of the "trust my words" switch (`--access careful|normal|full`, Settings > General > Access):
+  Careful asks before every risky step; Normal (the old "trust my words") does what your words name and asks about the
+  rest; Full never stops to ask. At Full, steps your words cover run straight away, sudo and paying included, with no
+  spending limit; steps your words do not cover are left out, never asked about, and listed when the task ends.
+  Wiping disks and orders planted by a web page stay blocked at every level.
+- The model works like a person with what is on the screen: an app's own buttons and right-click menus before the
+  terminal, the terminal only for tasks about commands or files, never a page's HTML to find something it can see,
+  and it looks at what it made before going on.
+- No step numbers on the island or in spoken updates ("Still working").
+
 ## 0.2.0 (21 December 2026)
 
 - Long X threads: each post box is scrolled into sight before it is typed into (a box below the compose window's edge lost the start of its post), and a box X is building again is waited for.

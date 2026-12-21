@@ -717,8 +717,6 @@ def main():
         sc.add_class("s-" + now_)
         (sc.add_class if two else sc.remove_class)("over")
         word = LABEL.get(now_, now_)
-        if now_ == "acting" and state.get("step"):
-            word += f" · step {state['step']}"
         fade_to(st, word.upper() if two else word)
 
     def bump(k=1.0):

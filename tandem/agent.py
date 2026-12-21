@@ -2457,7 +2457,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
                     result["status"] = "stuck"
                     break
                 if (step - 1) % self.o.max_steps == 0:
-                    self.on_status("acting", f"Still working, step {step}")
+                    self.on_status("acting", "Still working")
             if (self._deadline is not None and time.time() >= self._deadline
                     and (self._played or time.time() >= t_task + timed + 180)):
                 # getting to the game (slow pages, loading screens, dialogs) does not use up the time the user asked
@@ -2966,6 +2966,13 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
                     # going on after 30 minutes of silence led to typing into whatever window the user had in front)
                     result.update(status="unanswered", reason=dec.reason, waiting_step=describe_action(act, target))
                     break
+                if not ok and getattr(dec, "skipped", False):
+                    # full access: never asked; the task's words do not cover this step, so it is left out and listed
+                    history.append(f"{describe_action(act, target)} -> skipped: the user's words do not cover it ({dec.reason}). "
+                                   "Do not try it another way; go on with the rest of GOAL")
+                    rec.event("step", **st)
+                    steps.append(st)
+                    continue
                 if not ok:
                     # a no is about this one step, not the end of the task (user, 20 December 2026): the task goes on, with
                     # whatever they said along with it, and only several noes in a row end it

@@ -369,6 +369,7 @@ def cmd_start(a):
         return 0
     s = Session(backend, brain, home, DesktopLauncher(a.my_browser), roots, o, listener=listener, speaker=speaker, overlay=overlay,
                 typed=False, confirm_seconds=60, log=term.log if term else None, lines=term, trust=a.trust_my_words,
+                access=a.access or ("normal" if a.trust_my_words else os.environ.get("TANDEM_ACCESS", "")),
                 keep_asking=float(os.environ.get("TANDEM_KEEP_ASKING", "1800")))
     if a.dry_run:
         print("Dry run: OpenView plans and shows where it would act. Nothing is clicked, typed or changed.", flush=True)
@@ -661,6 +662,9 @@ def main(argv=None):
     st.add_argument("--no-shortcut", action="store_true", help="do not register Meta+Shift+Esc as the stop key")
     st.add_argument("--trust-my-words", action="store_true", help="do what the task itself names (book, send, delete ...) without asking; "
                     "paying, deleting for good, passwords, commands and private file contents going to a web page are still asked")
+    st.add_argument("--access", choices=["careful", "normal", "full"], help="careful: asks before anything that cannot be undone; "
+                    "normal: the same as --trust-my-words; full: never asks, does what your words cover (sudo and paying too) and "
+                    "leaves out, and lists, steps they do not cover")
     st.add_argument("--phone", action="store_true", help="control OpenView from your phone on the same Wi-Fi (pair with: openview phone)")
     st.add_argument("--phone-no-screen", action="store_true", help="the phone does not see the screen")
     st.set_defaults(fn=cmd_start)

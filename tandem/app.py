@@ -39,7 +39,8 @@ DEFAULTS = {
     "mic": "",                    # "" = the system default
     "speak": True,                # say answers out loud
     "start_at_login": False,
-    "trust_my_words": False,      # do what the task names without asking (never paying, deleting for good, passwords ...)
+    "trust_my_words": False,      # old switch: the same as access "normal"
+    "access": "",                 # careful / normal / full ("" = from trust_my_words)
     "phone": False,               # control OpenView from a phone on the same Wi-Fi (pair once with a QR code)
     "phone_screen": True,         # the phone may see the screen (windows hidden from the model stay hidden)
     "voice": "af_heart",          # OpenView's voice (Kokoro, on this computer)
@@ -90,8 +91,9 @@ def start_args(s: dict) -> list[str]:
         args += ["--mic", s["mic"]]
     if not s["speak"]:
         args.append("--no-voice")
-    if s.get("trust_my_words"):
-        args.append("--trust-my-words")
+    access = s.get("access") or ("normal" if s.get("trust_my_words") else "")
+    if access:
+        args += ["--access", access]
     if s.get("voice", "af_heart") != "af_heart":
         args += ["--voice", s["voice"]]
     if abs(float(s.get("voice_speed", 1.05)) - 1.05) > 1e-6:
