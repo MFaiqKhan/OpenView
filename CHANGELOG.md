@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- A yes after a question timed out goes on with that task: for 30 minutes, said or typed on the island, "yes" goes
+  back to the step that waited (it still asks on the island if it is risky) and "no" leaves it. Before, nothing
+  kept the task, and a "Yes" typed later started a new task called "Yes".
+
 ## 0.2.0 (21 December 2026)
 
 - Video watching, after a first real YouTube run (IBM's 9:38 talk on speculative decoding): the island shows the

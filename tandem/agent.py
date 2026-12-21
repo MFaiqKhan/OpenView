@@ -2942,7 +2942,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
                     st["unanswered"] = True
                     declined += 1
                     if declined >= 2 or quick is not None:
-                        result.update(status="unanswered", reason=dec.reason)
+                        result.update(status="unanswered", reason=dec.reason, waiting_step=describe_action(act, target))
                         break
                     continue
                 if not ok:

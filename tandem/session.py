@@ -74,6 +74,9 @@ def for_ears(text: str) -> str:
     t = _PATH.sub(lambda m: m.group(1), text)
     return re.sub(r"\s+", " ", t).strip()
 
+FOLLOW_UP_ASKED = 600.0       # an answer to "what should I ...?" counts this long after the task ended
+FOLLOW_UP_WAITING = 1800.0    # a yes to a step that waited for one counts this long
+
 class Session:
     def __init__(self, backend, brain, home: str, launcher, roots: list[str], options: Options | None = None,
                  listener=None, speaker=None, overlay=None, typed: bool = False, confirm_seconds: int = 20,
@@ -92,7 +95,7 @@ class Session:
         self.result: dict | None = None
         self.history: list[dict] = []
         self.last_rewind: Rewind | None = None
-        self.follow_up: tuple[str, str, float] | None = None
+        self.follow_up: tuple[str, str, float, bool] | None = None   # goal, question, until, only a yes or no answers it
         self.awake_until = 0.0
         self.goes_on_until = 0.0         # after "scroll down" a short "and click the first one" needs no "OpenView"
         self._awaiting = False
@@ -507,13 +510,20 @@ class Session:
         wake, rest = strip_wake(text)
         now = time.time()
         late, self._cut_in = self._cut_in, False    # the task ended while these words were being said
-        if self.follow_up and now < self.follow_up[2] and (text.strip()):
-            goal, question, _ = self.follow_up
+        if self.follow_up and now >= self.follow_up[2]:
+            self.follow_up = None
+        if self.follow_up and rest.strip() and (YES.match(rest) or NO.match(rest) or STOP.match(rest)
+                                                or not self.follow_up[3] and not self.is_new_task(rest)):
+            # the answer to the task that ended on a question, also much later and also typed (21 December 2026: a
+            # typed "Yes" 16 minutes after "say yes when you are ready" became a new task called "Yes"). The step it
+            # leads to still asks on the island if it is risky: typed words never approve a step themselves
+            goal, question, _, _ = self.follow_up
             self.follow_up = None
             if STOP.match(rest) or NO.match(rest):
-                self.show("idle", "Okay.")
+                self.show("idle", "Okay, I left it.")
                 return
-            self.start_task(f"{goal}. You asked: {question} My answer: {rest}")
+            self.rec.event("follow_up", text=rest, goal=goal)
+            self.start_task(f"{goal}. You asked: {question} My answer: {rest}", goes_back=True)
             return
         self._settle()
         if self.running():               # words from just before have started a task
@@ -800,7 +810,7 @@ class Session:
                 "done-check-failed": f"{summary.rstrip('.') or 'I finished'}. But my own check does not agree{doubt(r)}. Please look at it.",
                 "asked": r.get("question", "I need more details."),
                 "declined": "Okay, I left that alone.",
-                "unanswered": "You did not answer, so I did not do it. Say yes or give the task again when you are ready.",
+                "unanswered": "You did not answer, so I did not do it. Say or type yes in the next 30 minutes and I go on from there.",
                 "stopped": "Stopped.",
                 "paused-by-user": "I stopped because you took over.",
                 "done-dry-run": summary or "Dry run: nothing was done.",
@@ -835,7 +845,11 @@ class Session:
         else:
             self.say(re.sub(r"\.\.+", ".", text))
         if st == "asked":
-            self.follow_up = (r["goal"], r.get("question", ""), time.time() + 30)
+            self.follow_up = (r["goal"], r.get("question", ""), time.time() + FOLLOW_UP_ASKED, False)
+        elif st == "unanswered":
+            what = r.get("waiting_step") or r.get("reason") or "the step that waited"
+            self.follow_up = (r["goal"], f"May I do this: {what}? Everything before it is done; only this step is left.",
+                              time.time() + FOLLOW_UP_WAITING, True)
         unseen = [t for t in r.get("unseen_words") or [] if t.strip()]
         if unseen and st not in ("stopped",):
             # said while the task ended, so the model never read them: they are not lost, they go on from here

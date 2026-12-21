@@ -5371,3 +5371,44 @@ class VideoLinkTest(unittest.TestCase):
         E = lambda r, v: types.SimpleNamespace(role=r, value=v)  # noqa: E731
         self.assertEqual(Agent._address(types.SimpleNamespace(_elements={2: E("entry", "youtube.com/watch?v=VkWILSTdHs8")})),
                          "https://youtube.com/watch?v=VkWILSTdHs8")
+
+
+class LateYesTest(unittest.TestCase):
+    """21 December 2026: a step waited for a yes, nobody answered, OpenView said "Say yes ... when you are ready".
+    A "Yes" typed 16 minutes later started a new task called "Yes" that knew nothing."""
+
+    def session(self):
+        from tandem.session import Session
+        s = Session(FakeBackend([]), FakeBrain([]), tempfile.mkdtemp(dir=TMP), None, [], log=lambda s: None)
+        started = []
+        s.start_task = lambda goal, goes_back=False: started.append((goal, goes_back))
+        s.say = lambda t: None
+        return s, started
+
+    def test_a_late_typed_yes_goes_on_with_the_old_task(self):
+        from tandem import session as S
+        s, started = self.session()
+        s.result = {"status": "unanswered", "goal": "write and run speedup.py", "steps": 12,
+                    "waiting_step": "type 'python3 speedup.py' + Return", "summary": ""}
+        s._finish()
+        with mock.patch("time.time", return_value=time.time() + 16 * 60):
+            s._from_island("Yes")
+        self.assertEqual(len(started), 1)
+        goal, back = started[0]
+        self.assertIn("write and run speedup.py", goal)
+        self.assertIn("python3 speedup.py", goal)
+        self.assertTrue(back)
+        self.assertGreater(S.FOLLOW_UP_WAITING, 16 * 60)
+
+    def test_a_new_task_is_not_taken_for_the_answer_and_old_ones_expire(self):
+        s, started = self.session()
+        s.result = {"status": "unanswered", "goal": "run speedup.py", "steps": 3, "waiting_step": "type x", "summary": ""}
+        s._finish()
+        s._while_idle("OpenView, open the mail and read the newest message")
+        self.assertEqual(started[0][0], "open the mail and read the newest message")
+        s, started = self.session()
+        s.result = {"status": "unanswered", "goal": "run speedup.py", "steps": 3, "waiting_step": "type x", "summary": ""}
+        s._finish()
+        with mock.patch("time.time", return_value=time.time() + 3 * 3600):
+            s._while_idle("OpenView, yes")
+        self.assertNotIn("run speedup.py", started[0][0] if started else "")
