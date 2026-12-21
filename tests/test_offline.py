@@ -5546,3 +5546,34 @@ class AfterLongWaitTest(unittest.TestCase):
                           ("python3 /etc/x.py", "run /etc/x.py"), ("python speedup.py", "what does speedup.py do"),
                           ("npm install evil", "run npm test"), ("bash x.sh", "run bash x.sh")]:
             self.assertFalse(n(cmd, goal), cmd)
+
+
+class UnreadableBrowserTest(unittest.TestCase):
+    """21 December 2026: Chrome came back after a reboot before OpenView ran, so not one button in it could be read and
+    an X thread went in circles. A Chrome started at run time cannot be made readable (chrome://accessibility switches
+    do not help); a new start with GNOME_ACCESSIBILITY=1 can."""
+
+    def restart(self, on_bus, env="auto", o=None):
+        from tandem import own_browser as ob
+        o = o or types.SimpleNamespace(launcher=types.SimpleNamespace(restore=False))
+        killed, switched = [], []
+        real_exists = os.path.exists
+        with mock.patch.dict(os.environ, {"TANDEM_FIX_BROWSER": env}), \
+                mock.patch("tandem.a11y_linux.on_bus", return_value=on_bus), \
+                mock.patch("tandem.own_browser.switch_accessibility_on", side_effect=lambda: switched.append(1)), \
+                mock.patch("tandem.own_browser.os.kill", side_effect=lambda p, sig: killed.append((p, sig))), \
+                mock.patch("tandem.own_browser.os.path.exists", side_effect=lambda p: False if str(p).startswith("/proc/") else real_exists(p)):
+            got = ob.OwnBrowser._restart_unreadable(o, "chrome", [{"id": 1, "pid": 4290}])
+        return got, killed, switched, o
+
+    def test_an_unreadable_browser_is_restarted_once_with_its_tabs(self):
+        got, killed, switched, o = self.restart(on_bus=False)
+        self.assertTrue(got)
+        self.assertEqual((killed, switched), ([(4290, 15)], [1]))      # ended the clean way, the switch turned on
+        self.assertTrue(o.launcher.restore)                              # --restore-last-session
+        got, killed, _, _ = self.restart(on_bus=False, o=o)
+        self.assertEqual((got, killed), (False, []))                     # once per session
+
+    def test_a_readable_browser_or_the_off_switch_leaves_it_alone(self):
+        self.assertEqual(self.restart(on_bus=True)[:2], (False, []))
+        self.assertEqual(self.restart(on_bus=False, env="off")[:2], (False, []))

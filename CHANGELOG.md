@@ -2,6 +2,11 @@
 
 ## 0.2.0 (21 December 2026)
 
+- Your own browser that cannot be read (started while the desktop's accessibility was off, for example by the
+  session after a reboot) is closed the clean way and started again by OpenView, readable, with its tabs back; the
+  desktop's accessibility switch is turned on so later starts are readable too. Before, every click in it was a guess.
+  `TANDEM_FIX_BROWSER=off` turns this off. (A running Chrome cannot be switched over: chrome://accessibility does not help.)
+- Empero is a known model service (Muse Glimmer, Otter Alpha, NemoChonk).
 - With "trust my words", a terminal command the task writes itself ("run python3 speedup.py", "run npm test"), or a
   script it names ("run speedup.py" -> `python3 speedup.py`), runs without a question. Still asked: pipes, redirects,
   sudo, deleting, moving, rights, killing, shells, and paths outside the folder it runs in.

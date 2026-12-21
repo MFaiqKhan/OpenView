@@ -83,6 +83,21 @@ def profiles(kind: str) -> dict[str, list[str]]:
         return {}
 
 
+def switch_accessibility_on() -> bool:
+    """The desktop's own switch (org.gnome.desktop.interface toolkit-accessibility), which Chromium browsers and GTK
+    programs read when they start: with it on, a browser started later, also by the session after a reboot, can be
+    read. Undo with: gsettings reset org.gnome.desktop.interface toolkit-accessibility"""
+    try:
+        now = subprocess.run(["gsettings", "get", "org.gnome.desktop.interface", "toolkit-accessibility"],
+                             capture_output=True, text=True, timeout=5).stdout.strip()
+        if now == "true":
+            return False
+        subprocess.run(["gsettings", "set", "org.gnome.desktop.interface", "toolkit-accessibility", "true"], timeout=5)
+        return True
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
 def last_profile(kind: str) -> str:
     """The profile used last. Without it a Chrome with several profiles starts with the question who is using it."""
     try:
@@ -183,6 +198,8 @@ class OwnBrowser:
         kind = self._own_kind(app)
         name, url, have = NAMES[kind], address(arg), profiles(kind)
         prof, wins = named_profile(self.ledger.text, have), self._own_windows_of(kind)
+        if wins and not prof and self._restart_unreadable(kind, wins):
+            wins = []          # it starts again below, readable, with the user's tabs back
         if prof or not wins:   # another profile has windows of its own, and a browser that OpenView starts can be read
             known = {w["id"]: w["title"] for w in wins}
             self.launcher(kind, *([url] if url else []), profile=prof or last_profile(kind))
@@ -192,6 +209,10 @@ class OwnBrowser:
             if not self._adopt(w):
                 return f"error: {name} is open, but its window did not come to the front"
             where = f"a window of the user's own {name}" + (", with the profile they named" if prof else "")
+            if getattr(self, "restarted_browser", ""):
+                where += (f" (it could not be read, so OpenView closed {name} and started it again with its tabs; "
+                          "pages it had open are back, text typed into them but not sent is gone)")
+                self.restarted_browser = ""
             return self._own_result(f"opened {where}" + (f" with {url}" if url else ""))
         if not self._adopt(wins[-1]):
             return f"error: the window of {name} did not come to the front"
@@ -212,6 +233,36 @@ class OwnBrowser:
             time.sleep(0.1)
         time.sleep(0.6)
         return self._own_result(f"opened {url} {'in the tab that was open' if here else 'in a new tab'} of the user's own {name}")
+
+    def _restart_unreadable(self, kind: str, wins: list) -> bool:
+        """The user's own browser was started while accessibility was off (after a reboot, by the session or by hand),
+        so not one button in it can be read and every click would be a guess (21 December 2026: an X thread went in
+        circles). Close it the clean way, so it keeps its tabs, switch the desktop's accessibility on for later starts,
+        and let it start again from here, readable. Once per session; TANDEM_FIX_BROWSER=off turns it off."""
+        if osp.WINDOWS or os.environ.get("TANDEM_FIX_BROWSER", "auto") == "off" or getattr(self.launcher, "fixed_access", False):
+            return False
+        try:
+            from . import a11y_linux
+            pids = {w.get("pid") for w in wins if w.get("pid")}
+            if not pids or any(a11y_linux.on_bus(p) for p in pids):
+                return False
+        except Exception:  # noqa: BLE001
+            return False
+        self.launcher.fixed_access = True
+        switch_accessibility_on()
+        for p in pids:
+            try:
+                os.kill(p, 15)           # a browser saves its open tabs when it is asked to end
+            except OSError:
+                pass
+        t0 = time.time()
+        while time.time() - t0 < 15 and any(os.path.exists(f"/proc/{p}") for p in pids):
+            time.sleep(0.2)
+        if any(os.path.exists(f"/proc/{p}") for p in pids):
+            return False
+        self.launcher.restore = True     # --restore-last-session: the tabs come back
+        self.restarted_browser = NAMES[kind]
+        return True
 
     def _wait_own(self, kind: str, known: dict, limit: float = 15.0) -> dict | None:
         """The window that is new, or whose page changed, after a browser was started."""

@@ -18,6 +18,21 @@ Atspi.set_timeout(700, 1500)  # ms: a busy app must not freeze the agent (the de
 WOKEN: set[int] = set()     # processes that were asked once; they keep telling from then on
 
 
+def on_bus(pid: int) -> bool:
+    """Is this program on the accessibility bus at all? A browser started while accessibility was off is not, and no
+    asking wakes it: only a new start does (tested 21 December 2026 with Chrome 156: chrome://accessibility switches
+    turned on at run time do not bring it onto the bus)."""
+    desk = Atspi.get_desktop(0)
+    for i in range(desk.get_child_count()):
+        try:
+            app = desk.get_child_at_index(i)
+            if app is not None and app.get_process_id() == pid:
+                return True
+        except GLib.Error:
+            continue
+    return False
+
+
 def wake(pid: int, ready, limit: float = 2.5) -> bool:
     """Chrome, Edge, VS Code and others built on Chromium tell nothing about the inside of their windows until some program
     asks one of these windows for its attributes; from then on they tell everything. So ask, once per program, and wait
