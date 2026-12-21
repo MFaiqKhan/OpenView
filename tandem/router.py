@@ -110,8 +110,9 @@ def inspect(q: dict, home: str, expand, short) -> str:
     """Answer a look into a folder or at a file, read here. Only inside the home folder."""
     import os
     path = expand(q["path"], home)
+    from . import osp
     real, root = os.path.realpath(path), os.path.realpath(home)
-    if real != root and not real.startswith(root.rstrip("/") + "/"):
+    if not osp.same(real, root) and not osp.inside(real, root):        # Windows: backslashes, any capitals
         return f"I only look inside your home folder, and {short(path, home)} is not in it."
     if not os.path.exists(path):
         return f"There is no {short(path, home)}."

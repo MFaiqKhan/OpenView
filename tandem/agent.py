@@ -982,6 +982,16 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
         a = self.b.active_window() if hasattr(self.b, "active_window") else None
         return a["id"] if a else None
 
+    def _note_user_front(self, before) -> None:
+        """After a wait (a question, a pause): if another window came to the front meanwhile, the user brought it
+        there. Keys and typing without an element must not go into it until OpenView focuses a window itself."""
+        try:
+            a = self.b.active_window() if hasattr(self.b, "active_window") else None
+        except Exception:  # noqa: BLE001
+            a = None
+        if before is not None and a and a.get("id") != before:
+            self._user_front = (before, a.get("id"), a.get("title") or a.get("caption") or "")
+
     def _finish_line(self, els, win=None) -> list[str]:
         """What the page still lacks before it may go out (finish.py). Only for tasks that send or post something."""
         want = self._finish_want or finish.quoted(self.ledger.text)
@@ -1330,6 +1340,13 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
                 el = None
             else:
                 return f"error: no element with id {act.get('id')}; use an id from ELEMENTS (1-{len(self._elements)})"
+        uf = getattr(self, "_user_front", None)
+        if uf is not None:
+            if a in ("focus_window", "open_app", "open_url") or self._front_id() != uf[1]:
+                self._user_front = None
+            elif a in ("type", "key") and el is None and not self._direct:
+                return (f"NOT done: the window in front ({uf[2] or 'another window'!r}) came to the front while you waited; "
+                        "the user brought it there and it is not the one you were working in. Use focus_window to go back to yours first")
         if a in (*IN_FRONT, "choose") and self._front_id() != self._front:
             # a window came to the front while the model was thinking: never type into the wrong one
             return "NOT done: a different window came to the front. Look at the screen again"
@@ -2136,12 +2153,14 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
         """Hold still while paused. False = give up (stopped, or paused for too long). A pause the user asked for
         ("pause") lasts until "continue" or Stop, up to USER_PAUSE_LIMIT; the time it took does not count against a
         timed task."""
-        t0 = time.time()
+        t0, before = time.time(), (self._front_id() if self.pause_event.is_set() else None)
         while self.pause_event.is_set():
             limit = USER_PAUSE_LIMIT if self.user_paused.is_set() else self.pause_limit
             if self.stop_event.is_set() or time.time() - t0 > limit:
                 return False
             time.sleep(0.03)
+        if before is not None:
+            self._note_user_front(before)
         if self._deadline is not None and time.time() - t0 > 1:
             self._deadline += time.time() - t0
             self.on_timer(self._deadline, self._timed)
@@ -2924,7 +2943,9 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
                     said = True
                     st["outcome_note"] = "covered by the user's yes a moment ago"
                 else:
+                    before = self._front_id()
                     said = True if soft_ok else self.on_confirm(dec, act)
+                    self._note_user_front(before)
                 ok = bool(said)
                 if ok and not soft_ok and not follow:
                     granted[dec.category] = [len(steps), 0]
@@ -2941,10 +2962,10 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
                     steps.append(st)
                     st["unanswered"] = True
                     declined += 1
-                    if declined >= 2 or quick is not None:
-                        result.update(status="unanswered", reason=dec.reason, waiting_step=describe_action(act, target))
-                        break
-                    continue
+                    # the question timed out: the task ends here and the user is told which step waits (21 December 2026:
+                    # going on after 30 minutes of silence led to typing into whatever window the user had in front)
+                    result.update(status="unanswered", reason=dec.reason, waiting_step=describe_action(act, target))
+                    break
                 if not ok:
                     # a no is about this one step, not the end of the task (user, 20 December 2026): the task goes on, with
                     # whatever they said along with it, and only several noes in a row end it

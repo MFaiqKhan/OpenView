@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- When the wait for an answer runs out, the task ends at that step and names it. Before, it went on, a review sent
+  its "done" back, and it typed a command into whatever window the user had in front meanwhile (VS Code).
+- Typing and keys are refused when another window came to the front while OpenView waited (a question, a pause):
+  the user brought it there. OpenView has to focus its own window first.
+- Windows: questions about folders inside the home folder were answered "not in your home folder" (backslash paths).
 - A question nobody answers no longer ends the task: it stays open for 30 minutes (`TANDEM_KEEP_ASKING`, seconds),
   the island counts down in minutes ("Cancel (29:12)"), and Do it, the answer keys, a spoken yes or the phone still
   answer it; the task goes on from that step with everything it knew. After the first minute one desktop

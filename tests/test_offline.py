@@ -1783,7 +1783,8 @@ class SessionTest(unittest.TestCase):
         self.drain(s)
         self.assertEqual(b.did, [])
         self.assertEqual(s.history[-1]["status"], "unanswered")
-        self.assertIn("did not answer", " ".join(brain.seen))
+        self.assertIn("Send", s.history[-1].get("waiting_step", ""))     # the task ends there and names the step that waits
+        self.assertEqual(len(brain.seen), 1)
         self.assertNotIn("the user said no", " ".join(brain.seen))
 
 
@@ -5250,7 +5251,8 @@ class PauseContinueTest(unittest.TestCase):
 
     def test_agent_holds_past_the_takeover_limit_while_paused_by_the_user(self):
         a = types.SimpleNamespace(pause_event=threading.Event(), user_paused=threading.Event(), stop_event=threading.Event(),
-                                  pause_limit=0.2, _deadline=time.time() + 50, _timed=60, on_timer=mock.Mock())
+                                  pause_limit=0.2, _deadline=time.time() + 50, _timed=60, on_timer=mock.Mock(),
+                                  _front_id=lambda: 1, _note_user_front=lambda before: None)
         a.pause_event.set()
         a.user_paused.set()
         threading.Timer(1.2, lambda: (a.user_paused.clear(), a.pause_event.clear())).start()
@@ -5469,3 +5471,29 @@ class KeepAskingTest(unittest.TestCase):
         from tandem.island_art import left_text
         self.assertEqual(left_text(1800), "30:00")
         self.assertEqual(left_text(45), "45")
+
+
+class UnansweredEndsTest(unittest.TestCase):
+    """Real desktop, 21 Dec: a question about running speedup.py waited 30 minutes, nobody answered, the task went on,
+    the done check sent it back, and it typed 'python3 speedup.py' + Return into the user's VS Code."""
+
+    def test_an_unanswered_question_ends_the_task_at_once(self):
+        script = [{"action": "click", "id": 1, "effect": "sends"}, {"action": "click", "id": 2}, {"action": "type", "text": "x"}]
+        a, b, brain, r = run(script, [el(1, "button", "Send"), el(2, "button", "Next")], goal="send the reply",
+                             confirm=lambda d, act: None)
+        self.assertEqual(r["status"], "unanswered")
+        self.assertIn("Send", r["waiting_step"])
+        self.assertEqual(b.did, [])
+
+    def test_no_typing_into_a_window_the_user_brought_forward_while_it_waited(self):
+        b = FakeBackend([el(1, "button", "Send")], ())
+
+        def confirm(d, act):
+            b.front = 99            # the user brings another window (VS Code) to the front while the question is open
+            return True
+        script = [{"action": "click", "id": 1, "effect": "sends"},
+                  {"action": "type", "text": "python3 speedup.py\n"}, {"action": "key", "keys": "Return"}]
+        brain = FakeBrain(script, (), True)
+        r = Agent(b, brain, home=tempfile.mkdtemp(dir=TMP), options=Options(speed="fast"), on_confirm=confirm).run("send the reply")
+        self.assertFalse([x for x in b.did if x[0] in ("type", "key")], b.did)
+        self.assertIn("the user brought it there", "\n".join(brain.seen))
