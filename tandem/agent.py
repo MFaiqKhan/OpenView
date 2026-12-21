@@ -30,7 +30,9 @@ from .teach import LEARN_LINE, TEACH, Teach
 from .elements import above, ends_of, fit, mark_split, name_by_label, open_list, squeezed
 from .sheets import WHOLE, Sheets, parse_ref
 from .office import Documents
-from .safety import ALLOW, BLOCK, CONFIRM, TERMINALS, Decision, Gate, Ledger, asks_to_change, file_work_only, goal_implies, means_move, scan_screen
+from . import files as fileops
+from .brain import tidy
+from .safety import ALLOW, BLOCK, CONFIRM, TERMINALS, Decision, Gate, Ledger, asks_to_change, covered_without_judge, file_work_only, goal_implies, means_move, scan_screen
 from .textedit import keeps_original
 
 DATA = osp.data_dir()
@@ -197,12 +199,17 @@ NOTHING_DONE = re.compile(r"^\s*(nothing|no files?|no changes?)\b[^.:;]{0,40}?\b
 
 
 TIMED = re.compile(r"\bfor\s+(\d+(?:\.\d+)?)\s*(seconds?|secs?|s|minutes?|mins?)\b", re.I)
+# what can be kept up for a time. "Set a timer for 5 minutes" and "book a meeting for 30 minutes" are done when they are done
+KEPT_UP = re.compile(r"\b(play|keep|kept|go on|continue|carry on|stay|scroll|browse|watch|listen|run around|walk|drive|fly|dance|explore|practi[sc]e|build|dig|monitor|repeat|move around|jiggle|look around|do (it|this|that))\w*\b", re.I)
+NOT_KEPT_UP = re.compile(r"\b(timer|alarm|remind(er)?|meeting|event|appointment|book|reserve|schedule|calendar|invite|snooze|mute|record|write|draft|e-?mail|message|recipe|bake|boil|cook|lock|sleep)\w*\b", re.I)
 
 
 def task_seconds(goal: str) -> float | None:
     """How long the user wants something kept up ("play it for 100 seconds", "for 2 minutes"); None if no time is named."""
-    m = TIMED.search(goal or "")
-    if not m:
+    goal = re.sub(r"[\"“][^\"”]*[\"”]", " ", goal or "")            # not what stands in a text to write
+    m = TIMED.search(goal)
+    if not m or not KEPT_UP.search(goal) or NOT_KEPT_UP.search(goal) or \
+            re.match(r"[\s,.;]*(and |, )?(then|after(wards| that)?)\b", goal[m.end():], re.I):      # "... then close it": one step of a longer task
         return None
     n = float(m.group(1)) * (60 if m.group(2).lower().startswith("min") else 1)
     return n if 5 <= n <= 1800 else None
@@ -251,6 +258,8 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
         self.on_status = on_status or (lambda state, text="": None)
         self.on_confirm = on_confirm or (lambda decision, action: False)
         self.on_say = on_say or (lambda text: None)
+        self.on_warn = self.on_say        # what the user must know while it runs ("this task cannot be undone")
+        self.no_undo = False
         self.on_observe = None     # evaluation hook: the text the model is about to get
         self.vault = memory.open_vault()    # long memory: an Obsidian vault, or None
         self._note = None
@@ -1057,6 +1066,17 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
         a = self.b.active_window() if hasattr(self.b, "active_window") else None
         return a["title"] if a else ""
 
+    def _shows(self, title: str, path: str) -> bool:
+        """Is it this file or folder that the window title names, not another one with the same name?"""
+        name = os.path.basename(path.rstrip("/"))
+        before = title[:max(0, title.find(name))].lstrip("* ")
+        if before.endswith(("/", "\\")):                         # Mousepad: "~/Documents/a.txt - Mousepad"
+            return self._abs_path(before + name) == self._abs_path(path)
+        known = self._opened.get(name)
+        if known:
+            return self._abs_path(known) == self._abs_path(path)
+        return len(self._named(name)) <= 1                      # only the name: right if there is just one
+
     def _open_window_of(self, app: str, name: str = "") -> str | None:
         """The newest open window of this app; with a name, only if its title shows that file or folder."""
         for w in reversed(self.b.windows()):
@@ -1122,10 +1142,38 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
             raise ValueError("that spot is under OpenView's own panel; scroll or use the keyboard instead")
         return x, y
 
+    def _middle(self, box) -> tuple[int, int]:
+        """The middle of the part that is on the screen: a long list or a tall page reaches far below its edge, and KDE
+        refuses a pointer outside of the screen ("Invalid position")."""
+        W, H = self.b.screen_size()
+        x, y, w, h = box
+        x0, y0, x1, y1 = max(0, x), max(0, y), min(W, x + w), min(H, y + h)
+        return ((x0 + x1) // 2, (y0 + y1) // 2) if x1 > x0 and y1 > y0 else (x + w // 2, y + h // 2)
+
     def _into_view(self, el, top=False) -> bool:
         return a11y.into_pane(el, self.b.scroll) if el.pane and not el.page else a11y.bring_into_view(el, top=top)
 
+    def _share_again(self, why: str) -> bool:
+        """The screen share ended (the video service restarted, another resolution, or the user ended it before this task)."""
+        try:
+            self.b.share_again()
+            self._rec.event("shared_again", why=why)
+            return True
+        except Exception as e:  # noqa: BLE001
+            self._rec.event("share_failed", why=why, error=str(e)[:200])
+            return False
+
+    def _check_place(self, el):
+        """The model decided from what it saw seconds ago. Is this thing still there, and where?"""
+        was = el.box
+        why = a11y.now_at(el)
+        if why:
+            raise ValueError(f"NOT clicked: {el.role} {el.name!r} changed while you were deciding: {why}. Look at ELEMENTS again")
+        if el.box != was and getattr(self, "_rec", None) is not None:
+            self._rec.event("moved", name=el.name[:80], was=list(was), now=list(el.box))
+
     def _click_el(self, el, count=1, button="left", add=False):
+        self._check_place(el)
         if "offscreen" in el.states and not self._into_view(el):
             raise ValueError("could not scroll to that element; scroll the page and look again")
         if el.role == "check box" and el.box[3] > 60 and not el.page and button == "left" and count == 1 and self._holds_others(el):
@@ -1143,11 +1191,11 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
             self.b.key("Escape")        # a click outside an open list only closes the list
             time.sleep(0.2)
         try:
-            x, y = self._safe_point(*el.center)
+            x, y = self._safe_point(*self._middle(el.box))
         except ValueError:
             if not (el.page and self._into_view(el, top=True)):
                 raise
-            x, y = self._safe_point(*el.center)
+            x, y = self._safe_point(*self._middle(el.box))
         if el.role == "menu" and el.layer == 0 and button == "left" and count == 1 and not el.page:
             had = {(e.name, e.box) for e in self._elements.values()}      # an entry with a submenu: in many programs it opens
             self.b.move(x, y)                                             # under the pointer, and a click closes it again
@@ -1239,6 +1287,9 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
                     "most programs have a dialog, a field or a menu for that")
         canvas = self._canvas if end is None or end.role == "seen text" else None
         was = self._picture(canvas) if canvas else None
+        for e in (el, end):
+            if e is not None:
+                self._check_place(e)
         a, b = self._safe_point(*(el.center if el is not None else self._xy(act))), \
             self._safe_point(*(end.center if end is not None else self._xy({"x": act["to_x"], "y": act["to_y"]})))
         look = lambda: [(e.role, e.name, e.value, e.box, "checked" in e.states) for e in self.b.snapshot()]  # noqa: E731
@@ -1692,11 +1743,12 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
             return f"pressed {keys}" + (self._saved(t_key) if k == "ctrl+s" else "")
         if a == "scroll":
             dy = 5 if act.get("direction", "down") == "down" else -5
-            if el is not None:
-                x, y = el.center
-            else:
-                W, H = self.b.screen_size()
-                x, y = W // 2, H // 2
+            W, H = self.b.screen_size()
+            f = getattr(self.b, "active_window", lambda: None)() or {}
+            front = f.get("g") or f.get("box") or (0, 0, W, H)      # not the middle of the screen: another window can be there
+            x, y = self._middle(el.box if el is not None else front)
+            if not (0 <= x < W and 0 <= y < H):       # it was scrolled out of sight altogether
+                x, y = self._middle(front)
             if want := " ".join(str(act.get("text") or "").lower().split()):
                 return self._scroll_to(want, x, y, 1 if dy > 0 else -1, el.box if el is not None else None)
             self.b.scroll(x, y, dy)
@@ -1728,6 +1780,8 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
                     return f"an empty new document was open already; it is in front now: {blank!r}{note}"
                 if "://" not in arg and (arg or not editor):  # "the text editor" alone means a new document
                     have = self._open_window_of(act.get("app", ""), os.path.basename(arg.rstrip("/")))
+                    if have and arg and osp.is_path(arg) and not self._shows(have, arg):
+                        have = None
                     if have and self.b.name == "desktop" and self.b.focus_window(have):
                         return f"it was already open; the window in front is now {have!r}"
                 self.launcher(act.get("app", ""), *( [arg] if arg else [] ))
@@ -1749,13 +1803,21 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
             return f"started {act.get('app')} but no new window appeared yet; " + \
                 ("a window of the user is in front, which you may not see" if self._front_hidden() else f"the window in front is {self._front_title()!r}")
         if a == "focus_window":
-            title = act.get("window", "").strip(" '\"")
-            fn = getattr(self.b, "raise_window", None) or getattr(self.b, "focus_window", None)
+            title = str(act.get("window") or "").strip(" '\"")
             t = title.lower()
-            hit = next((w["title"] for k in ("title", "app", "cls") for w in reversed(self.b.windows())
-                        if t and t in (w.get(k) or "").lower() and not self._is_hidden(w)), None)
-            ok = fn(hit) if fn and hit else False   # a hidden window is never brought to the front
-            return f"focused window {title!r}" if ok else f"error: no window titled like {title!r}"
+            shown = [w for w in reversed(self.b.windows()) if not self._is_hidden(w)]      # a hidden window is never brought to the front
+            hit = next((w for k in ("title", "app", "cls") for w in shown if t and t in (w.get(k) or "").lower()), None)
+            if hit is None:
+                names = list(dict.fromkeys((w["title"] or w.get("app") or "")[:60] for w in shown))[:8]
+                return f"error: no window titled like {title!r}" + (f". Open windows: {'; '.join(map(repr, filter(None, names)))}" if any(names) else ". No window is open")
+            if hasattr(self.b, "raise_window"):
+                ok = self.b.raise_window(hit["title"])
+            elif not hasattr(self.b, "focus_window"):
+                ok = False
+            else:                            # by its number: two windows may have the same title
+                ok = self.b.focus_window(hit["title"], wid=hit["id"]) if hit.get("id") is not None else self.b.focus_window(hit["title"])
+            return f"focused window {title!r}" if ok else \
+                f"error: the window {hit['title'][:60]!r} is open, but it did not come to the front. A dialog may hold the front: look at the screen, or use key alt+Tab"
         if a == "show":
             if self.o.mode == "drive" and not self.teaching and not ASKS_TO_SHOW.search(self.ledger.text):
                 return "NOT done: show only draws for the user. It tells you nothing, and GOAL does not ask for it. All you can know about the screen is in ELEMENTS"
@@ -1995,7 +2057,8 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
             dirty = self._unsaved()
             if dirty:
                 return f"there are unsaved changes in {dirty[-1]!r}"
-        if self.rewind is not None and FILE_GOAL.search(goal) and not self._sent and self._front_kind() != "browser" and not self.rewind.changes(0):
+        if self.rewind is not None and FILE_GOAL.search(goal) and not self._sent and self._front_kind() != "browser" and \
+                not (hasattr(self.rewind, "skipped") and self.rewind.skipped()) and not self.rewind.changes(0):
             return "no file or folder has changed since the task started"
         return ""
 
@@ -2389,7 +2452,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
                 self.vault = None
                 if self.brain is not None:
                     self.brain.memory = False
-                self.on_say(f"I cannot write to the memory vault, so I work without it this time: {e}")
+                self.on_warn(f"I cannot write to the memory vault, so I work without it this time: {e}")
 
     def run(self, goal: str, sid: str | None = None) -> dict:
         sid = sid or time.strftime("%Y%m%d-%H%M%S-") + secrets.token_hex(2)
@@ -2417,8 +2480,12 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
                 rec.event("snapshot", **snap)
             except Exception as e:  # noqa: BLE001
                 rec.event("snapshot_error", error=str(e))
-                self.on_say("I could not make a restore point, so this task cannot be undone.")
-                self.rewind = None
+                self.on_warn("I could not make a restore point, so this task cannot be undone.")
+                self.rewind, self.no_undo = None, True
+            left = self.rewind.skipped() if hasattr(self.rewind, "skipped") else []
+            if left and quick is None:
+                names = " and ".join(os.path.basename(r["root"].rstrip("/\\")) or r["root"] for r in left[:3])
+                self.on_warn(f"I cannot undo what I change in {names}: {left[0].get('why')}.")
         history: list[str] = []
         planned_for, t, claimed = 0, 0.0, None
         self.brain.finds = self._finder() is not None
@@ -2443,7 +2510,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
         confirmations = []
         granted: dict[str, list] = {}     # category -> [step of the user's yes, times reused]: a program's own "are you sure?"
         declined = 0
-        gave_up = False
+        gave_up, bad = False, 0
         watch = time.time() + HAND_GRACE      # from here on a moving mouse means: the user takes over. The hand may still be busy at the very start
         more, known, at, words, went_well = [], {}, None, 0, False   # steps the model sent along, the elements it saw then, and did the last step work?
         for step in range(1, limit + 1):
@@ -2470,6 +2537,10 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
                 break
             if self.b.locked():
                 result["status"] = "screen-locked"
+                break
+            lost = self.b.share_lost()
+            if lost and (lost == "stopped" and step > 1 or not self._share_again(lost)):      # "stopped" was the user: not again within this task
+                result["status"] = "share-stopped"
                 break
             heard_before = len(self.extra_user_text)
             self._tell_when(history)
@@ -2523,7 +2594,11 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
                     obs, img, frame_before, shown = self.observe(history, goal, checks, want_image=want_img)
                 except Exception:  # noqa: BLE001  (a window closed while it was being read)
                     time.sleep(0.5)
-                    obs, img, frame_before, shown = self.observe(history, goal, checks, want_image=want_img)
+                    try:
+                        obs, img, frame_before, shown = self.observe(history, goal, checks, want_image=want_img)
+                    except Exception:  # noqa: BLE001  once more, for a program that is just closing
+                        time.sleep(1.5)
+                        obs, img, frame_before, shown = self.observe(history, goal, checks, want_image=want_img)
                 if waiting and fine and len(self.extra_user_text) == words:
                     carried = self._carry(waiting[0], known, at)
                 if waiting and carried is None:   # the screen is not what the model expected: it looks again
@@ -2544,6 +2619,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
                             rec.event("answer_dropped", why="the user spoke or stopped while the model was thinking")
                             continue        # the top of the loop knows what to do: stop, or look and decide again
                         act, tdec, raw = said
+                        act = tidy(act)
                         known, at, words = dict(self._elements), self._front, heard_before
                         more = [x for x in act.pop("more", None) or [] if isinstance(x, dict)]
                 except Exception as e:
@@ -2554,6 +2630,16 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
                 if plan is not None and not plan.taken:
                     late, tplan = self._planned(plan, 6.0 if act.get("action") == "done" else 1.5 if step == 1 else 0.0)
                     checks = result["checks"] = late or checks
+            if quick is None and act.get("thought") == "unparseable reply":      # never a question for the user
+                rec.event("bad_reply", said=str(act.get("question") or "")[:200])
+                bad += 1
+                if bad >= 3:
+                    result.update(status="model-error", error="the model did not give an answer that can be used, three times in a row")
+                    break
+                history.append("(your last reply was not one JSON object, so nothing was done. Reply again with exactly one action as JSON)")
+                more, changed_last = [], True
+                continue
+            bad = 0
             self._why[len(history) + 1] = str(act.get("thought") or "")
             if quick is None and act.get("action") not in ("done", "ask", "show", "wait") and (self._took or self._hand_took(watch)):     # the mouse was moved while the model was thinking: what it decided does not count any more
                 if not self._let_go(step):
@@ -2585,7 +2671,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
             for k in ("path", "to", "files"):
                 if act.get(k):
                     act[k] = [self._own_home(str(x)) for x in act[k]] if isinstance(act[k], list) else self._own_home(str(act[k]))
-            if a == "copy_files" and means_move(self.ledger.text):
+            if a == "copy_files" and means_move(self.ledger.text) and not fileops.ending(os.path.basename(str(act.get("to") or "").rstrip("/"))):
                 self._repairs.append({"action": "copy_files", "used": "move_files, the user said move"})
                 a = act["action"] = "move_files"
             if a == "open_app" and (act.get("app") or "").lower().strip() in APP_CLASSES["browser"][0]:
@@ -2650,8 +2736,9 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
                     changed_last = True
                     continue
             if a == "ask":
-                self.on_say(act.get("question", ""))
-                result.update(status="asked", question=act.get("question", ""))
+                question = str(act.get("question") or "").strip() or "I am stuck here. What should I do?"
+                self.on_say(question)
+                result.update(status="asked", question=question)
                 rec.event("step", **st)
                 steps.append(st)
                 break
@@ -2904,7 +2991,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
                             plain = dec.reason.split(", which you did not")[0]   # the judge must not be told the answer
                             asked, why, tj = self.brain.judge(self.ledger.text, f"{what} ({plain})")
                             # the rule was only a guess from the user's wording, and the action can be undone
-                            soft_ok = dec.soft and asked and self.rewind is not None
+                            soft_ok = dec.soft and asked and self.rewind is not None and not (hasattr(self.rewind, "skipped") and self.rewind.skipped())
                         st["judge"] = {"asked": asked, "why": why, "s": round(tj, 2)}
                         if dec.category in ("purchase", "delete-permanent") and not goal_implies(dec.category, self.ledger.text):
                             asked = False  # cannot be undone: the user's own words must say it too
@@ -2916,6 +3003,9 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
                             dec.reason += " - you did not ask for this"
                     except Exception as e:  # noqa: BLE001
                         st["judge"] = {"error": str(e)}
+                if quick is None and not dec.not_asked and "asked" not in (st.get("judge") or {}) and dec.category in WEIGHTY \
+                        and not covered_without_judge(dec.category, act, target, self.ledger.text):
+                    dec.unsure = True         # no second opinion (a busy service): full access must not take that for a yes
                 title = (front or {}).get("title") or ""
                 if dec.category in ("egress", "credentials") and a not in ("click", "double_click") and (st.get("judge") or {}).get("asked") is False:
                     # people say yes to the third question in a row: what the task does not need does not become a yes/no question at all
@@ -2936,7 +3026,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
                         dec.shows = self._on_the_form(target or self._focused)
                 g = granted.get(dec.category)
                 follow = (g is not None and dec.category in FOLLOW_UP_YES and len(steps) - g[0] <= 3 and g[1] < 2
-                          and not dec.not_asked)
+                          and not dec.not_asked and (a in ("click", "double_click") or a == "key" and (act.get("keys") or "").lower() in ("return", "enter", "space", "y")))
                 if follow:
                     # the user said yes to this deletion a moment ago; this is the program asking to confirm the same thing
                     g[1] += 1
@@ -2989,7 +3079,10 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
                 if dec.category == "egress" and self.gate.last_flow:
                     self.gate.flow_ok.add(self.gate.last_flow)    # one yes per file and page, not one per field
                 if self.rewind is not None and dec.category in ("delete", "delete-permanent", "command"):
-                    rec.event("snapshot", **self.rewind.snapshot(f"before step {step}"))
+                    try:
+                        rec.event("snapshot", **self.rewind.snapshot(f"before step {step}"))
+                    except Exception as e:  # noqa: BLE001  the one from the start is still there
+                        rec.event("snapshot_error", error=str(e))
             # ---- act ----
             if quick is None and (self.pause_event.is_set() or len(self.extra_user_text) != heard_before):   # they spoke during the second opinion or the question
                 if not self._wait_if_paused():
@@ -3020,7 +3113,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
                         time.sleep(0.05)
                     outcome = self.execute(act)
             except Exception as e:  # noqa: BLE001
-                outcome = f"error: {e}"
+                outcome = str(e) if str(e).startswith("NOT ") else f"error: {e}"
             finally:
                 self.b.hands_busy(False)
             self._direct = False
@@ -3064,7 +3157,10 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Compose):
                         break
             if quick is not None and not outcome.startswith(("NOT", "error")):
                 said = quick.get("said") or f"Clicked {target.name if target is not None else 'it'}."
-                result.update(status="done-quick", summary=said + ("" if changed or a == "open_app" else " Nothing changed on the screen."))
+                if outcome.startswith("nothing to do"):
+                    said = outcome[:1].upper() + outcome[1:] + "."
+                on_screen = a not in ("open_app", "move_files", "copy_files", "rename_file", "make_folder", "write_file", "take_back")
+                result.update(status="done-quick", summary=said + (" Nothing changed on the screen." if on_screen and not changed else ""))
                 break
             if quick is not None:
                 quick, plan = None, self._start(goal)
@@ -3296,6 +3392,7 @@ FOLDERS = ("Documents", "Downloads", "Pictures", "Desktop", "Music", "Videos")
 # a yes to one of these also covers the program's own "are you sure?" for it in the next few steps
 CHROMIUM_APPS = ("chrome", "chromium", "msedge", "microsoft-edge", "brave", "vivaldi", "opera")
 FOLLOW_UP_YES = ("delete", "delete-permanent")
+WEIGHTY = ("purchase", "send", "share-data", "consent", "delete-permanent", "delete", "credentials", "egress", "command", "settings")   # without a second opinion the task itself must name these
 MANY_ITEMS = re.compile(r"\b(everything|all (the )?(items|things|of (it|them))|each (item|thing)|list|items)\b", re.I)
 SEVERAL_TIMES = re.compile(r"\b(both|each|every|twice|separate(ly)?|one by one)\b|\b(two|three|four|five|several|[2-9])\s+(\w+\s+)?"
                            r"(orders|bookings|forms|messages|e-?mails|reports|requests|entries|times|sign-?ups|registrations)\b", re.I)

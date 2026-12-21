@@ -10,6 +10,7 @@ over on the phone's picture too.
 """
 from __future__ import annotations
 
+import hashlib
 import hmac
 import ipaddress
 import json
@@ -296,10 +297,32 @@ class Phone:
             session.overlay = Mirror(session.overlay, self.hub)
         self._stt = stt
         self._stt_lock = threading.Lock()
-        self._bad: dict[str, list[float]] = {}
+        self._bad: dict[str, dict[str, float]] = {}      # address -> the wrong keys it sent (their hash) and when
+        self._pair_seen = self._pair_time()
+        self._talk = 0
         self._shot: tuple[float, bytes] = (0.0, b"")
         self.httpd: ThreadingHTTPServer | None = None
         self.seen: set[str] = set()                       # phones that came in, by address
+
+    @staticmethod
+    def _pair_time() -> int:
+        try:
+            return PAIR.stat().st_mtime_ns
+        except OSError:
+            return 0
+
+    def _key(self) -> str:
+        """The key phones need now. "New code" writes a new one while OpenView runs: a lost phone must be out at once."""
+        t = self._pair_time()
+        if t and t != self._pair_seen:
+            self._pair_seen = t
+            new = pairing()
+            if new["key"] != self.pair["key"]:
+                self.pair = {**new, "port": self.pair["port"]}
+                self._bad.clear()
+                self.seen.clear()
+                self.log("New pairing code: phones paired before are out.")
+        return self.pair["key"]
 
     # what the API does -------------------------------------------------------
     def task(self, text: str):
@@ -316,9 +339,21 @@ class Phone:
         """The phone's talk button is down: pause the running task, as speaking to the computer does."""
         from .voice import Speech
         self.session.events.put(Speech("start", t=time.time()))
+        self._talk += 1
+        mine = self._talk
+
+        def lost():
+            """The phone went away before its words came: the task it paused must not wait for them."""
+            if self._talk == mine:
+                now = time.time()
+                self.session.events.put(Speech("final", "", now, now))
+        t = threading.Timer(90, lost)            # the task itself gives up after 120 s of pause
+        t.daemon = True
+        t.start()
 
     def voice(self, data: bytes) -> str:
         from .voice import Speech, transcribe
+        self._talk += 1
         try:
             audio = decode_audio(data)
             if len(audio) < 16000 * 0.3:
@@ -435,12 +470,13 @@ class Phone:
         if not local_client(ip):
             return "only devices on your own network"
         now = time.time()
-        tries = [t for t in self._bad.get(ip, []) if now - t < LOCK_SECONDS]
-        self._bad[ip] = tries
+        right = self._key()
+        # by key, not by request: an unpaired phone that keeps asking with its one old key guesses nothing
+        tries = self._bad[ip] = {k: t for k, t in self._bad.get(ip, {}).items() if now - t < LOCK_SECONDS}
         if len(tries) >= BAD_TRIES:
             return "too many wrong keys; wait ten minutes"
-        if not key or not hmac.compare_digest(key.encode(), self.pair["key"].encode()):
-            tries.append(now)
+        if not key or not hmac.compare_digest(key.encode(), right.encode()):
+            tries.setdefault(hashlib.sha256((key or "").encode()).hexdigest(), now)
             return "not paired: scan the QR code on the computer again"
         if ip not in self.seen:
             self.seen.add(ip)

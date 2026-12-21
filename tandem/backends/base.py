@@ -68,6 +68,13 @@ class Backend:
         self.glide = MOUSE_SPEEDS.get((speed or "fast").lower(), MOUSE_SPEEDS["fast"])
         return self
 
+    def share_lost(self) -> str:
+        """Does the picture of the screen no longer come? "stopped" (the user ended the share), "broken" or ""."""
+        return ""
+
+    def share_again(self):
+        pass
+
     def glide_for(self, steps: int, duration: float) -> tuple[int, float]:
         """A move asked for without a path of its own glides at the chosen mouse speed."""
         return (steps, duration) if steps != 1 or duration else self.glide

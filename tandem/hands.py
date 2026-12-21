@@ -13,13 +13,14 @@ from . import files as fileops
 from . import osp
 from .elements import open_list
 from .osp import os
-from .textedit import closest_line, find_all, line_changes, line_span, pick_option, to_append, whole_words
+from .textedit import closest_line, find_all, line_changes, line_span, pick_option, real_breaks, to_append, whole_words
 
 TRASH = "the trash"
 EDITOR_CLASSES = ("mousepad", "kate", "kwrite", "notepad")
 FILES_CLASSES = ("dolphin", "nautilus", "thunar", "explorer.exe")
 ENCODINGS = ("utf-8", "cp1252", "utf-16") if osp.WINDOWS else ("utf-8",)   # what Notepad may save a file in
-EVERYWHERE = re.compile(r"\b(every(where)?|all|each|both|throughout)\b", re.I)
+# about places in a text. "All" and "every" alone are not: "fix the date in every open file, then add Bob" names no place
+EVERYWHERE = re.compile(r"\b(everywhere|throughout|(every|each|all|both)( the| of the)? (places?|occurrences?|instances?|mentions?|times?|spots?))\b", re.I)
 
 
 class Hands:
@@ -174,7 +175,9 @@ class Hands:
         new_name = None
         if dest is not None and not os.path.isdir(dest):
             parent, last = os.path.split(dest)
-            if len(files) == 1 and os.path.isdir(parent) and ("." in last or os.path.isdir(files[0])) and last != os.path.basename(files[0]):
+            folder_meant = str(to).rstrip().endswith(("/", "\\"))
+            if len(files) == 1 and os.path.isdir(parent) and not folder_meant and last != os.path.basename(files[0]) and (
+                    os.path.isdir(files[0]) or (e := os.path.splitext(last)[1]) and (e.lower() == os.path.splitext(files[0])[1].lower() or fileops.ending(last))):
                 dest, new_name = parent, last      # "copy a.txt to b.txt"
             elif len(files) == 1 and last == os.path.basename(files[0]) and os.path.isdir(parent):
                 dest = parent
@@ -187,12 +190,18 @@ class Hands:
             return f"NOT done: {self._short(dest)}/{new_name} already exists; nothing was moved or overwritten{how}"
         done, word = [], "moved" if move else "copied"
         if dest is not None:
+            same = [os.path.basename(f) for f in files]
+            twice = sorted({n for n in same if same.count(n) > 1})
+            if twice:       # the second would take the place of the first
+                return (f"NOT done: more than one of these files is called {', '.join(twice)[:120]}. Nothing was {word}. "
+                        "Do them one at a time, each with a new name as its target")
             here = [f for f in files if os.path.dirname(f) == dest]
             if here and new_name:
-                return self._rename({"path": here[0], "name": new_name}) if move else self._duplicate(here[0], new_name)
+                return self._instead(os.path.join(dest, new_name), lambda: self._rename({"path": here[0], "name": new_name}) if move
+                                     else self._duplicate(here[0], new_name))
             files = [f for f in files if f not in here]
             if not files:
-                return f"nothing to do: {', '.join(os.path.basename(f) for f in here)} already in {to}"
+                return f"nothing to do: {', '.join(os.path.basename(f) for f in here)} {'is' if len(here) == 1 else 'are'} already in {to}"
             taken = [n for n in (new_name or os.path.basename(f) for f in files) if os.path.lexists(os.path.join(dest, n))]
             if taken and not swap:
                 return f"NOT done: {self._short(dest)} already has {', '.join(taken)[:150]}. Nothing was moved or overwritten{how}"
@@ -207,10 +216,18 @@ class Hands:
                         self._gone.add(f)
                     else:
                         target = os.path.join(dest, new_name or os.path.basename(f))
+                        old = None
                         if swap and os.path.lexists(target):
-                            self._binned[target] = fileops.trash(target)
+                            old = self._binned[target] = fileops.trash(target)
+                        try:
+                            (fileops.move if move else fileops.copy)(f, target)
+                        except OSError:
+                            if old and not os.path.lexists(target):       # the new one did not come: the old one goes back
+                                fileops.untrash(old, target)
+                                self._binned.pop(target, None)
+                            raise
+                        if target in self._binned and swap:
                             replaced.append(os.path.basename(target))
-                        (fileops.move if move else fileops.copy)(f, target)
                         if move:
                             self._gone.add(f)
                             self._landed[f] = target
@@ -268,6 +285,24 @@ class Hands:
         if dest is None:
             return f"moved {len(done)} to the trash: {', '.join(done)[:300]}. They are gone from their folder"
         return f"{word} {len(done)}: {', '.join(done)[:300]} to {to}. They are there now" + ("" if move else "; the originals stay")
+
+    def _instead(self, target: str, do) -> str:
+        """Do something that makes `target`; a file that stands there (replace = true, checked before) goes to the trash first."""
+        if not os.path.lexists(target):
+            return do()
+        if os.path.isdir(target):
+            return f"NOT done: {self._short(target)} is a folder; OpenView does not replace whole folders"
+        try:
+            old = self._binned[target] = fileops.trash(target)
+        except OSError as e:
+            return f"error: {os.path.basename(target)} could not be put in the trash ({e.strerror or e})"
+        said = do()
+        if os.path.lexists(target):
+            return said + " (the old one went to the trash)"
+        if old:
+            fileops.untrash(old, target)
+            self._binned.pop(target, None)
+        return said
 
     def _take_back(self, act: dict) -> str:
         """Out of the trash again: only what OpenView itself put there during this task. The rest of the trash is the user's."""
@@ -333,15 +368,17 @@ class Hands:
         folder, name = os.path.dirname(old), os.path.basename(str(act.get("name") or "").strip().strip("'\"").rstrip("/"))
         if not name:
             return "error: give the new name"
-        stem, ext = os.path.splitext(os.path.basename(old))
-        if ext and not re.fullmatch(r"\.\w{1,5}", os.path.splitext(name)[1]) and os.path.isfile(old):
+        ext = fileops.ending(os.path.basename(old)) or os.path.splitext(old)[1]
+        if ext and os.path.isfile(old) and not name.lower().endswith(ext.lower()) and not fileops.ending(name):
             name += ext
-        if os.path.exists(os.path.join(folder, name)):
+        new = os.path.join(folder, name)
+        capitals = name != os.path.basename(old) and name.lower() == os.path.basename(old).lower() and os.path.exists(new) and os.path.samefile(old, new)
+        if os.path.lexists(new) and not capitals:     # Windows: "Notes.txt" and "notes.txt" are one file, and may be renamed all the same
             return f"NOT done: {self._short(folder)}/{name} already exists"
         heard, t0 = len(self.extra_user_text), time.time()
         if self.o.file_ops == "direct":
             try:
-                fileops.move(old, os.path.join(folder, name))
+                os.rename(old, new) if capitals else fileops.move(old, new)
                 self._gone.add(old)
             except OSError as e:
                 return f"error: not renamed ({e.strerror or e})"
@@ -356,9 +393,13 @@ class Hands:
             self.b.type_text(name)
             self.b.key("Return")
         t = time.time()
-        while time.time() - t < 4 and not (os.path.exists(os.path.join(folder, name)) and not os.path.lexists(old)):
+
+        def renamed():
+            there = os.listdir(folder)
+            return name in there and os.path.basename(old) not in there
+        while time.time() - t < 4 and not renamed():
             time.sleep(0.1)
-        if os.path.exists(os.path.join(folder, name)) and not os.path.lexists(old):
+        if renamed():
             self._landed[old] = os.path.join(folder, name)
             self._landed.pop(os.path.join(folder, name), None)
             more = re.search(r"\b(files|photos|pictures|images|documents|notes|all|each|every|both|two|three|four|five)\b", self.ledger.text, re.I)
@@ -568,7 +609,7 @@ class Hands:
     # ---------------- text editor ----------------
     def _write_file(self, act: dict) -> str:
         """A new text file in one go: an empty document, the text, the name."""
-        path, text = self._abs_path(act.get("path")), str(act.get("text") or "").replace("\\n", "\n")
+        path, text = self._abs_path(act.get("path")), real_breaks(str(act.get("text") or ""), self._small())
         if not text.strip():
             return "error: give the whole text of the file"
         if os.path.isdir(path):
@@ -605,6 +646,11 @@ class Hands:
         said = self._save_as({"path": path})
         return f"wrote and saved {self._short(path)}" if said.startswith("saved as") else said
 
+    def _small(self) -> bool:
+        """The small model on this computer: its known slips are repaired, a better model's words are taken as they are."""
+        from .brain import Brain
+        return type(self.brain) is Brain
+
     def _editor_area(self):
         """(text area element, its full text) of the text editor in front, or of the only other one open."""
         if self._front_kind() != "editor":
@@ -634,7 +680,7 @@ class Hands:
         el, full = self._editor_area()
         if el is None:
             return 'error: no text file is open. Open it first: {"action": "open_app", "app": "text editor", "text": "<its path>"}'
-        old, new = str(act.get("old") or ""), str(act.get("new") or "").replace("\\n", "\n")
+        old, new = str(act.get("old") or ""), real_breaks(str(act.get("new") or ""), self._small())
         if old == new:
             return 'error: "old" and "new" are the same, so nothing would change. Give the text as it stands now and the text that should replace it'
         if not full.strip() or not old.strip():
@@ -673,7 +719,7 @@ class Hands:
         el, full = self._editor_area()
         if el is None:
             return 'error: no text file is open. Open it first: {"action": "open_app", "app": "text editor", "text": "<its path>"}'
-        text = str(act.get("text") or "")
+        text = real_breaks(str(act.get("text") or ""), self._small())
         if not text.strip():
             return "error: give the text to add"
         if full.rstrip().endswith("\n" + text.strip()):

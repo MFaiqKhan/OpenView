@@ -234,7 +234,7 @@ try:
     tab.shot("phone-4-working.png")
     t_stop = time.time()
     tab.js("document.getElementById('stop').click()")
-    stopped = wait(lambda: not s.running(), 15)
+    stopped = wait(lambda: not s.running() and s.history[-1]["goal"].startswith("count"), 15)
     check("'Stop' on the phone ends the task", stopped and s.history[-1]["status"] == "stopped",
           f"{time.time() - t_stop:.2f} s, {s.history[-1]['status'] if s.history else None}")
     check("the phone never got the key or the screen without the key",

@@ -20,13 +20,16 @@ from .agent import DATA, Agent, Options, Recorder, describe_action
 from .brain import NO_MODEL
 from .donecheck import describe
 from .rewind import Rewind, prune
+from .safety import NOT_WANTED
 from .teach import CLEAR, NEXT
 from .voice import HOLD, NO, RESUME, STOP, YES, Speech, strip_wake
 
 UNDO = re.compile(r"^\s*(please\s+)?(undo( that| it| this| everything)?|rewind( that| it)?|put (it|that|everything) back|revert( that| it)?)\b[\s.!]*$", re.I)
-QUIT = re.compile(r"^\s*(quit|exit|goodbye|good bye|go to sleep)\b[\s.!]*$", re.I)
+QUIT = re.compile(r"^\s*((quit|exit|close)( (openview|yourself))|quit|exit|goodbye|good bye|go to sleep|turn yourself off)\b[\s.!]*$", re.I)
 # C3: the only things that may start before the sentence is finished; opening an app changes nothing
 EARLY = re.compile(r"\b(?:open|start|launch)\s+(?:up\s+)?(?:the\s+|my\s+|a\s+)?(text editor|browser|web browser|file manager|files)\b", re.I)
+
+OPENS = re.compile(r"^\s*(please\s+)?(open|start|launch)\s+(up\s+)?(the\s+|my\s+|a\s+)?[\w.-]+(\s+[\w.-]+)?[\s.!]*$", re.I)
 
 
 # a sentence that reads like a correction of running work; "right" is how "write" often arrives
@@ -42,12 +45,20 @@ POINTS_BACK = re.compile(r"\b(it|that|this|them|those|instead|actually|rather|al
 # what "trust my words" may do without a question when the task names it
 TRUSTED = {"send", "delete", "open-link", "replace", "move", "open-file", "edit-file"}
 # with "trust my words", clicks of these kinds need no question (unless the button says pay, order, delete, sign up ...)
-CLICKS = ("click", "double_click", "right_click")
+CLICKS = ("click", "double_click", "right_click", "drag")
+# buttons that give, join or tell people something without a word like "send" on them
+GIVES = re.compile(r"\b(donate|bid|withdraw|follow|invite|accept (the )?(invit\w+|offer|quote)|go live|(re)?tweet|repost|merge|rsvp|deactivate|uninstall|share|message|call)\b", re.I)
 CLICK_TRUSTED = {"send", "blind-click", "open-link"}
 # words that say nothing about which task is meant
 COMMON = {"the", "and", "but", "not", "instead", "write", "right", "type", "make", "put", "save", "add", "use", "change", "open",
           "delete", "remove", "word", "words", "text", "file", "with", "without", "into", "for", "that", "this", "please", "also",
           "actually", "rather", "mean", "meant", "just", "only", "then", "now", "too", "editor", "new", "one", "other", "same"}
+# an answer that says no, and what may follow a plain no without being a wish of its own
+SAYS_NO = re.compile(r"^\s*((no|nope|cancel|never mind|nevermind)\b[\s,.;:!-]*)+", re.I)
+DECLINES = re.compile(r"^\s*(please\s+)?(don['’]?t|do not)\s*([.!,]|$|(do|send|post|click|press|pay|buy|order|delete|remove|run|submit|share|"
+                      r"open|move|overwrite|replace|reply|book|type|use|touch|publish|install|close)\b)", re.I)
+NO_MORE = re.compile(r"^\W*((thanks?|thank you|that['’]?s (all|fine|okay|ok|it)|it['’]?s (fine|okay|ok)|not now|leave (it|that)|forget (it|that)|no need|"
+                     r"please|(don['’]?t|do not)( (do|send|click|press|run|post|open|delete|touch) (it|that|this))?)\W*)*$", re.I)
 CHAT = re.compile(r"\?\s*$|\b(you|your|we|us|i'm|i'll|i am|i was|he|she|they|mum|mom|dad|dinner|lunch|tv|phone)\b", re.I)
 
 
@@ -110,15 +121,19 @@ class Session:
         self.result: dict | None = None
         self.history: list[dict] = []
         self.last_rewind: Rewind | None = None
+        self.trouble = ""             # what did not start ("I cannot listen ..."): said instead of the greeting
+        self._mic_problem = ""
         self.follow_up: tuple[str, str, float, bool] | None = None   # goal, question, until, only a yes or no answers it
         self.awake_until = 0.0
         self.goes_on_until = 0.0         # after "scroll down" a short "and click the first one" needs no "OpenView"
         self._awaiting = False
+        self._asked_at = 0.0             # when the open question was asked: words from before it do not answer it
         self._doing, self._said_busy = "", False
         self._voice_answer: bool | None = None
         self._early_app: str | None = None
         self._taken_over = False
-        self._unclear: list[tuple] = []  # (words, task, answer): the model is thinking about whether they were meant for OpenView
+        self._unclear: list[tuple] = []  # (words, task, answer, open question): the model is thinking about whether they were meant for OpenView
+        self._sids: set[str] = set()
         self._talking = False            # somebody is speaking right now
         self._cut_in = False             # the user began to speak while a task was running
         self.queue: list[str] = []       # new tasks said while one was running, done one after another
@@ -228,6 +243,12 @@ class Session:
 
     def _meter(self):
         """Show how loud the microphone is, so that a silent one is seen at once."""
+        problem = getattr(getattr(self.listener, "mic", None), "problem", "")
+        problem = problem if isinstance(problem, str) else ""
+        if problem != self._mic_problem and not self.running():
+            self._mic_problem = problem
+            self.rec.event("microphone", problem=problem)
+            self.show("idle", problem or "The microphone is back.")
         level = getattr(self.listener, "level", None)
         if self.overlay is None or level is None or time.time() - self._metered < 0.15:
             return
@@ -243,7 +264,7 @@ class Session:
             self.show("idle", "The microphone is silent. Is it muted, or is another input the right one?")
 
     def run(self, until=None):
-        self.show("idle", 'Say "OpenView, ..." and what you need.')
+        self.show("idle", self.trouble or 'Say "OpenView, ..." and what you need.')
         while not self.quit.is_set() and not (until and until()):
             self._meter()
             ev = self._next(0.05)
@@ -252,10 +273,11 @@ class Session:
             if ev is None:
                 continue
             if ev.kind == "eof":
-                while self.running():
-                    time.sleep(0.1)
-                if self.result is not None:
-                    self._finish()
+                while self.running() or self.result is not None:     # also the tasks still in the queue
+                    if self.running():
+                        time.sleep(0.1)
+                    else:
+                        self._finish()
                 break
             self.handle(ev)
         self.close()
@@ -281,7 +303,7 @@ class Session:
                 # a yes is a press of Do it, its key, or the spoken word: typed text could come from anywhere
                 self.show("waiting", "Typed words do not say yes. Press Do it, or say “yes”.")
                 return
-            self._answer(text)
+            self._answer(text, sure=True)
             return
         now = time.time()
         self.marks["speech_end"] = now
@@ -369,40 +391,101 @@ class Session:
             if self.overlay is not None:
                 self.overlay.send(heard=ev.text)
         if self._awaiting:
-            self._answer(ev.text)
+            began = self.marks.get("speech_start", ev.t_end) if ev.t > ev.t_end else ev.t_end      # typed words begin and end at once
+            if ev.t_end and began < self._asked_at:
+                self._from_before(ev.text)
+            else:
+                self._answer(ev.text)
         elif self.running():
             self._while_running(ev.text)
         else:
             self._while_idle(ev.text)
 
-    def _answer(self, text: str):
+    def _from_before(self, text: str):
+        """Words that somebody began to say before the open question was there: they cannot be its answer. A yes to
+        the question before it must not approve this one."""
         _, rest = strip_wake(text)
-        if HOLD.match(rest):
+        self.rec.event("not_an_answer", text=rest, why="began before the question")
+        if STOP.match(rest):
+            self._answer(text)               # stopping is never wrong
+        elif not rest or YES.match(rest) or NO.match(rest) and NO_MORE.match(SAYS_NO.sub("", rest)):
+            if rest:
+                self.show("waiting", "That came before this question. Say yes or no.")
+        else:
+            self._while_running(text)
+
+    def _answer(self, text: str, sure: bool = False):
+        """Words while a question is open. sure: typed for OpenView, not heard in the room."""
+        wake, rest = strip_wake(text)
+        sure = sure or wake
+        if not rest:
+            return
+        if STOP.match(rest):
+            self._voice_answer = False
+            if not NO.match(rest) or re.search(r"\b(stop|abort)\b", rest, re.I):
+                # "stop" ends the task also while a question is open (21 December 2026: it only declined the step);
+                # "cancel" or "never mind" decline just this step
+                self.stop_task("voice")
+            return
+        if YES.match(rest):
+            self._voice_answer = True
+            return
+        if HOLD.match(rest) or RESUME.match(rest):       # "go on" is not clearly a yes to this step, and no refusal either
             self.show("waiting", "The question waits. Say yes or no when you are ready.")
             return
-        if NO.match(rest) or STOP.match(rest):
+        if sure and QUIT.match(rest):
             self._voice_answer = False
-            more = NO.sub("", rest, count=1).strip(" ,.;:-") if NO.match(rest) and not STOP.match(rest) else ""
-            if len(more.split()) >= 2:       # "no, put the link in post 5": not this step, and these words join the task
-                self._join(more)
-        elif YES.match(rest):
-            self._voice_answer = True
-        elif rest.strip() and self.running():
+            self._quit_now()
+            return
+        no = SAYS_NO.match(rest)
+        more = rest[no.end():].strip(" ,.;:-") if no else rest
+        if NO_MORE.match(more):
+            self._voice_answer = False
+            return
+        if no or DECLINES.match(rest) or sure or self._plainly_for_us(rest):
             # other words instead of yes or no: not this step; what they say is how the task goes on. 20 December 2026:
-            # such words were dropped while a question waited, and had to be said three times
+            # such words were dropped while a question waited, and had to be said three times. "Don't send it, save it as
+            # a draft" joins with its "don't" (22 December 2026: without it the task then said to send it)
             self._voice_answer = False
             self.rec.event("answered_with_words", text=rest)
-            self._join(rest)
-        if STOP.match(rest) and (not NO.match(rest) or re.search(r"\b(stop|abort)\b", rest, re.I)):
-            # "stop" ends the task also while a question is open (21 December 2026: it only declined the step);
-            # "cancel" or "never mind" decline just this step
-            self.stop_task("voice")
+            if self.running() and len(more.split()) >= (2 if no else 1):
+                if no and not sure and CHAT.search(more):        # "no way, mum": the no counts, the rest may not be ours
+                    self._ask_whom(more)
+                else:
+                    self._join(more)
+            return
+        # talk in the room must neither refuse a step nor change the task: the question stays open until the model has told
+        self._ask_whom(rest)
+
+    def _quit_now(self):
+        self.stop_task("voice")
+        self.say("Goodbye.")
+        self.quit.set()
+
+    def _ask_whom(self, rest: str):
+        """Let the model say whether these words were meant for OpenView. A slow model takes its time for this, and
+        "stop" or "continue" must not wait for it."""
+        if self._plainly_for_us(rest) is False:
+            return
+        got: list[bool] = []
+
+        def ask():
+            got.append(self._meant_for_us(rest))
+            self.events.put(Speech("verdict", t=time.time()))
+        t = threading.Thread(target=ask, daemon=True)
+        self._unclear.append((rest, self.agent, got, self.question))
+        t.start()
+        t.join(0.3)
 
     def _while_running(self, text: str):
         wake, rest = strip_wake(text)
         if rest and STOP.match(rest):
             self._unclear.clear()
             self.stop_task("voice")
+            return
+        if wake and QUIT.match(rest):
+            self._unclear.clear()
+            self._quit_now()
             return
         if rest and HOLD.match(rest):
             self._unclear.clear()
@@ -427,16 +510,7 @@ class Session:
             return
         sure = True if rest and wake else self._plainly_for_us(rest)
         if sure is None:
-            # a slow model takes its time for this, and "stop" or "continue" must not wait for it
-            got: list[bool] = []
-
-            def ask():
-                got.append(self._meant_for_us(rest))
-                self.events.put(Speech("verdict", t=time.time()))
-            t = threading.Thread(target=ask, daemon=True)
-            self._unclear.append((rest, self.agent, got))
-            t.start()
-            t.join(0.3)
+            self._ask_whom(rest)
         elif sure:
             self._join(rest)
         self._settle()
@@ -480,10 +554,12 @@ class Session:
             return                       # they may go on; what they say ends in here again
         not_me = False
         for item in [x for x in self._unclear if x[2]]:
-            text, agent, got = item
+            text, agent, got, asked = item
             self._unclear.remove(item)
             if got[0] and agent is self.agent:
                 if self.running():
+                    if asked is not None and self._awaiting and self.question == asked:
+                        self._voice_answer = False       # said instead of a yes or no
                     self._join(text)
                 elif self.history:
                     self.rec.event("late_words", text=text)
@@ -532,14 +608,13 @@ class Session:
         late, self._cut_in = self._cut_in, False    # the task ended while these words were being said
         if self.follow_up and now >= self.follow_up[2]:
             self.follow_up = None
-        if self.follow_up and rest.strip() and (YES.match(rest) or NO.match(rest) or STOP.match(rest) or RESUME.match(rest)
-                                                or not self.follow_up[3] and not self.is_new_task(rest)):
+        if self.follow_up and rest.strip() and self._answers_follow_up(wake, rest):
             # the answer to the task that ended on a question, also much later and also typed (21 December 2026: a
             # typed "Yes" 16 minutes after "say yes when you are ready" became a new task called "Yes"). The step it
             # leads to still asks on the island if it is risky: typed words never approve a step themselves
             goal, question, _, _ = self.follow_up
             self.follow_up = None
-            if STOP.match(rest) or NO.match(rest):
+            if STOP.match(rest) or NO.match(rest) and NO_MORE.match(SAYS_NO.sub("", rest)):
                 self.show("idle", "Okay, I left it.")
                 return
             self.rec.event("follow_up", text=rest, goal=goal)
@@ -583,8 +658,7 @@ class Session:
             self.clear_marks()
             self.show("idle", "Okay.")
         elif QUIT.match(rest):
-            self.say("Goodbye.")
-            self.quit.set()
+            self._quit_now()
         elif STOP.match(rest) or HOLD.match(rest):
             self.show("idle", "Nothing is running.")
         elif UNDO.match(rest):
@@ -596,11 +670,24 @@ class Session:
         else:
             self.start_task(rest)
 
+    def _answers_follow_up(self, wake: bool, rest: str) -> bool:
+        """After a task ended with a question: are these words its answer, or something of their own ("undo that",
+        "scroll down", talk in the room minutes later)?"""
+        if YES.match(rest) or NO.match(rest) or STOP.match(rest) or RESUME.match(rest):
+            return True
+        if self.follow_up[3] or self.is_new_task(rest) or UNDO.match(rest) or QUIT.match(rest) or CLEAR.match(rest):
+            return False
+        if OPENS.match(rest) and not re.search(r"\b(open|app|program|which|browser)\b", self.follow_up[1], re.I):
+            return False                                              # "open the calculator" does not answer "For how many people?"
+        if len(rest.split()) >= 2 and self.local_command(rest):       # one word ("four", "Documents") is an answer
+            return False
+        return wake or time.time() - self._ended_at < 60 or self._meant_for_us(rest)
+
     # ---------- C3 early start ----------
     def _try_early(self, partial: str):
         wake, rest = strip_wake(partial)
         m = EARLY.search(rest) if wake or time.time() < self.awake_until else None
-        if not m:
+        if not m or self.o.mode != "drive" or getattr(self.o, "dry_run", False) or re.search(NOT_WANTED + "$", rest[:m.start()], re.I):
             return
         app = {"web browser": "browser", "files": "file manager"}.get(m.group(1).lower(), m.group(1).lower())
         if app == "browser" and getattr(self.launcher, "my_browser", False) is not False:
@@ -632,13 +719,20 @@ class Session:
             return
         self.clear_marks()
         self.skipped = []
-        sid = time.strftime("%Y%m%d-%H%M%S")
+        if not self.local_command(goal):
+            self.follow_up = None        # a new task: "yes" no longer means the question of the one before it
+        base, n = time.strftime("%Y%m%d-%H%M%S"), 0
+        sid = base
+        while sid in self._sids or (DATA / "rewind" / sid).exists():         # two short tasks in one second: each needs its own undo folder
+            n += 1
+            sid = f"{base}-{n}"
+        self._sids.add(sid)
         rw = Rewind(sid, [r for r in self.roots if Path(r).is_dir()])
         self._taken_over = False
         a = Agent(self.b, self.brain, home=self.home, launcher=self.launcher, options=self.o, rewind=rw,
                   sandbox=self.sandbox, on_status=self._status, on_confirm=self._confirm, on_say=lambda t: None,
                   allowed_roots=self.roots)  # anywhere else cannot be undone, so it needs a yes
-        a.can_resume = True
+        a.can_resume, a.on_warn = True, self._warn
         a.before = self._before(goal, goes_back)
         a.numbered = self.numbers
         a.on_numbers = lambda items: setattr(self, "numbers", items)
@@ -664,9 +758,18 @@ class Session:
                 import traceback
                 r = {"status": "error", "error": repr(e), "goal": goal, "steps": 0}
                 self.rec.event("task_error", error=repr(e), trace=traceback.format_exc()[-4000:])
+                if a.rewind is not None:      # without it, a later undo would also take back what the user did since
+                    try:
+                        r["changes"] = rw.changes(0)
+                        rw.mark_end()
+                    except Exception as e2:  # noqa: BLE001
+                        self.rec.event("undo_mark_error", error=repr(e2))
             r["marks"] = mark
             if a.rewind is not None:          # "scroll down" does not count: undo means the task before it
                 self.last_rewind = rw
+            elif getattr(a, "no_undo", False):   # no restore point: "undo that" must not take back the task before
+                self.last_rewind = None
+            prune()
             self.result = r
         self.rec.event("task", goal=goal, sid=sid)
         self.log(f"  Task: {goal}")
@@ -724,22 +827,25 @@ class Session:
             # done, unless the button itself says it pays, orders, deletes, signs up or the like
             el = self.agent._elements.get(act.get("id")) if self.agent is not None else None
             name = (el.name if el is not None else "") or act.get("look") or ""
-            from .safety import RISKY_BUTTONS
-            if not RISKY_BUTTONS.search(name) or goal_implies("send", goal):
+            from .safety import ADD_ONLY, RISKY_BUTTONS, SEND_NAMES
+            gives = GIVES.search(name)
+            risky = RISKY_BUTTONS.search(name) or gives or SEND_NAMES.search(name) and not ADD_ONLY.fullmatch(name.strip())
+            sure = not dec.not_asked and not dec.unsure
+            if not risky or sure and (goal_implies("send", goal) or gives and re.search(r"\b" + re.escape(gives.group(1)), goal, re.I)):
                 return True
-        if self.trust and goal and not dec.not_asked and dec.category == "command" and act is not None and act.get("action") == "type":
+        if self.trust and goal and not dec.not_asked and not dec.unsure and dec.category == "command" and act is not None and act.get("action") == "type":
             # user, 19 December 2026: "push it to GitHub" must not be asked about again
             from .safety import named_command
             if named_command(act.get("text") or "", goal):
                 return True
-        return bool(self.trust and goal and not dec.not_asked and dec.category in TRUSTED and goal_implies(dec.category, goal))
+        return bool(self.trust and goal and not dec.not_asked and not dec.unsure and dec.category in TRUSTED and goal_implies(dec.category, goal))
 
     def _confirm(self, dec, act) -> bool:
         what = describe_action(act, self.agent._elements.get(act.get("id")))
         if self.access == "full" and not self.trusted(dec, act):
             # full access never waits: covered by the task's words -> done; not covered (the separate judge says the
             # user did not ask for it, as with orders written on a page) -> skipped, listed at the end
-            if dec.not_asked:
+            if dec.not_asked or dec.unsure:
                 self.skipped.append(what)
                 try:
                     dec.skipped = True
@@ -757,7 +863,7 @@ class Session:
             self.log(f"  [done without asking: your task says so] {what}")
             self.show("acting", f"{what[:1].upper() + what[1:]}: your task says so")
             return True
-        self._voice_answer, self._awaiting = None, True
+        self._voice_answer, self._asked_at, self._awaiting = None, time.time(), True
         self.rec.event("confirm", what=what, reason=dec.reason)
         if dec.category == "look":
             what = f"look at {act.get('window')!r}"
@@ -801,6 +907,7 @@ class Session:
                 reminder.cancel()
             self._awaiting = False
             self.question = None
+            self.events.put(Speech("verdict", t=time.time()))    # a pause from a cough just before the question ends with it (_settle)
         if ok is None:
             self.last_waited = (what, time.time())
         if ok is None and self.agent.stop_event.is_set():
@@ -851,13 +958,15 @@ class Session:
     def stop_task(self, why: str = ""):
         if self.speaker is not None:
             self.speaker.shutup()
+        if self.queue:                         # "stop" means all of it, also what was said for later
+            self.rec.event("queue_dropped", texts=list(self.queue))
+            self.queue.clear()
         if self.running():
             t = self.marks.get("speech_end")
+            if t and t < self.marks.get("speech_start", 0):
+                t = None                       # stopped from its first words: that end belongs to the sentence before ("stop_early" has the time)
             self.rec.event("stop", why=why, after_s=round(time.time() - t, 3) if why == "voice" and t else None)
             self.agent.stop_event.set()
-            if self.queue:
-                self.rec.event("queue_dropped", texts=list(self.queue))
-                self.queue.clear()             # "stop" means all of it, also what was said for later
             self.show("paused", "Stopping")
         elif why != "close button":
             self.show("idle", "Nothing is running. The \u2715 button closes OpenView.")
@@ -889,6 +998,8 @@ class Session:
                                f"You did not answer, so I did not {waiting_words(r.get('waiting_step', ''), r.get('reason', ''))}. "
                                "Say or type yes in the next 30 minutes and I go on from there."),
                 "stopped": "Stopped.",
+                "screen-locked": "The screen was locked, so I stopped. Unlock it and say “go on”.",
+                "share-stopped": "I can no longer see the screen, because the screen share ended. Say “go on” and I ask to share it again.",
                 "paused-by-user": "I stopped because you took over.",
                 "done-dry-run": summary or "Dry run: nothing was done.",
                 "numbers-gone": summary or "The screen changed. Say “show numbers” again.",
@@ -925,6 +1036,9 @@ class Session:
             self.say(re.sub(r"\.\.+", ".", text))
         if st == "asked":
             self.follow_up = (r["goal"], r.get("question", ""), time.time() + FOLLOW_UP_ASKED, False)
+        elif st in ("screen-locked", "share-stopped"):
+            self.follow_up = (r["goal"], "The screen was " + ("locked" if st == "screen-locked" else "not shared any more") + " before this was done. Shall I go on?",
+                              time.time() + FOLLOW_UP_WAITING, True)
         elif st == "unanswered":
             # picked up later by "go on" or a yes, from the step that waited (the steps before it are not redone)
             what = r.get("waiting_step") or r.get("reason") or "the step that waited"
@@ -944,6 +1058,13 @@ class Session:
             self.rec.event("queue_dropped", texts=list(self.queue), why=st)
             self.say(f"I did not start what you asked for next, because this one ended as {st}. Say it again when you are ready.")
             self.queue.clear()
+
+    def _warn(self, text: str):
+        """Something the user has to know about the task that is running, such as "this cannot be undone"."""
+        self.rec.event("warned", text=text)
+        self.log(f"  OpenView: {text}")
+        if self.speaker is not None:
+            self.speaker.say(for_ears(text))
 
     def undo(self):
         rw = self.last_rewind

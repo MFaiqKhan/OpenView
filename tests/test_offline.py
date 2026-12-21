@@ -4218,8 +4218,11 @@ class PhoneTest(unittest.TestCase):
         self.assertEqual(call("/")[0], 200)                         # the page itself holds no secret
         self.assertEqual(call("/api/state?since=-1", key=None)[0], 401)
         self.assertEqual(call("/api/state?since=-1")[0], 200)
-        for _ in range(self.ph.BAD_TRIES):
-            self.assertEqual(call("/api/task", key="x" * 43, data={"text": "delete everything"})[0], 401)
+        for _ in range(self.ph.BAD_TRIES + 2):                      # an old phone or tab asks again and again with one old key: that is not guessing
+            self.assertEqual(call("/api/state?since=-1", key="old" * 14)[0], 401)
+        self.assertEqual(call("/api/state?since=-1")[0], 200)
+        for i in range(self.ph.BAD_TRIES):
+            self.assertEqual(call("/api/task", key=f"{i:043d}", data={"text": "delete everything"})[0], 401)
         self.assertEqual(call("/api/state?since=-1")[0], 401)       # locked for a while, even with the right key
         self.assertTrue(sess.events.empty())
 

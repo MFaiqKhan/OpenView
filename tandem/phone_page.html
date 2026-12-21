@@ -171,7 +171,7 @@ let toastT;
 function toast(t){ const e=$("toast"); e.textContent=t; e.classList.add("on"); clearTimeout(toastT); toastT=setTimeout(()=>e.classList.remove("on"),3200); }
 async function api(path, opts={}){
   const r = await fetch(path, {...opts, headers:{...(opts.headers||{}), "X-OpenView-Key": key}});
-  if (r.status === 401) { document.body.classList.add("unpaired"); localStorage.removeItem("openview-key"); throw new Error("not paired"); }
+  if (r.status === 401) { document.body.classList.add("unpaired"); localStorage.removeItem("openview-key"); key = null; throw new Error("not paired"); }
   return r;
 }
 async function post(path, obj){ const r = await api(path,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(obj||{})});

@@ -79,8 +79,10 @@ try:
 
     # ---- welcome ----
     p = subprocess.Popen([sys.executable, "-m", "tandem.cli", "welcome"], env=env, stderr=subprocess.PIPE, text=True)
-    time.sleep(4.5)
-    check("welcome opens on its first page", find(named("Welcome to OpenView", "label")) is not None or find(named("Next")) is not None)
+    t0 = time.time()
+    while find(named("Next")) is None and time.time() - t0 < 20:
+        time.sleep(0.3)
+    check("welcome opens on its first page", find(named("Next")) is not None)
     steps = [press("Next") for _ in range(4)]
     check("Next goes through four pages", all(steps), str(steps))
     check("last page has Start OpenView", find(named("Start OpenView")) is not None)
@@ -101,10 +103,10 @@ try:
     check("closing the welcome is not a yes", p.wait(timeout=10) != 0 and settings().get("welcomed") is False)
 
     # ---- settings ----
-    A.save({**settings(), "welcomed": True, "trust_my_words": False, "memory_vault": "~/Notes/Vault"})
+    A.save({**settings(), "welcomed": True, "hide_open_windows": False, "memory_vault": "~/Notes/Vault"})
     p = subprocess.Popen([sys.executable, "-m", "tandem.cli", "settings"], env=env, stderr=subprocess.PIPE, text=True)
     time.sleep(3.5)
-    sw = find(lambda c: (c.get_name() or "").startswith("Trust my words") and c.get_state_set().contains(Atspi.StateType.SHOWING))
+    sw = find(lambda c: (c.get_name() or "").startswith("Hide what is open") and c.get_state_set().contains(Atspi.StateType.SHOWING))
 
     def roles(node, d=0, out=None):
         out = [] if out is None else out
@@ -126,7 +128,7 @@ try:
     else:
         target.get_action_iface().do_action(0)
     time.sleep(1)
-    check("a switch is saved the moment it changes", settings().get("trust_my_words") is True, str(settings().get("trust_my_words")))
+    check("a switch is saved the moment it changes", settings().get("hide_open_windows") is True, str(settings().get("hide_open_windows")))
     vault = find(lambda c: (c.get_name() or "").startswith("Memory vault") and c.get_state_set().contains(Atspi.StateType.SHOWING))
     shown_path = find(named("~/Notes/Vault"))
     check("Memory vault row shows the saved vault", vault is not None and shown_path is not None, "row" if vault else "no row")

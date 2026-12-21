@@ -65,6 +65,7 @@ try:
     def look(tag, **opt):
         """What the model would get for this screen: its text and its picture."""
         ag = Agent(b, None, home=str(sb.home), launcher=sb.launch, options=Options(record_frames=True, **opt), sandbox=True)
+        ag._fresh("what is on the screen?")
         ag.ledger = Ledger("what is on the screen?")
         ag.gate = Gate(ag.ledger, ag.home, sandbox=True)
         ag._seen_text, ag._clip, ag._last_app, ag._rec = {}, None, None, Recorder("blackout-" + tag)

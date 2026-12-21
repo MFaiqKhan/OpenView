@@ -114,8 +114,11 @@ class Vault:
         """Save one thing found. Returns (item, new); the same title and link twice is kept once."""
         title = _one_line(title, 120) or _one_line(text, 60) or "note"
         for it in note.items:
-            same = (link and it.link == link) or it.title.lower() == title.lower() or \
-                ((text or "").strip() and it.text.strip()[:200] == (text or "").strip()[:200])
+            words = (text or "").strip()
+            # two posts by one author can have the same title: another link, or without links another text, is another thing
+            same = it.link == link if link and it.link else \
+                it.title.lower() == title.lower() and (not words or not it.text.strip() or it.text.strip()[:200] == words[:200]) or \
+                bool(words) and it.text.strip()[:200] == words[:200]
             if same:
                 if link and not it.link:          # the second time its link was found: keep it with the note
                     it.link = link

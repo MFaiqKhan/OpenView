@@ -222,11 +222,8 @@ def claim_running():
     """For `openview start` from a terminal: take the same lock as the app, so that `openview quit` finds this copy and
     a second one does not start beside it. True: the app in this process holds it already. None: another copy runs.
     Otherwise the open lock file, which must stay open while OpenView runs."""
-    try:
-        if int(PID.read_text().strip()) == os.getpid():
-            return True
-    except (OSError, ValueError):
-        pass
+    if running_pid() == os.getpid():        # the lock is really held, not only named in an old pid file
+        return True
     LOG.parent.mkdir(parents=True, exist_ok=True)
     lock = open(LOG.parent / "app.lock", "w")
     try:
@@ -454,7 +451,8 @@ def settings_window_gtk3():
     hide = Gtk.Switch(active=s["hide_open_windows"], halign=Gtk.Align.START)
     speak = Gtk.Switch(active=s["speak"], halign=Gtk.Align.START)
     login = Gtk.Switch(active=s["start_at_login"], halign=Gtk.Align.START)
-    trust = Gtk.Switch(active=s["trust_my_words"], halign=Gtk.Align.START)
+    trusts = s.get("access") in ("normal", "full") or not s.get("access") and s["trust_my_words"]
+    trust = Gtk.Switch(active=trusts, halign=Gtk.Align.START)
     phone = Gtk.Switch(active=s["phone"], halign=Gtk.Align.START)
     phone_screen = Gtk.Switch(active=s["phone_screen"], halign=Gtk.Align.START)
     pair = Gtk.Button(label="Show the pairing code", halign=Gtk.Align.START)
@@ -491,6 +489,8 @@ def settings_window_gtk3():
     grid.attach(btns, 0, row[0], 2, 1)
 
     def collect():
+        if trust.get_active() != trusts:          # this small window knows two levels; "full" is set in the other one
+            s["access"] = "normal" if trust.get_active() else "careful"
         s.update(mode=mode.get_active_id(), model=model.get_active_id(), browser=browser.get_active_id(),
                  mic=mic.get_active_id() or "", hide_open_windows=hide.get_active(), speak=speak.get_active(),
                  start_at_login=login.get_active(), trust_my_words=trust.get_active(), phone=phone.get_active(), phone_screen=phone_screen.get_active(),

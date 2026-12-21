@@ -25,7 +25,7 @@ import queue
 import threading
 import time
 
-from .brain import parse_json, schema_for, system_for
+from .brain import parse_json, schema_for, system_for, tidy
 from .cloud import CloudError, DeepSeek, extra_services, fits
 
 LIVE_MODEL = "gemini-live-1"
@@ -312,7 +312,7 @@ class LiveBrain(DeepSeek):
                 if raw is None:
                     text = "You did not call act. Call act now with your next action as JSON."
                     continue
-                d = parse_json(raw)
+                d = tidy(parse_json(raw))
                 d.setdefault("thought", "")
                 wrong = fits(d, schema)
                 if not wrong:

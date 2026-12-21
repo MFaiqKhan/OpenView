@@ -6,11 +6,14 @@ windows greyed out, password fields and blacked-out apps painted over), and the 
 the folders OpenView may use. Speech stays local: only the words it heard are sent."""
 from __future__ import annotations
 
+import contextlib
 import getpass
+import http.client
 import json
 import os
 import re
 import sys
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -369,6 +372,15 @@ class DeepSeek(Brain):
         self.openrouter = e.get("provider") == "openrouter" or self.who == "openrouter.ai"
         # Groq's free tier refuses any request that could pass 1,000 output tokens a minute; a step's reply is a few hundred
         self.max_out = 900 if self.groq else 8000
+        self._load_sdk()
+
+    def _load_sdk(self):
+        """Reading Anthropic's package takes from one second to minutes (4,000 files on a slow disk): start now, not at the first step."""
+        if self.kind == "anthropic":
+            def load():
+                with contextlib.suppress(Exception):       # missing: said when it is needed
+                    import anthropic  # noqa: F401
+            threading.Thread(target=load, daemon=True).start()
 
     def _next(self, why: str, busy: bool = False) -> bool:
         """The service refused: go on with the next saved one. False if there is none.
@@ -392,6 +404,7 @@ class DeepSeek(Brain):
                     self.name, self.model, self.sees, self.url, self.who, self.other, self.plain, self._key = (
                         fresh.name, fresh.model, fresh.sees, fresh.url, fresh.who, fresh.other, False, fresh._key)
                     self.kind, self.local, self.gemini, self.openrouter = "openai", False, False, False
+                    self.groq, self.max_out = fresh.groq, fresh.max_out       # not the limits of the service before
                 else:
                     self._use(r)
                 self._route = r
@@ -466,7 +479,7 @@ class DeepSeek(Brain):
                 err.final = e.code in (401, 402, 403, 404, 413, 429) or e.code >= 500   # 413: it will not fit later either
                 err.busy = e.code == 429 or e.code >= 500
                 raise err from None
-            except (urllib.error.URLError, TimeoutError, ConnectionError, ValueError) as e:
+            except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException, ValueError) as e:
                 if wait:
                     time.sleep(wait)
                     continue
@@ -537,10 +550,14 @@ class DeepSeek(Brain):
         for attempt in range(2):
             t1 = time.time()
             r = self._post(body, timeout)
+            r = r if isinstance(r, dict) else {}
             use = r.get("usage") or {}
             self.calls.append({"t": round(time.time() - t1, 3), "prompt_tokens": use.get("prompt_tokens"), "out_tokens": use.get("completion_tokens"),
                                "cached_tokens": use.get("prompt_cache_hit_tokens")})
             text = ((r.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
+            if r.get("error") and not text:      # some gateways answer 200 and put the failure into the reply
+                said = r["error"].get("message") if isinstance(r["error"], dict) else r["error"]
+                raise self._no_answer(str(said)[:200])
             if not schema:
                 break
             why = fits(json_or_none(text), schema) if text.strip() else "the reply was empty"
@@ -549,7 +566,15 @@ class DeepSeek(Brain):
             if attempt == 0:
                 body["messages"] = msgs + ([{"role": "assistant", "content": text}] if text.strip() else []) + \
                     [{"role": "user", "content": f"That does not fit the JSON schema: {why}. Reply again with one correct JSON object."}]
+        if schema and json_or_none(text) is None or not text.strip():
+            raise self._no_answer(why if schema else "the reply was empty")
         return text, time.time() - t
+
+    def _no_answer(self, why: str) -> CloudError:
+        """An answer that cannot be used, twice: the next saved service gets the question, as with a refused one."""
+        err = CloudError(f"{self.who} gave no usable answer ({why})")
+        err.final = err.busy = True
+        return err
 
     # ---------- Claude, through Anthropic's own SDK ----------
     FALLBACK_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5")   # these may hand a refused step to another Claude model
@@ -620,6 +645,8 @@ class DeepSeek(Brain):
             if attempt == 0:
                 kw["messages"] = msgs + ([{"role": "assistant", "content": [{"type": "text", "text": text}]}] if text.strip() else []) + \
                     [{"role": "user", "content": [{"type": "text", "text": f"That does not fit the JSON schema: {why}. Reply again with one correct JSON object."}]}]
+        if schema and json_or_none(text) is None or not text.strip():
+            raise self._no_answer(why if schema else "the reply was empty")
         return text, time.time() - t
 
     def warm(self):

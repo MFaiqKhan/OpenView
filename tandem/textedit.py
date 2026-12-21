@@ -5,6 +5,12 @@ import difflib
 import re
 
 
+def real_breaks(text: str, small_model: bool) -> str:
+    """The small local model sometimes writes a line break as the two characters \\n. In a text that has real line breaks,
+    or from any other model, they mean what they say: print("a\\nb"), C:\\new."""
+    return text.replace("\\n", "\n") if small_model and "\n" not in text else text
+
+
 def find_all(full: str, old: str) -> tuple[list[tuple[int, int]], str]:
     """Where `old` stands in `full`. Small models get spaces, line breaks and capitals slightly wrong,
     so try looser matches after the exact one. Returns the places and how they were found."""
@@ -76,7 +82,7 @@ def line_changes(before: str, after: str) -> str:
 
 def to_append(full: str, text: str) -> str:
     """What to type at the very end so that `text` stands on its own line(s)."""
-    text = text.replace("\\n", "\n").strip("\n")
+    text = text.strip("\n")
     return ("" if not full or full.endswith("\n") else "\n") + text + ("\n" if full.endswith("\n") else "")
 
 

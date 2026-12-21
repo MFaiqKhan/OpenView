@@ -144,6 +144,7 @@ class Mic:
         self.realtime = realtime
         self.proc = None
         self.stopped = threading.Event()
+        self.problem = ""        # why nothing is heard, in words for the user; empty while it works
 
     def chunks(self):
         if self.source and self.source.endswith(".wav"):
@@ -170,13 +171,27 @@ class Mic:
         args = ["pw-record", "--rate", str(SR), "--channels", "1", "--format", "s16", "--latency", "32ms"]
         if self.source:
             args += ["--target", self.source]
-        self.proc = subprocess.Popen(args + ["-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        need = CHUNK * 2
+        need, again = CHUNK * 2, 1.0
         while not self.stopped.is_set():
-            b = self.proc.stdout.read(need)
-            if not b or len(b) < need:
-                break
-            yield np.frombuffer(b, np.int16).astype(np.float32) / 32768
+            try:
+                self.proc = subprocess.Popen(args + ["-"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+            except OSError:
+                self.problem = "I cannot hear you: the program pw-record is missing (package pipewire). Typing still works."
+                return
+            while not self.stopped.is_set():
+                b = self.proc.stdout.read(need)
+                if not b or len(b) < need:
+                    break
+                self.problem, again = "", 1.0
+                yield np.frombuffer(b, np.int16).astype(np.float32) / 32768
+            self.proc.stdout.close()
+            self.proc.wait()
+            if self.stopped.is_set():
+                return
+            # the sound server was restarted, or the microphone was unplugged: listen again as soon as there is one
+            self.problem = "The microphone stopped. I am trying to get it back."
+            self.stopped.wait(again)
+            again = min(10.0, again * 2)
 
     def stop(self):
         self.stopped.set()
@@ -325,6 +340,8 @@ class Listener(threading.Thread):
             try:
                 for c in chunks:
                     q.put((time.time(), c))     # when it was heard: our own voice is muted by that time
+            except Exception as e:  # noqa: BLE001  the thread that reads would only print this
+                print(f"openview: the microphone failed: {e!r}", file=sys.stderr, flush=True)
             finally:
                 q.put(None)
         threading.Thread(target=pump, daemon=True, name="mic").start()
@@ -548,5 +565,7 @@ def _drop(path: str):
 
 
 def strip_wake(text: str) -> tuple[bool, str]:
-    m = WAKE.match(text)
-    return (True, text[m.end():].strip()) if m else (False, text.strip())
+    woke = False
+    while (m := WAKE.match(text)) is not None:      # also said or typed twice: "OpenView, OpenView, undo that"
+        woke, text = True, text[m.end():]
+    return woke, text.strip()

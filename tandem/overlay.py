@@ -257,7 +257,7 @@ def main():
     except (ImportError, ValueError):
         pass
     state = {"confirm": None, "state": "idle", "levels": [0.0] * 7, "width": float(NARROW), "goal": NARROW,
-             "edge": "top", "rec": False, "t0": time.time(), "pos": load_pos(), "compact": False, "timer": None,
+             "edge": "top", "away": False, "rec": False, "t0": time.time(), "pos": load_pos(), "compact": False, "timer": None,
              "sky": None, "sky_t": time.time(), "phase": 0.0, "theme": theme_now()}
 
     def out(d):
@@ -311,7 +311,7 @@ def main():
         """An island at the top middle of the screen (or the bottom middle, if the parent asks),
         or where the user dragged it: then it keeps its middle there while it grows and shrinks."""
         top = state["edge"] == "top"
-        pos = state["pos"]
+        pos = None if state["away"] else state["pos"]       # out of the way of a click: also a dragged island goes
         g = screen()
         w, h = size()
         if pos is not None:
@@ -949,6 +949,7 @@ def main():
 
     def move_to(pos, tell=True):
         state["pos"] = clamp(pos) if pos is not None else None
+        state["edge"], state["away"] = "top", False
         place()
         save_pos(state["pos"])
         if tell:
@@ -987,10 +988,11 @@ def main():
             return True
         if not drag["moved"]:
             drag["moved"] = True
-            if state["pos"] is None:
+            if state["pos"] is None or state["away"]:
                 g = screen()
                 w_, h_ = size()
                 state["pos"] = {"cx": g.width // 2, "top": 0 if state["edge"] == "top" else g.height - h_}
+                state["away"] = False
         # the surface moves under the pointer: the press point stays where it was inside the island
         state["pos"]["cx"] += int(dx)
         state["pos"]["top"] += int(dy)
@@ -1352,6 +1354,9 @@ def main():
         if "busy" in d:
             state["busy"] = bool(d["busy"])
             stop.set_visible(bool(d["busy"]))
+            if not state["busy"] and state["away"]:      # not sooner: it could come back under a click of the agent
+                state["edge"], state["away"] = "top", False
+                place()
         if "can_undo" in d:
             undo_b.set_visible(bool(d["can_undo"]) and not state["busy"])
         if "preview" in d:
@@ -1394,7 +1399,7 @@ def main():
             state["edge"] = "bottom" if str(d["corner"]).startswith("bottom") else "top"
             place()
         if "edge" in d:
-            state["edge"] = "bottom" if d["edge"] == "bottom" else "top"
+            state["edge"], state["away"] = "bottom" if d["edge"] == "bottom" else "top", True
             place()
         if "confirm" in d:
             c = d["confirm"]

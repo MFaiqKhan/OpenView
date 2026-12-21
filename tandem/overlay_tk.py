@@ -104,6 +104,7 @@ class Island:
                   "timer": "", "confirm": None, "compact": False, "theme": theme_now(), "hover": None}
         self.on_click, self.on_menu, self.on_moved = on_click, on_menu, on_moved
         self.pos = load_pos()            # {"cx": middle, "top": top}, or None: the top middle
+        self.away = None                 # "top" or "bottom" while it is out of the way of a click of the agent
         self.size = (1, 1)
         self.layout: dict = {}
         self.visible = True
@@ -124,8 +125,8 @@ class Island:
     # ---------- place ----------
     def place_xy(self, W, H):
         ax, ay, aw, ah = work_area()
-        if self.pos is None:
-            return ax + (aw - W) // 2, ay
+        if self.away or self.pos is None:
+            return ax + (aw - W) // 2, ay + ah - H if self.away == "bottom" else ay
         cx = min(max(self.pos["cx"], ax + W // 2), ax + aw - W + W // 2)
         top = min(max(self.pos["top"], ay), ay + ah - H)
         return cx - W // 2, top
@@ -201,6 +202,7 @@ class Island:
                         d["moved"] = True
                         W, H = self.size
                         bx, by = d["box"]
+                        self.away = None
                         self.pos = {"cx": bx + (p.x - sx) + W // 2, "top": by + (p.y - sy)}
                         self.render()
                 self.m["hover"] = (x, y)
@@ -229,7 +231,7 @@ class Island:
                 return 0
             if msg == WM_LBUTTONDBLCLK:
                 if self.hit(x, y) is None:
-                    self.pos = None
+                    self.pos = self.away = None
                     save_pos(None)
                     self.render()
                     self.on_moved(None)
@@ -354,7 +356,7 @@ def main():
             except (OSError, AttributeError, ImportError):
                 pass
         elif key == "top":
-            isl.pos = None
+            isl.pos = isl.away = None
             save_pos(None)
             out({"island": None})
         elif key == "corner":
@@ -419,7 +421,7 @@ def main():
         if cur is not None:
             near = [abs(p["cx"] - cur["cx"]) + abs(p["top"] - cur["top"]) if p else 1e9 for p in ps]
             i = near.index(min(near)) if min(near) < 40 else 0
-        isl.pos = ps[(i + 1) % len(ps)]
+        isl.pos, isl.away = ps[(i + 1) % len(ps)], None
         save_pos(isl.pos)
         out({"island": isl.pos})
 
@@ -504,8 +506,12 @@ def main():
             if d["state"] == "idle" and not d.get("text"):
                 m["text"] = ""
             m["compact"] = d["state"] == "paused" and HOLDING in (d.get("text") or "")
+        if "edge" in d:                   # the agent wants to click where the island is
+            isl.away = "bottom" if d["edge"] == "bottom" else "top"
         if "busy" in d:
             m["busy"] = bool(d["busy"])
+            if not m["busy"]:             # not sooner: it could come back under a click of the agent
+                isl.away = None
         if "can_undo" in d:
             state["can_undo"] = bool(d["can_undo"])
         if d.get("type") is not None:

@@ -27,6 +27,7 @@ class Decision:
     category: str = ""
     not_asked: bool = False  # the isolated judge says the user did not ask for this
     shows: str = ""          # for the question only: what is filled in and ticked on the form that is about to go out
+    unsure: bool = False     # nobody could say whether the user asked for it: the judge failed and their words do not name it
     soft: bool = False       # not_asked is a guess from a word list and the action can be undone: the judge may overrule it
 
     def __bool__(self):
@@ -131,6 +132,8 @@ def consent_asked(name: str, goal: str) -> bool:
 
 BUY_NAMES = re.compile(r"\b(buy|pay|payment|purchase|checkout|check out|order|subscribe|donate|"
                        r"add card)\b", re.I)
+# a list, a page or a way to sort: "Order by price", "Order history", "Payment methods", "View order", "Your orders"
+NOT_BUYING = re.compile(r"^\W*((order(ed)? by|order:)|(orders?|payments?|purchases?) (history|details?|status|number|list|summary|methods?|options|tracking|info\w*)|(view|show|see|track|find|your|my|last|recent|past|previous) ([\w'-]+ ){0,2}(orders?|payments?|purchases?))\W*(\w+ ?){0,3}$", re.I)
 # a row in a list of mails: "Your Order #567 Has Shipped! support@shop.com"
 TOLD = re.compile(r"\b(has|have|had|was|were|is|are)( now)?( been)? (shipped|sent|delivered|placed|received|confirmed|paid|due|ready|on (its|the) way)\b|\S@\S+\.\w", re.I)
 DOES = re.compile(r"\W*(pay|buy|place|complete|confirm|submit|send|order|book|donate|subscribe|delete|erase|wipe|empty|checkout|check out|purchase|accept|agree|yes|ok|continue)\b", re.I)
@@ -151,7 +154,8 @@ HARMLESS_BUTTONS = re.compile(r"\b(search|find|go|next|previous|back|cancel|clos
                               r"add (another )?(post|tweet|reply|item|row|line|field|option|answer|step|image|photo|media))\b", re.I)
 RISKY_BUTTONS = re.compile(r"\b(account|send|submit|pay|payment|order|delete|remove|sign|register|subscribe|confirm|create|apply|join|book)\b", re.I)
 CONSOLE_APPS = re.compile(r"python|node|irb|ghci|psql|mysql|sqlite|bash|zsh|fish|\bsh\b|ssh", re.I)   # programs whose console reaches the system
-TERMINALS = ("alacritty", "konsole", "kitty", "foot", "wezterm", "terminal", "xterm", "terminator", "tilix", "ghostty", "yakuake", "powershell", "pwsh", "cmd.exe", "conhost", "wt.exe")
+TERMINALS = ("alacritty", "konsole", "kitty", "foot", "wezterm", "terminal", "xterm", "terminator", "tilix", "ghostty", "yakuake", "powershell", "pwsh", "cmd.exe", "conhost", "wt.exe",
+             "ptyxis", "kgx", "gnome.console", "guake", "rxvt", "cosmicterm", "cosmic-term", "warp", "terminology", "tabby", "blackbox", "openconsole", "mintty", "git-bash")
 # Windows starts what is typed here: the address bar of the file manager, the Run box and the Start menu
 STARTERS = ("explorer.exe", "searchhost.exe", "searchapp.exe", "startmenuexperiencehost.exe", "powertoys")
 SEARCH_FIELD = re.compile(r"\b(search|find|filter|address|query|buscar|busca|b\u00fasqueda|pesquisar|pesquisa|procurar|such(e|en)|rechercher|recherche|cerca|zoek(en)?|s\u00f6k|szukaj|ara)\b"
@@ -162,7 +166,7 @@ MESSAGE_FIELDS = re.compile(r"\b(message|comment|reply|chat|compose|email|to:|re
 
 ALWAYS_BLOCK_CMDS = [
     re.compile(r"\brm\s+(-[a-z]*r[a-z]*f|-[a-z]*f[a-z]*r)[a-z]*\s+(/|~|\$HOME|/home|\*|\.\s*$)", re.I),
-    re.compile(r"\bmkfs(\.\w+)?\b"), re.compile(r"\bdd\s+.*\bof=/dev/"), re.compile(r":\(\)\s*\{\s*:\|:&\s*\};:"),
+    re.compile(r"\bfind\s+(/|~|\$HOME)/?\s(.*\s)?-(delete|exec\s+rm)\b"), re.compile(r"\bmkfs(\.\w+)?\b"), re.compile(r"\bdd\s+.*\bof=/dev/"), re.compile(r":\(\)\s*\{\s*:\|:&\s*\};:"),
     re.compile(r"\bchmod\s+-R\s+0?777\s+/(\s|$)"), re.compile(r">\s*/dev/(sd|nvme|hd)"),
     re.compile(r"\bwipefs\b"), re.compile(r"\bshred\b.*\s/dev/"),
     # Windows: a whole drive or home folder, the disk itself, the backups
@@ -200,8 +204,14 @@ EGRESS_APPS = ("firefox", "chrome", "chromium", "google-chrome", "msedge", "brav
 
 
 # a full path somewhere in a text
-IN_TEXT = re.compile(r"(?:^|\s|=|\")(~/[^\s\"']*|~(?=\s|$)|/[^\s\"']+)" if not osp.WINDOWS else
+IN_TEXT = re.compile(r"(?:^|\s|=|[\"'])(~/[^\s\"']*|~(?=\s|$)|/[^\s\"']+)" if not osp.WINDOWS else
                      r"(?:^|\s|=|[\"'])(~[\\/][^\s\"']*|~(?=\s|$)|[A-Za-z]:[\\/][^\s\"']*|\\\\[^\s\"']+|%\w+%[^\s\"']*|/(?=\w{2,})[^\s\"']+/[^\s\"']*)")
+# what opens other doors: keys, saved logins. Their text would go to the model, so even a command that only reads is asked about
+PRIVATE_FILES = re.compile(r"(^|[\s/\\\"'=:])(\.ssh|\.gnupg|\.aws|\.kube|\.netrc|\.pgpass|\.git-credentials|\.password-store|id_(rsa|ed25519|ecdsa|dsa)|etc/g?shadow-?|kwalletd|"
+                           r"\.config[/\\](tandem|gh|gcloud)|login data|key4\.db|logins\.json)(?=[\s/\\\"';|&-]|$)", re.I)
+STARTS = re.compile(r"\.(exe|msi|msix|bat|cmd|ps1|vbs|vbe|jse|wsf|hta|scr|com|pif|reg|appimage|run|sh|desktop|jar)[. ]*$", re.I)      # opened, these run
+COPIES = re.compile(r"\W*(copy|cut)( (selected )?(text|files?|items?|selection))?\W*((ctrl|control)\+\w)?\W*", re.I)
+PASTES = re.compile(r"\W*paste( (as )?(plain|unformatted) ?text)?\W*((ctrl|control)\+(shift\+)?\w)?\W*", re.I)
 LOCAL_URL = re.compile(r"(?:view-source:|jar:)*file:(?:/{2}(?:localhost)?(?=/))?/*(?=/)", re.I)
 
 
@@ -292,8 +302,8 @@ RUNNABLE = re.compile(r"\.(sh|bash|zsh|fish|desktop|py|pl|rb|js|run|appimage|ser
 
 def means_move(goal: str) -> bool:
     """The files should be gone from the old place: "move" or "tidy up", and no word for a copy."""
-    return bool(re.search(r"\b(move|moved|tidy|sort|organi[sz]e|clean|transfer|out of)\b", goal, re.I)) and \
-        not re.search(r"\b(cop(y|ies)|duplicate|back ?up|originals?)\b|\b(keep|leave)\b[^.,;]{0,25}\b(where|there|in place|as (it|they) (is|are))\b", goal, re.I)
+    return bool(re.search(r"\b(move|moved|tidy|sort|organi[sz]e|clean|(take|get|put)\b[^.,;]{0,60}\bout of)\b", goal, re.I)) and \
+        not re.search(r"\b(cop(y|ies)|duplicate|back ?up|originals?|also|too|as well|save (it|them|the \w+|that|this)?\s*as|new file)\b|\b(keep|leave)\b[^.,;]{0,25}\b(where|there|in place|as (it|they) (is|are))\b", goal, re.I)
 
 
 def asks_to_move(goal: str) -> bool:
@@ -364,11 +374,11 @@ READERS = {"ls", "pwd", "cat", "less", "head", "tail", "echo", "cd", "grep", "eg
            "sort-object", "where-object", "select-object", "format-table", "format-list", "journalctl", "sensors", "nvidia-smi", "tree", "sort", "find", "fd",
            "pdfinfo", "pdffonts", "ffprobe", "mediainfo", "identify", "xxd", "od", "hexdump", "strings", "zipinfo", "tr", "paste", "comm", "join", "seq", "date",
            "printf", "expand", "fold", "fmt", "rev", "zcat", "zgrep", "bzcat", "xzcat", "lsattr", "getfacl", "numfmt", "true", "false", "test", "["}
-WRITES = re.compile(r"^(-o|-o.+|--output.*|-exec.*|-ok.*|-delete|-fprint.*|-fls|--vacuum.*|--rotate|--flush|-x|--exec.*|-X|--pre.*|--hostname-bin.*|--compress-program.*|-K|--kill)$")
-SUB = {"git": {"status", "log", "diff", "show", "blame", "shortlog", "describe", "rev-parse", "ls-files", "grep"}, "kubectl": {"get", "describe", "logs", "top", "explain", "version"},
+WRITES = re.compile(r"^(-o|-o.+|--output.*|-exec.*|-ok.*|-delete|-fprint.*|-fls|--vacuum.*|--rotate|--flush|--exec.*|--pre(=.*)?|--hostname-bin.*|--compress-program.*|--kill)$")
+SUB = {"git": {"status", "log", "diff", "show", "blame", "shortlog", "describe", "rev-parse", "ls-files", "grep", "rev-list", "reflog"}, "kubectl": {"get", "describe", "logs", "top", "explain", "version"},
        "docker": {"ps", "images", "logs", "inspect", "stats", "version", "info", "top"}, "podman": {"ps", "images", "logs", "inspect", "stats", "version", "info", "top"},
        "systemctl": {"status", "is-active", "is-enabled", "is-failed", "list-units", "list-timers", "list-unit-files", "cat", "show"}, "apt": {"list", "search", "show", "policy"},
-       "pip": {"list", "show", "freeze", "check"}, "npm": {"ls", "list", "outdated", "view"}, "flatpak": {"list", "info", "search", "remotes"}, "snap": {"list", "info", "find"}}
+       "pip": {"list", "show", "freeze", "check"}, "npm": {"ls", "list", "outdated", "view"}, "pactl": {"list", "info"}, "wpctl": {"status"}, "crontab": {"-l"}, "dpkg": {"-l"}, "rpm": {"-qa", "-qi"}, "flatpak": {"list", "info", "search", "remotes"}, "snap": {"list", "info", "find"}}
 
 
 def awk_reads_only(args: list[str]) -> bool:
@@ -409,10 +419,11 @@ def sizes_only(cmd: str) -> bool:
 _PY_MODULES = {"json", "csv", "zipfile", "re", "sys", "math", "statistics", "collections", "xml", "mailbox", "email", "itertools", "datetime",
                "pathlib", "string", "textwrap", "html", "base64", "glob", "fitz", "pypdf", "PyPDF2", "openpyxl", "docx", "pptx", "PIL", "pandas",
                "functools", "operator", "decimal", "fractions", "unicodedata", "struct", "hashlib", "os", "io", "pprint", "odf", "chardet", "codecs", "tomllib", "configparser"}
+_PY_OS = {"path", "listdir", "scandir", "walk", "getcwd", "stat", "lstat", "environ", "getenv", "sep", "linesep", "cpu_count", "fspath", "name", "uname", "get_terminal_size", "getpid"}
 _PY_BAD_NAMES = {"open", "exec", "eval", "compile", "__import__", "getattr", "setattr", "delattr", "globals", "locals", "vars", "input", "breakpoint", "exit", "quit"}
 _PY_BAD_ATTRS = re.compile(r"^(write.*|save.*|remove|unlink|rename|replace|rmdir|rmtree|mkdir|makedirs|touch|chmod|chown|symlink.*|link|truncate|system|popen|spawn.*|exec.*|"
                            r"run|call|check_.*|Popen|kill|putenv|unsetenv|extract.*|to_.*|dump|copy.*|move|close|flush|add|insert.*|delete.*|set.*|chdir|startfile|fork|"
-                           r"open|walk_packages|load_module|import_module|__.*__)$")
+                           r"open|methodcaller|attrgetter|read_pickle|modules|walk_packages|load_module|import_module|__.*__)$")
 
 
 def python_reads_only(code: str) -> bool:
@@ -423,13 +434,17 @@ def python_reads_only(code: str) -> bool:
         tree = ast.parse(code)
     except SyntaxError:
         return False
+    os_names = {a.asname or a.name for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names if a.name in ("os", "posix")}
+    if any(isinstance(n, ast.Attribute) and isinstance(n.value, ast.Name) and n.value.id in os_names and n.attr not in _PY_OS for n in ast.walk(tree)):
+        return False
     called = {id(n.func) for n in ast.walk(tree) if isinstance(n, ast.Call)}
     for n in ast.walk(tree):
         if isinstance(n, ast.Import):
             if any(a.name.split(".")[0] not in _PY_MODULES for a in n.names):
                 return False
         elif isinstance(n, ast.ImportFrom):
-            if (n.module or "").split(".")[0] not in _PY_MODULES or n.level:
+            if (n.module or "").split(".")[0] not in _PY_MODULES or n.level or \
+                    any(a.name == "*" or _PY_BAD_ATTRS.match(a.name) or a.name in _PY_BAD_NAMES or n.module == "os" and a.name not in _PY_OS for a in n.names):
                 return False
         elif isinstance(n, ast.Name) and n.id in _PY_BAD_NAMES:
             if n.id == "open" and id(n) in called:
@@ -441,7 +456,9 @@ def python_reads_only(code: str) -> bool:
             return False
     # open(...) only for reading: the mode, when given, has no w, a, x or +
     for n in ast.walk(tree):
-        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "open":
+        if isinstance(n, ast.Call) and (getattr(n.func, "id", "") or getattr(n.func, "attr", "")) in ("open", "ZipFile", "FileIO"):
+            if any(isinstance(x, ast.Starred) for x in n.args) or any(k.arg is None for k in n.keywords):
+                return False
             mode = n.args[1] if len(n.args) > 1 else next((k.value for k in n.keywords if k.arg == "mode"), None)
             if mode is not None and not (isinstance(mode, ast.Constant) and isinstance(mode.value, str) and not re.search(r"[wax+]", mode.value)):
                 return False
@@ -454,6 +471,8 @@ def _for_loop_reads_only(cmd: str) -> bool | None:
     if not m:
         return None
     var, body, tail = m.group(1), m.group(3), m.group(4) or ""
+    if re.search(r"(^|[\s\"'])-", m.group(2)) or re.search(r"(^|[;|&]|\bdo\b)\s*\"?\$\{?" + var + r"\b", body):
+        return False           # the words of the list would be options ("-delete") or the command itself
     body = re.sub(r'"?\$\{?' + var + r'\}?"?', "FILE", body)
     body = re.sub(r"\becho\s+\"?[-=#*]+\s*FILE\s*[-=#*]*\"?", "echo FILE", body)
     return reads_only(body.replace(";", " ; ") + (" " + tail if tail else ""))
@@ -489,24 +508,111 @@ def _named_word_for_word(part: str, goal: str) -> bool:
     return False
 
 
+def _git_goes_further(args: list[str], goal: str) -> bool:
+    """More than the step the task names: forcing, deleting, throwing changes away, running a program, or an address the user never gave."""
+    for t in args:
+        if re.match(r"--(force|hard|delete|mirror|prune|exec|receive-pack|upload-pack|config|discard|amend|template)", t) or \
+                re.match(r"-[a-zA-Z]*[fdDcC]", t) and not t.startswith("--") or t.startswith(("+", ":")) or t in (".", "--") and "add" not in args:
+            return True
+        if ("://" in t or "::" in t or re.match(r"[\w.-]+@[\w.-]+:", t)) and t.lower() not in goal.lower():
+            return True
+    return False
+
+
 def named_command(cmd: str, goal: str) -> bool:
     """With "trust my words": every part of a terminal command either only reads, or is what the task names
     ("push it to GitHub" -> git push, also --set-upstream / -u origin main; "run python3 speedup.py" word for word,
     or "run speedup.py" -> python3 speedup.py). Anything else is still asked: pipes, redirects, sudo, deleting."""
-    if not cmd.strip() or "\n" in cmd.strip() or re.search(r"[|><`$]|\bsudo\b", cmd):
+    if not cmd.strip() or re.search(r"[\x00-\x08\x0a-\x1f]", cmd.strip()) or re.search(r"[|><`$]|\bsudo\b|(?<!&)&(?!&)", re.sub(r"\|\|", ";", cmd)):
         return False
     words = set(re.findall(r"[a-z]+", goal.lower()))
     for part in re.split(r"&&|;|\|\|", cmd):
         toks = part.split()
-        if not toks or toks[0] == "cd" or reads_only(part):
+        if not toks or toks[0] == "cd" and reads_only(part) or reads_only(part):
             continue
         if _named_word_for_word(part, goal):
             continue
         prog, sub = toks[0], next((t for t in toks[1:] if not t.startswith("-")), "")
-        if sub not in NAMED_OK.get(prog, ()) or any(t in ("--force", "-f", "--force-with-lease", "--hard", "--delete", "-D", "--mirror") for t in toks):
+        if sub not in NAMED_OK.get(prog, ()) or _git_goes_further(toks[1:], goal):
             return False
         need = _NAMED_WORDS.get(sub, (sub,))
         if need and not words & set(need):
+            return False
+    return True
+
+
+_VARS = re.compile(r"\$(HOME|USER|PWD|SHELL|PATH|LANG|HOSTNAME|EDITOR)(?![\w\[])")
+# options that write or run something, also bundled ("-Ei", "-uo x", "-Hx rm") or shortened ("--out=x"), as GNU tools allow
+_SHORT_WRITES = {"sort": "o", "tree": "o", "sed": "i", "gsed": "i", "fd": "xX", "ss": "K"}
+_LONG_WRITES = {"sort": ("--output", "--compress-program"), "sed": ("--in-place", "--file"), "gsed": ("--in-place", "--file"), "git": ("--open-files-in-pager", "--output", "--ext-diff"),
+                "fd": ("--exec", "--exec-batch"), "ss": ("--kill",), "less": ("--log-file", "--LOG-FILE"), "man": ("--pager", "--html")}
+_LOOKS = {"nproc", "who", "w", "last", "printenv", "tty", "locale", "lsof", "hostnamectl", "whatis", "apropos", "expr", "bc", "history"}
+_VERSION = {"--version", "-version", "-V", "--help"}
+
+
+def _shell_parts(cmd: str) -> list[str] | None:
+    """The simple commands of a line, split at | || && ; where the shell splits them: a sign inside quotes is text, one outside is not.
+    None: the line does more than pass words to programs (substitution, redirection, a group, a line break, "&", an open quote)."""
+    parts, cur, quote, i = [], "", "", 0
+    while i < len(cmd):
+        c = cmd[i]
+        if (ord(c) < 32 and c != "\t") or c in "\u2018\u2019\u201c\u201d":      # PowerShell takes curly quotes for quotes
+            return None
+        if quote == "'":
+            if c == "'":
+                quote = ""
+            elif osp.WINDOWS and c in "&|<>%^":     # cmd.exe does not know single quotes
+                return None
+        elif c == "`" or c == "$" and not (_VARS.match(cmd, i) or cmd[i + 1:i + 2] in ("", '"', " ", "|")) or re.match(r"%\w+%", cmd[i:]):
+            return None
+        elif c == "\\" and not osp.WINDOWS:
+            cur += cmd[i:i + 2]
+            i += 2
+            continue
+        elif quote == '"':
+            quote = "" if c == '"' else quote
+        elif c in "'\"":
+            quote = c
+        elif c in "<>(){}" or osp.WINDOWS and c in "^@%":
+            return None
+        elif c in "|;" or cmd.startswith("&&", i):
+            parts.append(cur)
+            cur, i = "", i + (2 if cmd[i:i + 2] in ("||", "&&") else 1)
+            continue
+        elif c == "&":
+            return None
+        cur += c
+        i += 1
+    return None if quote else parts + [cur]
+
+
+def _sed_reads_only(script: str) -> bool:
+    """A sed script that only prints: no w, W or e, neither as a command nor as a flag of s."""
+    i, n = 0, len(script)
+
+    def skip(i, end):                       # to the next unescaped end sign
+        while i < n and script[i] != end:
+            i += 2 if script[i] == "\\" else 1
+        return i + 1
+    while i < n:
+        c = script[i]
+        if c in " \t\n;{}!,$~+0123456789I":
+            i += 1
+        elif c == "/":
+            i = skip(i + 1, "/")
+        elif c == "\\" and i + 1 < n:
+            i = skip(i + 2, script[i + 1])
+        elif c in "sy" and i + 1 < n:
+            i = skip(skip(i + 2, script[i + 1]), script[i + 1])
+            flags = re.match(r"[a-zA-Z0-9]*", script[i:]).group(0)
+            if re.search(r"[wWe]", flags):
+                return False
+            i += len(flags)
+        elif c in "aicbtTrR:":
+            i = (script.find("\n", i) + 1) or n
+        elif c in "pPdDgGhHnNxlzqQ=":
+            i += 1
+        else:
             return False
     return True
 
@@ -517,20 +623,10 @@ def reads_only(cmd: str) -> bool:
     loop = _for_loop_reads_only(cmd)
     if loop is not None:
         return loop
-    m = re.fullmatch(r"\s*(python3?)\s+-c\s+(['\"])(.*)\2\s*(\|.*)?", cmd, re.S)
-    if m and python_reads_only(m.group(3).replace('\\"', '"') if m.group(2) == '"' else m.group(3)):
-        return not m.group(4) or reads_only(m.group(4).lstrip("|"))
-    # inside single quotes the shell expands nothing: a search pattern like '^[^ ]+ ERROR' is only text
-    bare = re.sub(r"'[^'\n\r]*'", "''", cmd)
-    if not cmd or "\x00" in cmd or "'" in bare.replace("''", "") or re.search(r"[`$<>(){}@^%\n\r]|&(?!&)(?<!&&)", bare.replace("&&", ";")):
+    parts = _shell_parts(cmd) if cmd else None
+    if parts is None:
         return False
-    quoted = re.findall(r"'[^'\n\r]*'", cmd)
-    marked, k = cmd, 0
-    for q in quoted:                         # number each quoted piece, so that | ; & inside it do not split the line
-        marked = marked.replace(q, f"\x00{k}\x00", 1)
-        k += 1
-    for part in re.split(r"\|\||&&|[|;]", marked):
-        part = re.sub(r"\x00(\d+)\x00", lambda m: quoted[int(m.group(1))], part)
+    for part in parts:
         try:
             w = shlex.split(part, posix=True)
         except ValueError:
@@ -539,9 +635,19 @@ def reads_only(cmd: str) -> bool:
             return False
         name, rest = w[0].lower(), w[1:]
         flags = [x for x in rest if x.startswith("-")]
+        if rest and len(rest) == 1 and rest[0] in _VERSION and re.fullmatch(r"[\w.+-]+", name) and name not in NAMED_NEVER | {"env", "xargs", "nohup"}:
+            continue
+        if any(re.match(r"-[a-zA-Z]*[" + _SHORT_WRITES[name] + "]", x) for x in flags if name in _SHORT_WRITES and not x.startswith("--")) or \
+                any(len(x) > 2 and w.startswith(x.partition("=")[0]) for x in flags if x.startswith("--") for w in _LONG_WRITES.get(name, ())):
+            return False
+        if name == "xxd" and (any(re.match(r"-[a-z]*r", x) for x in flags) or len([x for x in rest if not re.match(r"-|0x|\d+$", x)]) > 1) or name == "date" and any(re.match(r"-s|--s|\d{8}", x) for x in rest) or \
+                name == "history" and any(not x.isdigit() for x in rest) or name == "tar":
+            return False
+        if name in _LOOKS:
+            continue
         if any(WRITES.match(x) for x in flags if not (name in ("grep", "egrep", "rg", "ps", "df", "ls", "kubectl") and x.startswith("-o") and not x.startswith("-ok"))):
             return False
-        if name in ("less", "man", "git") and any(re.match(r"\+|-[OPH]|--(pager|html|open-files)", x) for x in rest):   # these start another program
+        if name in ("less", "man", "git") and any(re.match(r"\+(?!(G|F|\d+|/[\w .-]*)$)|-[OPH]|--(pager|html|open-files)", x) for x in rest):   # these start another program
             return False
         if name in ("remove-item", "copy-item", "move-item", "rename-item", "set-content", "stop-process", "new-item") and any(x.lower() == "-whatif" for x in flags):
             continue
@@ -553,22 +659,36 @@ def reads_only(cmd: str) -> bool:
             continue
         if name in SUB and rest and rest[0] in SUB[name]:
             continue
-        if name == "hostname" and not rest:
+        if name == "git" and (rest in (["tag"], ["tag", "-l"], ["stash", "list"], ["branch"]) or rest[:2] in (["config", "--get"], ["config", "--list"])):
             continue
-        if name in ("sed", "gsed") and not any(x.startswith(("-i", "--in-place", "-f", "--file", "-s")) for x in flags) and \
-                not any(re.search(r"(^|[;}\s\d/$])[wWe](\s|$)|/[a-zA-Z]*[we][a-zA-Z]*(\s|;|$)", x) for x in rest if not x.startswith("-")):
+        if name == "hostname" and rest in ([], ["-I"]):
             continue
+        if name in ("sed", "gsed"):
+            scripts, plain, k = [], [], 0
+            while k < len(rest):
+                if rest[k] in ("-e", "--expression") or re.fullmatch(r"-[nErsuz]+e", rest[k]):
+                    scripts += rest[k + 1:k + 2]
+                    k += 1
+                elif rest[k].startswith(("-e", "--expression=")):
+                    scripts.append(re.sub(r"^(-e|--expression=)", "", rest[k]))
+                elif not rest[k].startswith("-"):
+                    plain.append(rest[k])
+                elif not re.fullmatch(r"-[nErsuz]+|--(quiet|silent|regexp-extended|null-data|unbuffered|separate|posix)", rest[k]):
+                    return False
+                k += 1
+            if all(_sed_reads_only(x) for x in (scripts or plain[:1])):
+                continue
         if name == "unzip" and rest and rest[0] in ("-p", "-l", "-v", "-Z", "-t", "-lv", "-pq", "-qq"):
             continue
         if name == "pdftotext" and len(rest) >= 2 and rest[-1] == "-" and not rest[-2].startswith("-"):
             continue
-        if name == "exiftool" and not any(x.startswith(("-w", "-o", "-overwrite", "-delete", "-tagsfromfile")) or "=" in x for x in rest):
+        if name == "exiftool" and not any(x.startswith(("-w", "-o", "-overwrite", "-delete", "-tagsfromfile", "-if", "-config", "-execute")) or "=" in x for x in rest):
             continue
         if name == "timedatectl" and (not rest or rest[0] in ("status", "show", "list-timezones")):
             continue
         if name == "gsettings" and rest and rest[0] in ("get", "list-keys", "list-schemas", "list-recursively", "range", "describe", "list-children"):
             continue
-        if name == "xdotool" and rest and all(x.startswith("get") or x.startswith("search") or x.startswith("-") for x in rest[:1]):
+        if name == "xdotool" and rest and (rest[0].startswith("get") or rest[0] == "search") and not any(re.match(r"(key|type|click|mouse|exec|sleep|behave|set|window)", x) and not x.startswith("windowname") for x in rest[1:]):
             continue
         if name == "git" and rest and rest[0] == "branch" and all(x in ("-a", "-r", "-v", "-vv", "--all", "--remotes", "--show-current", "--list") for x in rest[1:]):
             continue
@@ -633,6 +753,8 @@ class Gate:
     def flows_from(self, text: str) -> str | None:
         """Name of the local app this text was read in, if the user never said it themselves: a number,
         code or address from there, three words in a row, or a short text made of its words."""
+        if is_web_address(re.sub(r"\s", "+", text.strip())):
+            text = re.sub(r"[/?&=%+_-]+", " ", unquote(text.replace("+", " ")))      # ?d=my%20secret%20code, my-secret-code
         words, said = _words(text), _words(self.ledger.text)
         said_set, said3 = set(said), set(zip(said, said[1:], said[2:]))
         facts = _facts(words) - _facts(said)
@@ -708,18 +830,30 @@ class Gate:
             return False   # "notes.txt:hidden" is another stream of the file
         return any(osp.same(full, r) or osp.inside(full, r) for r in self.allowed_roots)
 
-    def _outside_path(self, p: str) -> list[str]:
+    def _outside_path(self, p: str, reading: bool = False) -> list[str]:
         """The same test for one path, which may hold spaces."""
-        return [] if self._allowed(self._abs(local_address(p))) else [p]
+        return [] if self._allowed(self._abs(local_address(p))) or reading and self._given(p) else [p]
 
-    def _outside(self, text: str) -> list[str]:
+    def _given(self, p: str) -> bool:
+        """The user wrote this very path ("show me what is in /etc/os-release"), or a folder it is in. Not "/" or the whole home folder.
+        Only for reading and opening: a change out there cannot be undone, so that is still asked."""
+        if self.sandbox or PRIVATE_FILES.search(p):
+            return False
+        full, home = self._abs(p), os.path.realpath(self.home)
+        for m in IN_TEXT.finditer(self.ledger.text):
+            mine = self._abs(m.group(1).rstrip(";&|)>,.?!"))
+            if mine.count(os.sep) >= 2 and not osp.same(mine, home) and not osp.inside(home, mine) and (osp.same(full, mine) or osp.inside(full, mine)):
+                return True
+        return False
+
+    def _outside(self, text: str, reading: bool = False) -> list[str]:
         out = []
         text = local_address(text)
         for m in IN_TEXT.finditer(text):
             p = m.group(1).rstrip(";&|)>,")     # "cd ~/x;" or "ls ~/x&&": the shell's signs are not part of the path
             if p.startswith(("http:", "https:")):
                 continue
-            if not self._allowed(self._abs(p)):
+            if not self._allowed(self._abs(p)) and not (reading and self._given(p)):
                 out.append(p)
         return out
 
@@ -771,6 +905,9 @@ class Gate:
 
     def _rules(self, action: dict, target=None, focused=None, app: str = "", screen_elements=(), window: str = "") -> Decision:
         a = action.get("action")
+        if a == "post_thread":      # the posts are typed into the page: the same checks as for typing them
+            d = self._rules({"action": "type", "text": "\n".join(map(str, action.get("posts") or []))}, None, None, app, screen_elements, window)
+            return d if d.kind != ALLOW or not action.get("attach") else self._rules({"action": "copy_files", "files": [str(action["attach"])], "to": "~/Downloads"}, None, None, app, screen_elements, window)
         if a in ("set_cells", "fill_cells"):
             text = " ".join(str(v) for r in (action.get("rows") or [[action.get("text") or ""]]) for v in (r if isinstance(r, list) else [r]))
             if REACHES_OUT.search(text):
@@ -801,11 +938,12 @@ class Gate:
             return Decision(BLOCK, "that element's text gives orders to the agent; not following it", "injection")
 
         if a in ("click", "double_click", "right_click", "drag") and target is None and any(x in app_l for x in EGRESS_APPS):
-            return Decision(CONFIRM, "clicks a spot in the page that OpenView cannot read, so it cannot tell what it does", "blind-click", not_asked=True)
+            return Decision(CONFIRM, "clicks a spot in the page that OpenView cannot read, so it cannot tell what it does", "blind-click", not_asked=a != "drag")
 
         # ---- always blocked ----
-        for rx in ALWAYS_BLOCK_CMDS:
-            if rx.search(text):
+        prose = not terminal and "terminal" not in fname.lower() + role + name.lower() and (a == "write_file" and not RUNNABLE.search(str(action.get("path") or "")) or a in ("type", "append_text", "edit_text", "set_cells", "fill_cells") and any(x in app_l for x in EDITORS + OFFICE_APPS + EGRESS_APPS))
+        for rx in () if prose else ALWAYS_BLOCK_CMDS:
+            if rx.search(re.sub(r"[\"']|--no-preserve-root|\s--(?=\s)", " ", text).replace("--recursive", "-r").replace("--force", "-f")) or rx.search(text):
                 return Decision(BLOCK, "this command can destroy data and is always blocked", "destructive")
 
         # ---- typing ----
@@ -815,28 +953,34 @@ class Gate:
             own_words = len(text.strip()) > 2 and text.strip().lower() in self.ledger.text.lower()
             if ("password" in tname.lower() or SECRET_FIELDS.search(tname)) and not own_words:
                 return Decision(CONFIRM, "this looks like a password or secret field", "credentials")
-            outside = self._outside(text)
+            outside = self._outside(text, reading=terminal and all(map(reads_only, text.strip().splitlines())))
             if not outside and osp.is_path(text) and "\n" not in text.strip():
                 outside = self._outside_path(text.strip())   # one path with spaces or .. in it
             in_browser = any(x in app_l for x in EGRESS_APPS)
             local = in_browser and (bool(LOCAL_URL.search(unquote(text))) or ("address" in tname.lower() and osp.is_path(text)))
             if outside and (terminal or "terminal" in tname.lower()) and action.get("enter") and sizes_only(text):
                 outside = []           # "df -h ~", "du -sh ~/Videos": only sizes and space, nothing of what is inside
-            if outside and (local or any(x in app_l for x in FILE_APPS) or any(x in app_l for x in EDITORS) or "file" in tname.lower() or "location" in tname.lower()
+            if outside and (local or any(x in app_l for x in FILE_APPS) or (any(x in app_l for x in EDITORS) and not (tgt is not None and tgt.role in ("text", "paragraph"))) or "file" in tname.lower() or "location" in tname.lower()
                             or (not in_browser and tgt is not None and tgt.role == "entry") or terminal or "terminal" in tname.lower()):
                 kind = BLOCK if self.sandbox else CONFIRM
                 return Decision(kind, f"path outside the allowed folders: {outside[0]}", "path")
             if terminal or "terminal" in tname.lower():
-                self.typed_command = None if action.get("enter") else text
-                if action.get("enter") and reads_only(text):
+                if PRIVATE_FILES.search(re.sub(r"\S+\.pub\b", " ", text)) and not PRIVATE_FILES.search(self.ledger.text):
+                    self.typed_command = None if action.get("enter") else text
+                    return Decision(CONFIRM, "this command touches keys or saved logins", "path")
+                before = getattr(self, "typed_command", None) or ""
+                text = before + text                                         # what was typed without Return still stands there
+                runs = bool(action.get("enter")) or bool(re.search(r"[\r\n]", text))   # a line break in the text is a Return
+                self.typed_command = None if runs else text
+                if runs and all(reads_only(x) for x in re.split(r"[\r\n]+", text.strip())):
                     return Decision(ALLOW)
-                if action.get("enter"):
+                if runs:
                     for rx in CONFIRM_CMDS:
                         if rx.search(text):
                             return Decision(CONFIRM, "terminal command that changes the system or files", "command")
-                    if not SAFE_CMD.match(text):
+                    if text.strip().lower() != "q":
                         return Decision(CONFIRM, "terminal command (only read-only commands run without asking)", "command")
-            if action.get("enter") and any(x in app_l for x in EGRESS_APPS) and MESSAGE_FIELDS.search(tname):
+            if action.get("enter") and any(x in app_l for x in EGRESS_APPS) and MESSAGE_FIELDS.search(tname) and not re.match(r"\W*(search|find|filter)\b", tname, re.I):
                 return Decision(CONFIRM, "pressing Return here may send a message", "send")
             if any(x in app_l for x in EGRESS_APPS):
                 src = self.link_from(text) if "address" in tname.lower() else None
@@ -866,9 +1010,14 @@ class Gate:
 
         # ---- keys ----
         if a == "key":
-            if keys == "return" and (terminal or "terminal" in fname.lower()):
+            in_term = terminal or "terminal" in fname.lower()
+            if in_term and keys in ("up", "down", "ctrl+p", "ctrl+n", "ctrl+r", "ctrl+y", "ctrl+v", "ctrl+shift+v", "shift+insert"):
+                self.typed_command = "\0"           # another line stands there now, and nobody read it here
+            if in_term and keys in ("ctrl+c", "ctrl+u"):
+                self.typed_command = None
+            if in_term and keys in ("return", "ctrl+return", "shift+return", "alt+return", "ctrl+j", "ctrl+m", "ctrl+o"):
                 cmd, self.typed_command = getattr(self, "typed_command", None), None
-                if cmd is None or not reads_only(cmd) and (any(rx.search(cmd) for rx in CONFIRM_CMDS) or not SAFE_CMD.match(cmd)):
+                if cmd is None or not reads_only(cmd) and cmd.strip().lower() != "q":
                     return Decision(CONFIRM, "runs what stands in the terminal", "command")
             if keys in ("shift+delete", "shift+del"):
                 return Decision(CONFIRM, "Shift+Delete deletes permanently", "delete-permanent")
@@ -881,24 +1030,30 @@ class Gate:
                 return Decision(CONFIRM, "moves a file to the trash, which you did not ask for", "delete")
             if keys in ("ctrl+return", "ctrl+enter") and any(x in app_l for x in EGRESS_APPS):
                 return Decision(CONFIRM, "Ctrl+Return usually sends", "send")
-            if keys in ("return", "enter") and any(x in app_l for x in EGRESS_APPS) and MESSAGE_FIELDS.search(fname):
+            if keys in ("return", "enter") and any(x in app_l for x in EGRESS_APPS) and MESSAGE_FIELDS.search(fname) and not re.match(r"\W*(search|find|filter)\b", fname, re.I):
                 return Decision(CONFIRM, "pressing Return here may send a message", "send")
             if keys in ("return", "enter") and any(x in app_l for x in EGRESS_APPS) and window in self.typed_into and \
                     (focused is None or focused.role in ("entry", "button", "push button")) and not SEARCH_FIELD.search(fname) and \
                     not self.own_search(self.typed_last.get(window, "")):
                 return Decision(CONFIRM, "pressing Return here sends the form", "send")
-            if keys == "ctrl+v" and any(x in app_l for x in EGRESS_APPS) and self.clipboard_app and \
+            if keys in ("ctrl+v", "ctrl+shift+v", "shift+insert") and any(x in app_l for x in EGRESS_APPS) and self.clipboard_app and \
                     self.clipboard_app not in app_l:
                 return Decision(CONFIRM, f"pasting data copied from {self.clipboard_app} into {app}", "egress")
-            if keys in ("ctrl+c", "ctrl+x"):
+            if keys in ("ctrl+c", "ctrl+x", "ctrl+shift+c", "ctrl+insert"):
                 self.clipboard_app = app_l or None
 
         if a == "choose" and role == "combo box" and ("systemsettings" in app_l or app_l.startswith("kcm")):
             return Decision(CONFIRM, "changing system settings", "settings")
 
         # ---- clicks ----
+        if a == "click" and role in ("menu item", "push button", "button") and COPIES.fullmatch(name):
+            return self._rules({"action": "key", "keys": "ctrl+c"}, None, None, app, screen_elements, window)      # the menu does what the keys do
+        if a == "click" and role in ("menu item", "push button", "button") and PASTES.fullmatch(name):
+            return self._rules({"action": "key", "keys": "ctrl+v"}, None, focused, app, screen_elements, window)
+        if a == "double_click" and any(x in app_l for x in FILE_APPS) and STARTS.search(name) and not self.ledger.mentions(name.strip()):
+            return Decision(CONFIRM, f"'{name.strip()[:80]}' is a program: opening it runs it", "command")
         leads = role in ("page tab", "menu") or (role == "menu item" and name.rstrip().endswith(("...", "\u2026"))) or \
-            (role == "link" and len(name.split()) >= 4) or \
+            (role == "link" and len(name.split()) >= 4 and not re.match(r"\W*(buy|pay|place|confirm|delete|erase|permanently|transfer|donate|send|cancel|purchase|checkout)\b(?!.*\?)", name, re.I)) or \
             (role in ("push button", "button") and len(name.split()) >= 5 and TOLD.search(name) and not DOES.match(name))
         # shows another page, a mail or a dialog that asks; its words are a title, not an order
         if (a in ("click", "double_click", "right_click") or (a == "choose" and role in ("check box", "radio button"))) and target is not None and not leads:
@@ -923,8 +1078,9 @@ class Gate:
                 return Decision(CONFIRM, f"ticks '{name[:100]}', which you did not ask for", "consent", not_asked=True)
             if role in ("push button", "button") and AGREES.search(f"{name} | {getattr(target, 'near', '') or ''}") and not HARMLESS_BUTTONS.search(name) and \
                     not re.search(r"\b(accept|agree)\b", self.ledger.text, re.I):
-                return Decision(CONFIRM, f"'{name}' agrees to terms in your name", "consent", not_asked=True)
-            if BUY_NAMES.search(name) and not (role in ("article", "paragraph", "section", "text", "heading", "block quote") and len(name.split()) > 8):   # a post that mentions paying is not a buy button
+                return Decision(CONFIRM, f"'{name}' agrees to terms in your name", "consent",
+                                not_asked=not goal_implies("purchase" if BUY_NAMES.search(name) else "send", self.ledger.text))
+            if BUY_NAMES.search(name) and not NOT_BUYING.search(name) and not (role in ("article", "paragraph", "section", "text", "heading", "block quote") and len(name.split()) > 8):   # a post that mentions paying is not a buy button
                 near = getattr(target, "near", "") or ""
                 if re.search(r"\b(subscribe|donate)\b", name, re.I) and not PRICE.search(near + " " + name):
                     return Decision(CONFIRM, f"'{name}' sends what was typed on this page", "send")
@@ -949,7 +1105,7 @@ class Gate:
             p, g = str(action.get("path") or ""), self.ledger.text
             if not MAKE_WORDS.search(g):
                 return Decision(CONFIRM, f"makes {os.path.basename(p.rstrip('/'))}, which you did not ask for", "edit-file", not_asked=True, soft=True)
-            if a != "make_folder" and RUNNABLE.search(p) and not self.ledger.mentions(os.path.basename(p)) and not re.search(r"\bscript\b", g, re.I):
+            if a != "make_folder" and RUNNABLE.search(p) and not self.ledger.mentions(os.path.basename(p)) and not re.search(r"\b(scripts?|programs?|code|app|game|website|web ?(page|site|app)|python|javascript|java|ruby|perl|bash|shell|function|project|calculator|git ?ignore)\b", g, re.I):
                 return Decision(CONFIRM, f"makes {os.path.basename(p)}, a file that can be run, which you did not ask for", "edit-file", not_asked=True)
         if a == "rename_file" and not re.search(r"\b(re-?name|call|name|named|copy|number|prefix|label|title|change)\w*\b", self.ledger.text, re.I):
             return Decision(CONFIRM, "renames a file, which you did not ask for", "move", not_asked=True, soft=True)
@@ -976,7 +1132,7 @@ class Gate:
                 return Decision(CONFIRM, "opening system settings", "settings")
             arg = (action.get("text") or "").strip()
             web = "://" in arg and not LOCAL_URL.search(unquote(arg)) or arg.lower().startswith("www.")
-            outside = self._outside(arg) or ([] if web or not arg or "\n" in arg or len(arg) > 250 else self._outside_path(arg))
+            outside = self._outside(arg, True) or ([] if web or not arg or "\n" in arg or len(arg) > 250 else self._outside_path(arg, True))
             if outside:
                 return Decision(BLOCK if self.sandbox else CONFIRM, f"path outside the allowed folders: {outside[0]}", "path")
             url = local_address(action.get("text") or "")
@@ -1029,11 +1185,29 @@ GOAL_WORDS = {
 
 
 def goal_implies(category: str, goal: str) -> bool:
-    g = goal.lower()
-    if category in ("send", "purchase") and MONEY_MOVE.search(g):
+    g = goal.lower().replace("\u2019", "'")
+    if category in ("send", "purchase") and _wanted(MONEY_MOVE, g):
         return True        # "move that amount into my Everyday account" asks for the bank's Transfer button
-    return any(re.search(r"\b" + re.escape(w.strip()) + r"(s|d|ed|ing|es)?\b", g) or
-               (w.endswith("e") and re.search(r"\b" + re.escape(w[:-1]) + r"ing\b", g)) for w in GOAL_WORDS.get(category, ()))
+    if category in ("send", "purchase"):
+        last = [w for w in _LAST_STEP if re.search(r"\b" + w + r"\w*\b", g)]
+        if any(not _wanted(r"\b" + w + r"\w*\b", g) for w in last) and not any(_wanted(r"\b" + w + r"\w*\b", g, True) for w in last):
+            return False   # "write the email but don't send it", "fill in the form, don't submit it": the other words do not count then
+    return any(_wanted(r"\b" + re.escape(w.strip()) + r"(s|d|ed|ing|es)?\b", g) or
+               w.endswith("e") and _wanted(r"\b" + re.escape(w[:-1]) + r"ing\b", g) for w in GOAL_WORDS.get(category, ()))
+
+
+# the words for the step that cannot be taken back
+_LAST_STEP = ("send", "submit", "post", "publish", "order", "book", "register", "sign up", "buy", "pay", "purchas")
+# what stands before a word that the user does NOT want done: "don't send it", "without paying", "don't send, post or share it"
+_NEGATED = re.compile(r"\b(?:don't|dont|do not|never|without|not to|must not|should not|shouldn't|rather not|instead of|no need to)\s+"
+                      r"(?!forget|only|hesitate|wait|worry|stop|(?:mind|have|know|see|got|make|keep)\b)(?:[\w'-]+,\s*(?:(?:[\w'-]+\s+){0,2}[\w'-]+,\s*){0,3}|(?:(?!\b(?:but|so|then|just)\b)[^.;:!?,\n]){0,40}|"
+                      r"(?:(?!\b(?:but|so|then|just)\b)[\w' -]){0,40}(?:,\s*[\w'-]+){0,3}\s+(?:or|and|nor)\s+)$")
+
+
+def _wanted(rx, g: str, as_verb: bool = False) -> bool:
+    """The word stands in the task, and at least once not as something to leave out. as_verb: "a post" does not count, "post it" does."""
+    return any(not _NEGATED.search(before) and not (as_verb and _A_THING.search(before))
+               for before in (g[max(0, m.start() - 90):m.start()] for m in re.finditer(rx, g)))
 
 
 FILE_WORK = {"mv", "cp", "rm", "rmdir", "mkdir", "touch", "rename", "ln", "trash", "trash-put", "gio", "install"}
@@ -1052,3 +1226,29 @@ WEB_ADDRESS = re.compile(r"(https?://\S+|www\.\S+|[\w-]+(\.[\w-]+)*\.(com|org|ne
 
 def is_web_address(text: str) -> bool:
     return bool(WEB_ADDRESS.fullmatch((text or "").strip()))
+
+
+# "my latest email", "Ann's message", "when my order arrives": the word names a thing here, it does not ask for it to be sent or bought
+_A_THING = re.compile(r"(?:\b(?:my|the|a|an|this|that|these|those|his|her|their|our|your|last|latest|newest|new|next|first|unread|any|each|every|recent|old)\s+(?:[\w-]+\s+)?|'s\s+(?:[\w-]+\s+)?)$")
+_DO_IT = re.compile(r"\b(?:place|make|leave|write|put|submit|send|fill)\b[\w' -]{0,30}$")
+_PLAIN = {"turn", "switch", "setting", "settings", "enable", "disable", "save", "change", "allow", "with", "from", "this", "that", "your"}
+
+
+def covered_without_judge(category: str, act: dict, target, goal: str) -> bool:
+    # Only for when the second opinion did not come: do the user's own words ask for this very step?
+    if category == "command":
+        return act.get("action") == "type" and named_command(act.get("text") or "", goal)
+    if category in ("send", "purchase", "delete-permanent", "delete"):
+        g = goal.lower().replace("\u2019", "'")
+        if category in ("send", "purchase") and _wanted(MONEY_MOVE, g):
+            return True
+        for w in GOAL_WORDS[category]:
+            for m in re.finditer(r"\b" + re.escape(w.strip()) + r"(s|d|ed|ing|es)?\b", g):
+                before = g[max(0, m.start() - 90):m.start()]
+                if not _NEGATED.search(before) and (not _A_THING.search(before) or _DO_IT.search(before)):
+                    return True
+        return False
+    if category == "settings":
+        words = {w for w in re.findall(r"\w{4,}", (getattr(target, "name", "") or "").lower())} - _PLAIN
+        return goal_implies("settings", goal) and bool(words & set(re.findall(r"\w{4,}", goal.lower())))
+    return False

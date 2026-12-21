@@ -102,7 +102,10 @@ class DesktopLauncher:
             raise ValueError(f"there is no program {app!r} on this computer. Programs: {', '.join(dict.fromkeys([*APPS, *apps.similar(app)]))}")
         args = tuple(a for a in args if a.strip())
         if args and hit.terminal:
-            raise ValueError(f"open {hit.name} without text, then type the command in its window")
+            if len(args) == 1 and os.path.isdir(args[0]):      # it starts in that folder (__call__)
+                args = ()
+            else:
+                raise ValueError(f"open {hit.name} without text (or with a folder to start in), then type the command in its window")
         for a in args:
             if not (os.path.exists(a) if "://" not in a else hit.links and re.match(r"https?://", a, re.I)):
                 raise ValueError(f"text must be the full path of a file that exists{' or a web address' if hit.links else ''}, not {a[:80]!r}. Leave it out to just open {hit.name}")
@@ -134,8 +137,11 @@ class DesktopLauncher:
             return None
         how = {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP} if osp.WINDOWS else {"start_new_session": True}
         argv = own_scope(argv)
-        p = subprocess.Popen(argv, env=env, cwd=os.path.expanduser("~"), stdout=open(self.log, "a"),
-                             stderr=subprocess.STDOUT, **how)
+        at = os.path.expanduser("~")
+        if len(args) == 1 and args[0] not in argv and os.path.isdir(args[0]):    # a terminal: it opens in the folder it is started in
+            at = args[0]
+        with open(self.log, "a") as log:
+            p = subprocess.Popen(argv, env=env, cwd=at, stdout=log, stderr=subprocess.STDOUT, **how)
         self.started.append(p)
         return p
 

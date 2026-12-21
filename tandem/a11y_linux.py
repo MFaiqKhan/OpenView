@@ -9,7 +9,7 @@ import gi
 gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi, GLib  # noqa: E402
 
-from .elements import col_number, INTERACTIVE, last_lines, PROSE, SKIP_SUBTREE, TEXT_ROLES, Element, tidy_page  # noqa: E402,F401
+from .elements import col_number, INTERACTIVE, last_lines, other_words, PROSE, SAYS, SKIP_SUBTREE, TEXT_ROLES, Element, tidy_page  # noqa: E402,F401
 
 S = Atspi.StateType
 Atspi.set_timeout(700, 1500)  # ms: a busy app must not freeze the agent (the default waits 15 s)
@@ -375,6 +375,7 @@ def into_pane(el: Element, wheel) -> bool:
         box = (e.x + el.off[0], e.y + el.off[1], e.width, e.height)
         if (part := seen_part(box, el.pane)) and (part[3] == box[3] or box[3] > ph or still):
             el.box = part
+            el.raw = (e.x, e.y, e.width, e.height, el.raw[4] if el.raw else el.name)
             el.states.discard("offscreen")
             return True
         if last is not None:
@@ -402,12 +403,52 @@ def bring_into_view(el: Element, top: bool = False) -> bool:
             now = (e.x, e.y)
             if now == last and el.acc.get_state_set().contains(S.SHOWING):
                 el.box = (e.x + el.off[0], e.y + el.off[1], e.width, e.height)
+                el.raw = (e.x, e.y, e.width, e.height, el.raw[4] if el.raw else el.name)
                 el.states.discard("offscreen")
                 return True
             last = now
     except Exception:
         pass
     return False
+
+
+GONE = re.compile(r"no longer|not exist|doesn.t exist|unknown ?(object|method|interface)|no such|defunct|not provided", re.I)
+
+
+def now_at(el: Element) -> str:
+    """Right before a click: the model looked at the screen seconds ago, and a page may have moved since (a banner that
+    came late, a new message at the top). Its box is set to where it is now. Returns "" or why it must not be clicked."""
+    if el.raw is None or el.acc is None:
+        return ""
+    last = el.raw[:4]
+    try:
+        for n in range(12):
+            e = el.acc.get_extents(Atspi.CoordType.SCREEN)
+            now = (e.x, e.y, e.width, e.height)
+            if now == last:
+                break
+            last = now
+            time.sleep(0.04)               # still moving: wait until it rests
+        name, st = (el.acc.get_name() or "").strip(), el.acc.get_state_set()
+    except GLib.Error as err:
+        return "it is no longer on the screen" if GONE.search(err.message or "") else ""      # no answer in time says nothing
+    if st.contains(S.DEFUNCT) or (el.raw[2] > 1 and el.raw[3] > 1 and (last[2] <= 1 or last[3] <= 1)):
+        return "it is no longer on the screen"
+    if el.role in SAYS and other_words(el.raw[4], name):
+        return f"it says {name[:80]!r} now"
+    if last == el.raw[:4]:
+        return ""
+    if last[2:] == el.raw[2:4]:            # moved: the part of it that showed moves along
+        el.box = (el.box[0] + last[0] - el.raw[0], el.box[1] + last[1] - el.raw[1], el.box[2], el.box[3])
+    else:
+        el.box = (last[0] + el.off[0], last[1] + el.off[1], min(last[2], el.box[2]) if "expandable" in el.states else last[2], last[3])
+    el.raw = (*last, el.raw[4])
+    part = seen_part(el.box, el.pane) if el.pane and not el.page else el.box
+    if part is None or (el.page and not st.contains(S.SHOWING)):
+        el.states.add("offscreen")         # it has to be scrolled to again
+    else:
+        el.box = part
+    return ""
 
 
 # Browsers put running text into the Text interface of blocks that have no name.
@@ -575,13 +616,14 @@ def snapshot(screen: tuple[int, int] = (1280, 800), max_elems: int = 400,
     desk = Atspi.get_desktop(0)
     W, H = screen
     out: list[Element] = []
-    ctx = {"win": "", "wide": 0, "layer": 1, "off": (0, 0), "page": False, "near": [], "form": 0, "forms": 0, "clip": None, "slow": 0, "lift": (0, 0), "list": False, "pane": None, "qt": False}
+    ctx = {"win": "", "wide": 0, "layer": 1, "off": (0, 0), "page": False, "near": [], "form": 0, "forms": 0, "clip": None, "slow": 0, "lift": (0, 0), "list": False, "pane": None, "qt": False, "at": None, "said": None}
 
     def visible_box(acc):
         try:
             e = acc.get_extents(Atspi.CoordType.SCREEN)
         except Exception:
             return None
+        ctx["at"] = (acc, e.x, e.y, e.width, e.height)
         ox, oy = ctx["off"]
         ex, ey = e.x + ox, e.y + oy
         if ctx["pane"] and not ctx["page"] and not seen_part((ex, ey, e.width, e.height), ctx["pane"]):      # scrolled out of a pane
@@ -609,6 +651,8 @@ def snapshot(screen: tuple[int, int] = (1280, 800), max_elems: int = 400,
         if role == "toggle button" and "expandable" in e.states and box[2] > 8 * box[3]:
             e.box = (box[0], box[1], 2 * box[3], box[3])     # GTK's fold-out line: only its arrow and words react, not the whole line
         e.off, e.page, e.form = ctx["off"], ctx["page"], ctx["form"]
+        if ctx["at"] and ctx["at"][0] is acc:
+            e.raw = (*ctx["at"][1:], ctx["said"][1] if ctx["said"] and ctx["said"][0] is acc else "")      # its own words, not a label found beside it
         if ctx["list"]:
             e.states.add("in a list")
         if ctx["pane"] and not ctx["page"]:
@@ -709,6 +753,7 @@ def snapshot(screen: tuple[int, int] = (1280, 800), max_elems: int = 400,
             ctx["off"] = (before[0] - ctx["lift"][0], before[1] - ctx["lift"][1])
             ctx["lift"] = (0, 0)
         name = (acc.get_name() or "").strip()
+        ctx["said"] = (acc, name)
         if not name and role in TEXT_ROLES:
             name = _label_of(acc)
             if not name and len(about := (acc.get_description() or "").strip().split("\n")[0]) <= 40:

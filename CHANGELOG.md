@@ -12,6 +12,33 @@
   and it looks at what it made before going on.
 - No step numbers on the island or in spoken updates ("Still working").
 
+Bugs found by reading the code and the logs, and fixed (22 December 2026; tests in `tests/test_bug_hunt.py` and
+`tests/moving_page.py`):
+
+- **Clicks on a page that moved.** Seconds pass between the picture the model decides from and the click. A banner that
+  came late could push "Buy" to where "Cancel" was, and OpenView clicked "Buy" (shown in Firefox). Right before a click it
+  now asks the program where the button is and what it says: it follows a button that moved, and does not click one that
+  is gone or says something else.
+- **An ended screen share.** If you stopped sharing, or the video service restarted, OpenView went on working from the
+  last picture. Now it opens a broken share again, and ends the task with a message if you stopped it. "Go on" shares
+  the screen again and goes on, also after the screen was locked.
+- **Undo.** Your own save of a file while a task ran is kept aside instead of lost. A task that crashed, or that had no
+  restore point, no longer makes "undo" take back something else. Files that could not be read are not taken for new.
+  Copies no longer fill the disk, and OpenView says when something cannot be undone.
+- **Files.** Two files with one name do not replace each other, half a copy does not stay behind, a failed replacement
+  puts the old file back, and names like "Report v2.1" or `a.tar.gz` keep their right ending.
+- **Questions.** Talk in the room, or a "yes" that began before the question, is not an answer. Words like "open the
+  calculator" after a question start that task instead of answering it.
+- **Asking first.** Commands hidden behind quotes, line breaks, menu "Paste" or a file you double-click are recognised.
+  Everyday commands that only read ask less. "Write an email but don't send it" does not count as asking to send.
+- **Microphone.** It comes back after the sound service restarts or a headset is unplugged. If nothing can be heard,
+  OpenView says why. Without a voice or a speech model it still starts and works in writing.
+- **Model services.** An answer that cannot be used goes to the next saved service instead of ending the task.
+- **Windows and programs.** Two windows with one title are told apart, scrolling aims at the part that shows, a
+  terminal can be opened in a folder, and the island comes back after it moved out of the way of a click.
+- **Phone.** Only wrong keys that differ count towards the lock, a new pairing code works at once, and a phone that
+  disappears in the middle of a sentence no longer leaves the task paused.
+
 ## 0.2.0 (21 December 2026)
 
 - Long X threads: each post box is scrolled into sight before it is typed into (a box below the compose window's edge lost the start of its post), and a box X is building again is waited for.

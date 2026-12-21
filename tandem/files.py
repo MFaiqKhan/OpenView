@@ -6,8 +6,27 @@ import os
 import shutil
 import sys
 import time
+import mimetypes
+import re
 from pathlib import Path
 from urllib.parse import quote
+
+KNOWN = frozenset(("md geojson yaml yml toml jsonl ndjson log ini conf cfg env bak old orig tmp lock kdbx heic heif webp avif opus flac mkv webm m4a py ipynb ts tsx jsx "
+                   "rs go rb php lua kt swift vue svelte java c h cc cpp hpp cs sql sh fish bat ps1 tex bib rst org adoc srt vtt ass epub mobi parquet db sqlite "
+                   "odt ods odp docx xlsx pptx doc xls ppt csv tsv json xml svg psd xcf kra blend stl obj glb gltf iso img deb rpm appimage apk exe msi dmg "
+                   "zip tar gz bz2 xz zst 7z rar txt pdf html htm css js mjs png jpg jpeg gif bmp tif tiff ico mp3 mp4 mov avi wav ogg eml ics vcf desktop service").split())
+
+
+def ending(name: str) -> str:
+    """The ending of a file name that says what kind of file it is (".pdf", ".tar.gz"), or "". What follows a dot in
+    "Report v2.1" or "notes 12.10.2026" is part of the name."""
+    m = re.search(r"\.tar\.\w{1,4}$", name, re.I)
+    if m and m.start():
+        return m.group()
+    ext = os.path.splitext(name)[1]
+    if re.search(r"[a-z]", ext, re.I) and (ext[1:].lower() in KNOWN or mimetypes.guess_type("x" + ext.lower())[0]):
+        return ext
+    return ""
 
 
 def move(src: str, dst: str):
@@ -20,10 +39,17 @@ def move(src: str, dst: str):
 def copy(src: str, dst: str):
     if os.path.lexists(dst):
         raise FileExistsError(17, "already exists", dst)
-    if os.path.isdir(src) and not os.path.islink(src):
-        shutil.copytree(src, dst, symlinks=True)
-    else:
-        shutil.copy2(src, dst, follow_symlinks=False)
+    folder = os.path.isdir(src) and not os.path.islink(src)
+    if folder and os.path.join(os.path.realpath(dst), "").startswith(os.path.join(os.path.realpath(src), "")):
+        raise OSError(22, "a folder cannot be copied into itself", dst)
+    try:
+        if folder:
+            shutil.copytree(src, dst, symlinks=True)
+        else:
+            shutil.copy2(src, dst, follow_symlinks=False)
+    except BaseException:       # half a copy (a full disk) would look like a finished one; nothing stood there before
+        shutil.rmtree(dst, ignore_errors=True) if folder else Path(dst).unlink(missing_ok=True)
+        raise
 
 
 def make_folder(path: str):

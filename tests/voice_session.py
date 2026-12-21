@@ -134,9 +134,11 @@ try:
     wait(lambda: not s.running(), 20)
     wait(lambda: len(s.history) > n, 5)
     stops = [json.loads(x) for x in open(Path(os.environ["TANDEM_DATA"]) / "sessions" / ("voice-" + s.sid) / "events.jsonl")]
+    early = [e["after_speech_start_s"] for e in stops if e["kind"] == "stop_early"]
     stops = [e for e in stops if e["kind"] == "stop"]
     check("'stop' ends a running task", s.history[-1]["status"] == "stopped" and not (docs / "whale.txt").exists(),
-          f"{s.history[-1]['status']}; {stops[-1]['after_s'] if stops else None} s after the word ended")
+          f"{s.history[-1]['status']}; "
+          + (f"{early[-1]} s after the word began" if early else f"{stops[-1]['after_s'] if stops else None} s after the word ended"))
 
     n = len(s.history)
     mic.play(wav["delete"])

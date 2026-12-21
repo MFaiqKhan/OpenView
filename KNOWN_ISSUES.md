@@ -13,6 +13,12 @@ Found by an independent code review on 16 December 2026 and not fixed yet. The f
 - **The done-check is wrong more often than right with a strong model.** In round 3 it rejected right work five times and wrong work once (`eval/RESULTS.md`). With a cloud model it only tells the user now; with the local model it still sends the agent back.
 - **Questions about trash and sending** still go to the user when only the wording was missed ("the folder can go"). That is safe, and one question more than needed.
 
+- **Some destructive commands ask instead of being blocked**: `rm -rf ${HOME}`, `rm -rf ..`, `chmod 777 -R /`, `chown -R me /`, `Remove-Item C:\Users -Recurse`. And `rm -rf ~/Downloads/build` is blocked even when you ask for it.
+- **Some commands pass as reading only**: `grep -r password /`, `identify -write`, `pdftotext a.pdf out.txt -`.
+- **Private text packed into a web address** (Base64) is not recognised.
+- **The question before Shift+Delete** does not name the selected file.
+- **Needless questions**: "Forward" in a music player, and pasting where typing the same text would not ask.
+
 - **Your own browser.** After a yes, the model can read the open page and the names of the tabs in that window. Orders hidden in a page then meet an agent that is logged in as you. The safety questions are the same as in the separate browser; they have not been tested against attacks in a logged-in one.
 
 ## Robustness
@@ -32,11 +38,10 @@ Found by an independent code review on 16 December 2026 and not fixed yet. The f
 - **Island keys and dragging were tested on KDE Wayland only.** On X11 dragging uses other code that has not run yet, and the answer keys are not registered there. The Windows corner panel cannot be moved and has no answer keys.
 - **A long stretch of speech without a pause** (a TV) is never cut, and is transcribed again and again (`tandem/voice.py`).
 - **If Tandem starts speaking just after it heard speech start**, the task can stay paused until the next speech or for 120 s.
-- **A missing `pw-record`** ends the listener without a message; the session still says "Ready".
-- **If the speaker or listener fails to start**, the stop shortcut stays registered until logout (`tandem/cli.py`).
 - **Two microphone inputs.** Tandem listens to the system default only. The panel shows its level and says when it is silent; choose another with `--mic`.
 - **Everything the microphone hears** is written to the session log, also talk not meant for Tandem.
-- **Renaming** `a.tar.gz` to "backup" gives `backup.gz`.
+- **A click at a place in the picture is not checked again.** A click on a listed button is (`now_at` in `tandem/a11y_linux.py`): it follows a button that moved. A click the model aims by looking only goes to where that thing was seconds ago.
+- **Another screen resolution or scale during a task** should open the screen share again. Only the user's stop and a scripted break were tested.
 
 ## Windows
 
@@ -50,6 +55,8 @@ Written on 16 December 2026 and tested only under Wine (Proton 11), never on a r
 - **A drive without a recycle bin** (USB stick, network drive): deleting is refused. Undo moves what a task had created into Tandem's own session folder.
 - **Undo copies whole files**, because NTFS has no cheap copies: large folders take time and space (limit 2 GB).
 - **Firefox asks about its terms of use** when Tandem's own profile starts for the first time. Tandem asks you before it clicks "Continue" there.
+
+- **Not run on Windows yet (22 December 2026)**: the check of a button right before the click (`tandem/a11y_windows.py`), and the island coming back after it moved out of the way.
 
 ## The island and the game player (18 December 2026)
 

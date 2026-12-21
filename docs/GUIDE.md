@@ -462,6 +462,7 @@ For common jobs the model names the goal of a step ("move these files there", "r
 W="scripts/contained.sh -- .venv/bin/python"
 $W tests/wayland_backend.py            # real apps in a private KDE session
 $W tests/blackout.py                   # what the model must never see
+$W tests/moving_page.py                # a page that moves before the click, a screen share that ends
 $W tests/guide_ring.py                 # guide mode points and never clicks
 $W tests/move_files.py                 # moving, copying and trashing files for real
 $W tests/hands.py                      # renaming, editing text, web forms, drop-downs

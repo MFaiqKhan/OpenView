@@ -39,7 +39,11 @@ CLICK = re.compile(r"(?:click|tap|press|hit|push|select|choose)(?: on)?(?: the)?
 GO = re.compile(r"(?:open|go to|go on|visit|navigate to|take me to|bring up|pull up)(?: the)?(?: website| site| page)?(?: of)? (\S+(?: (?:maps|drive|web|news))?)"
                 r"(?: (?:in|on) (?:my |the |this |a |another )?(?:current |open |new |same |existing |active |separate )?(?:browser )?tab)?(?: (?:in|on|with|using) (?:my |the )?(?:google )?(?:chrome|chromium|firefox|edge|browser))?"
                 r"(?: (?:in|on) (?:my |the |this |a |another )?(?:current |open |new |same |existing |active |separate )?(?:browser )?tab)?", re.I)
-TYPE = re.compile(r"(?:type|write|enter) (?:in )?[\"“‘'](.+)[\"”’']", re.I | re.S)
+# one quoted text and nothing after it: 'type "hello" and then press "enter"' is a case for the model
+TYPE = re.compile(r"(?:type|write|enter) (?:in )?(?:\"([^\"“”]+)\"|“([^“”]+)”|‘([^‘’]+)’|'([^']+)')", re.I | re.S)
+# the ending of a file, not of a web address: "open budget.xlsx"
+FILE_NAME = re.compile(r"[^/:]+\.(txt|pdf|md|csv|tsv|py|ipynb|docx?|xlsx?|pptx?|od[tsp]|rtf|png|jpe?g|gif|svg|webp|bmp|heic|mp[34]|m4a|mkv|webm|avi|wav|flac|ogg|zip|tar|gz|7z|rar|"
+                       r"sh|exe|msi|deb|rpm|appimage|iso|json|ya?ml|toml|xml|html?|css|js|ts|log|ini|conf|cfg|tex|bib|epub|sql|db|sqlite|c|h|cpp|java|psd|xcf|kdbx)", re.I)
 # a Guide drawing without a model: a circle around the one control with this name
 POINT = re.compile(r"(?:show me|point (?:to|at)|where(?:'s| is)|highlight)(?: the)? (.{1,60}?)(?: (button|link|tab|checkbox|check box|menu|icon|field))?", re.I)
 HOST = re.compile(r"(?:https?://)?(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d+)?(?:/\S*)?", re.I)
@@ -69,7 +73,7 @@ def parse(text: str) -> dict | None:
         return None
     m = TYPE.fullmatch(" ".join(text.split()).strip(" .!"))
     if m:
-        return {"action": "type", "text": m.group(1), "said": "Typed."}
+        return {"action": "type", "text": next(g for g in m.groups() if g), "said": "Typed."}
     m = SCROLL.fullmatch(t)
     if m:
         way = (m.group(1) or "down").lower()
@@ -84,7 +88,7 @@ def parse(text: str) -> dict | None:
     m = GO.fullmatch(t)
     if m:
         site = SITES.get(m.group(1).lower()) or (m.group(1) if HOST.fullmatch(m.group(1)) else "")
-        if site and not site.lower().endswith((".txt", ".pdf", ".md", ".csv", ".py", ".docx", ".odt", ".png", ".jpg", ".zip", ".sh", ".exe", ".json", ".html")):
+        if site and not FILE_NAME.fullmatch(site):
             return {"action": "open_app", "app": "browser", "text": site if "://" in site else "https://" + site, "said": f"{site} is open."}
     m = POINT.fullmatch(t)
     if m and plain(m.group(1)) not in ("", "it", "this", "that", "here", "there", "one", "all", "numbers", "how", "what"):

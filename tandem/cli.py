@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import atexit
 import json
 import re
 import os
@@ -313,6 +314,7 @@ def cmd_start(a):
         recorder.mic = a.mic            # record the microphone OpenView listens to, not the system default
     backend = desktop_class()(stop_shortcut=None if a.no_shortcut else STOP_KEYS,
                               **({"record_to": str(recorder.screen_file)} if recorder else {})).start()
+    atexit.register(backend.stop)      # whatever fails from here on: the stop key and the screen share do not stay behind
     stop_key = getattr(backend, "stop_key", STOP_KEYS).replace("Meta", "Win" if WINDOWS else "Meta")
     before = []
     if a.hide_open_windows:
@@ -329,6 +331,7 @@ def cmd_start(a):
         if overlay.close_asked:        # X on the island before the session was ready: leave now, nothing else runs
             print("Closed while starting.", flush=True)
             overlay.close()
+            atexit.unregister(backend.stop)
             backend.stop()
             return True
         return False
@@ -350,13 +353,23 @@ def cmd_start(a):
     from .echo import Setup
     echo = Setup(a.echo_cancel if not (a.typed or a.no_voice) else "off", mic=a.mic, log=lambda t: print(t, flush=True))
     pair = echo.resolve()          # talk over OpenView: its voice is taken out of the microphone (echo.py)
+    trouble = ""
     if not a.no_voice:
-        from .voice import Speaker
-        speaker = Speaker(voice=a.voice, speed=a.voice_speed, sink=pair["sink"] if pair else None)
+        try:
+            from .voice import Speaker
+            speaker = Speaker(voice=a.voice, speed=a.voice_speed, sink=pair["sink"] if pair else None)
+        except Exception as e:  # noqa: BLE001  it still works in writing
+            trouble = "I cannot speak, so I only write."
+            print(f"No voice: {e!r}", flush=True)
     if not a.typed:
-        from .voice import Listener, Mic
-        listener = Listener(Mic(pair["source"] if pair else a.mic), model_name=a.stt, barge_in=pair is not None)
-        listener.start()
+        try:
+            from .voice import Listener, Mic
+            listener = Listener(Mic(pair["source"] if pair else a.mic), model_name=a.stt, barge_in=pair is not None)
+            listener.start()
+        except Exception as e:  # noqa: BLE001  the speech model is not there yet and there is no network, for example
+            listener, trouble = None, "I cannot listen: the speech model did not load. Check the network and start OpenView again."
+            print(f"{trouble} ({e!r})", flush=True)
+    if listener is not None:
         if speaker is not None:
             speaker.listener = listener
         print("You can talk over OpenView: " + echo.why + "." if pair else
@@ -371,6 +384,7 @@ def cmd_start(a):
                 typed=False, confirm_seconds=60, log=term.log if term else None, lines=term, trust=a.trust_my_words,
                 access=a.access or ("normal" if a.trust_my_words else os.environ.get("TANDEM_ACCESS", "")),
                 keep_asking=float(os.environ.get("TANDEM_KEEP_ASKING", "1800")))
+    s.trouble = trouble
     if a.dry_run:
         print("Dry run: OpenView plans and shows where it would act. Nothing is clicked, typed or changed.", flush=True)
     if getattr(brain, "none", False):
@@ -391,6 +405,7 @@ def cmd_start(a):
         if rec is not None:
             rec.finish()
         echo.close()                   # a module loaded for this session goes again
+        atexit.unregister(backend.stop)
         backend.stop()
         # Nothing may keep an OpenView alive without its island: if a stuck thread holds the exit, leave anyway.
         last = threading.Timer(10, lambda: os._exit(0))

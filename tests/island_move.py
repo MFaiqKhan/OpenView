@@ -137,6 +137,38 @@ try:
     time.sleep(1.0)
     check("and grows again when OpenView goes on", b.overlay_boxes()[0][2] > small[2], b.overlay_boxes()[0])
 
+    # 22 December 2026: the agent asks the island out of the way of a click (session.py on_dodge); a dragged one stayed
+    def middle():
+        q = b.overlay_boxes()[0]
+        return q[0] + q[2] / 2, q[1] + q[3] / 2
+
+    ov.send(state="acting", text="typing the address", busy=True)
+    time.sleep(0.8)
+    ov.send(edge="bottom")
+    went = wait_for(lambda: middle()[1] > H / 2, 1.5)
+    check("asked out of the way, the island goes to the other edge", went, middle())
+    ov.send(busy=False)
+    ov.send(state="idle", text="")
+    back = wait_for(lambda: middle()[1] < 60, 2)
+    check("and is back at the top when the task is over", back, middle())
+    time.sleep(1.2)
+    q = b.overlay_boxes()[0]
+    b.drag(q[0] + SHADOW + 40, q[1] + q[3] // 2, q[0] + SHADOW + 40 + 200, q[1] + q[3] // 2 + 60)
+    time.sleep(1.5)
+    home = middle()
+    ov.send(state="acting", text="typing the address", busy=True)
+    time.sleep(0.8)
+    ov.send(edge="bottom")
+    went = wait_for(lambda: middle()[1] > H / 2, 1.5)
+    check("a dragged island goes out of the way too", went, f"{home} -> {middle()}")
+    ov.send(busy=False)
+    ov.send(state="idle", text="")
+    back = wait_for(lambda: abs(middle()[0] - home[0]) <= 6 and abs(middle()[1] - home[1]) <= 6, 2)
+    check("and goes back to where the user put it", back and pos_file().exists(), f"{home} -> {middle()}")
+    q = b.overlay_boxes()[0]
+    b.click(q[0] + SHADOW + 40, q[1] + q[3] // 2, count=2)
+    time.sleep(0.8)
+
     # a timed task: the island counts down
     ov.send(state="acting", text="key Left", busy=True, timer={"until": time.time() + 75, "total": 100})
     time.sleep(1.5)

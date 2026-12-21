@@ -15,7 +15,7 @@ import comtypes  # noqa: E402
 
 from . import win32 as w32  # noqa: E402
 from .backends import uia  # noqa: E402
-from .elements import INTERACTIVE, PROSE, SKIP_SUBTREE, TEXT_ROLES, Element, tidy_page  # noqa: E402,F401
+from .elements import INTERACTIVE, other_words, PROSE, SAYS, SKIP_SUBTREE, TEXT_ROLES, Element, tidy_page  # noqa: E402,F401
 
 PROPS = (uia.RECTANGLE, uia.PID, uia.CONTROL_TYPE, uia.NAME, uia.FOCUSED, uia.FOCUSABLE, uia.ENABLED, uia.CLASS, uia.PASSWORD, uia.HANDLE,
          uia.OFFSCREEN, uia.FRAMEWORK, uia.REQUIRED, uia.VALUE, uia.READ_ONLY, uia.EXPANDED, uia.SELECTED, uia.TOGGLE, uia.ARIA_ROLE, uia.HEADING)
@@ -369,6 +369,36 @@ def has_focus(el: Element) -> bool | None:
         return None
 
 
+def now_at(el: Element) -> str:
+    """Right before a click: the model looked at the screen seconds ago, and a page may have moved since. Its box is set
+    to where it is now. Returns "" or why it must not be clicked."""
+    n = el.acc
+    was = n.box() if n is not None else None
+    if not was:
+        return ""
+    last = was
+    for _ in range(12):
+        now = n.box(now=True)
+        if not now or now == last:
+            break
+        last = now
+        time.sleep(0.04)                   # still moving: wait until it rests
+    if not now:
+        return ""                          # it does not tell
+    if was[2] > 1 and was[3] > 1 and (now[2] <= 1 or now[3] <= 1):
+        return "it is no longer on the screen"
+    name = n.now(uia.NAME, "")
+    if el.role in SAYS and isinstance(name, str) and other_words(n.text(uia.NAME), name):
+        return f"it says {name.strip()[:80]!r} now"
+    if now != was:
+        moved = now[2:] == was[2:]
+        el.box = (el.box[0] + now[0] - was[0], el.box[1] + now[1] - was[1], el.box[2], el.box[3]) if moved else now
+        n.seen[uia.RECTANGLE] = now
+        if el.page and n.now(uia.OFFSCREEN, False):
+            el.states.add("offscreen")     # it has to be scrolled to again
+    return ""
+
+
 def bring_into_view(el: Element, top: bool = False) -> bool:
     """Scroll the page until this element shows, and update where it is."""
     n = el.acc
@@ -384,7 +414,7 @@ def bring_into_view(el: Element, top: bool = False) -> bool:
         time.sleep(0.05)
         b = n.box(now=True)
         if b and b == last and not n.now(uia.OFFSCREEN, True):
-            el.box = b
+            el.box = n.seen[uia.RECTANGLE] = b
             el.states.discard("offscreen")
             return True
         last = b

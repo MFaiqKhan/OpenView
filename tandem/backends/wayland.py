@@ -56,7 +56,10 @@ workspace.windowActivated.connect(sendWins);
 workspace.currentDesktopChanged.connect(sendWins);
 workspace.stackingOrder.forEach(watch);
 sendWins();
-rep({kind:"screens", s: workspace.screens.map(function(s){return [s.name, s.geometry.x,s.geometry.y,s.geometry.width,s.geometry.height];})});
+function sendScreens(){ rep({kind:"screens", s: workspace.screens.map(function(s){return [s.name, s.geometry.x,s.geometry.y,s.geometry.width,s.geometry.height];})}); }
+sendScreens();
+if (workspace.screensChanged) workspace.screensChanged.connect(sendScreens);
+if (workspace.virtualScreenGeometryChanged) workspace.virtualScreenGeometryChanged.connect(sendScreens);
 %(extra)s
 """
 STOP_JS = """registerShortcut("OpenView stop", "OpenView: stop the current task", "%s", function(){ rep({kind:"stop"}); });"""
@@ -129,6 +132,9 @@ class WaylandDesktop(Backend):
         self.session = None
         self.stream = None
         self.stream_size = (0, 0)
+        self._lost = ""                       # why the picture no longer comes: "stopped" by the user, "broken"
+        self._screens_then: list | None = None    # the screens when the share began
+        self._remember = True
         self._frame = None
         self._frame_ts = 0.0
         self._frame_lock = threading.Lock()
@@ -157,6 +163,25 @@ class WaylandDesktop(Backend):
             return 0
 
     # ---------- portal plumbing ----------
+    def _subscribe(self, iface, signal, path, flags, cb) -> int:
+        """Signals arrive in our own context. Once its loop runs, only the loop's thread can ask for that."""
+        def ask(*_):
+            self._ctx.push_thread_default()
+            box.append(self.bus.signal_subscribe(PORTAL, iface, signal, path, None, flags, cb))
+            self._ctx.pop_thread_default()
+            asked.set()
+            return False
+        box, asked = [], threading.Event()
+        if self._loop is None:
+            ask()
+        else:
+            src = GLib.idle_source_new()
+            src.set_callback(ask)
+            src.attach(self._ctx)
+            if not asked.wait(5):
+                raise PortalError("the desktop connection does not answer")
+        return box[0]
+
     def _request(self, iface, method, args_fmt, args, options, timeout=180.0):
         token = "tandem" + secrets.token_hex(4)
         options = dict(options)
@@ -167,17 +192,15 @@ class WaylandDesktop(Backend):
 
         def cb(conn, snd, p, i, sig, params):
             box["r"] = params.unpack()
-        self._ctx.push_thread_default()
-        sub = self.bus.signal_subscribe(PORTAL, "org.freedesktop.portal.Request", "Response", path,
-                                        None, Gio.DBusSignalFlags.NO_MATCH_RULE, cb)
-        self._ctx.pop_thread_default()
+        sub = self._subscribe("org.freedesktop.portal.Request", "Response", path, Gio.DBusSignalFlags.NO_MATCH_RULE, cb)
         try:
             self.bus.call_sync(PORTAL, PPATH, iface, method,
                                GLib.Variant(args_fmt, tuple(args) + (options,)),
                                None, Gio.DBusCallFlags.NONE, -1, None)
             t0 = time.time()
             while "r" not in box:
-                self._ctx.iteration(False)
+                if self._loop is None:
+                    self._ctx.iteration(False)
                 time.sleep(0.005)
                 if time.time() - t0 > timeout:
                     raise PortalError(f"{method}: no answer within {timeout:.0f}s")
@@ -206,6 +229,19 @@ class WaylandDesktop(Backend):
         self._prime_gstreamer()
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         self.registered = self._register_app()
+        self._remember = remember
+        self._open_share(restore)
+        self._start_kwin()
+        self._watch_share()
+        from ..typing_watch import TypingWatch
+        from ..input_watch import InputWatch
+        self.inputs = InputWatch().start()
+        self.typing = TypingWatch().start()     # after the screen share: set up before it, the share stalled
+        return self
+
+    def _open_share(self, restore=True):
+        """Ask the desktop for the picture of the screen and for mouse and keyboard."""
+        remember = self._remember
         r = self._request(RD, "CreateSession", "(a{sv})", (),
                           {"session_handle_token": GLib.Variant("s", "tandem" + secrets.token_hex(4))})
         self.session = r["session_handle"]
@@ -231,13 +267,45 @@ class WaylandDesktop(Backend):
             GLib.Variant("(oa{sv})", (self.session, {})), None, Gio.DBusCallFlags.NONE, -1, None, None)
         ret, fdlist = fdl_out
         fd = fdlist.get(ret.unpack()[0])
+        self._lost = ""
         self._start_video(fd, node)
-        self._start_kwin()
-        from ..typing_watch import TypingWatch
-        from ..input_watch import InputWatch
-        self.inputs = InputWatch().start()
-        self.typing = TypingWatch().start()     # after the screen share: set up before it, the share stalled
-        return self
+
+    def _watch_share(self):
+        """The user can end the share at any time (KDE shows a button for it in the panel)."""
+        def closed(*_):
+            self._lost = "stopped"
+        self._closed_sub = self._subscribe("org.freedesktop.portal.Session", "Closed", self.session, Gio.DBusSignalFlags.NONE, closed)
+
+    def share_lost(self) -> str:
+        """Without this the last picture would stay for good, and the agent would work on it."""
+        if not self._lost and self._pipeline is not None and \
+                self._pipeline.get_bus().pop_filtered(Gst.MessageType.ERROR | Gst.MessageType.EOS) is not None:
+            self._lost = "broken"              # PipeWire was restarted
+        if not self._screens_then:
+            self._screens_then = self._screens
+        if not self._lost and self._screens != self._screens_then and tuple(self.stream_size) not in [tuple(s[3:5]) for s in self._screens]:
+            self._lost = "broken"              # another resolution or scale: every place would be off
+        return self._lost
+
+    def share_again(self):
+        if self._pipeline is not None:
+            self.stop_recording()
+            self.record_to = None              # a new share would write over the recording
+            self._pipeline.set_state(Gst.State.NULL)
+        self._screens_then = None
+        self.bus.signal_unsubscribe(self._closed_sub)
+        if self._lost != "stopped":
+            self._close_share()
+        with self._frame_lock:
+            self._frame = None
+        self._open_share()
+        self._watch_share()
+
+    def _close_share(self):
+        try:
+            self.bus.call_sync(PORTAL, self.session, "org.freedesktop.portal.Session", "Close", None, None, 0, -1, None)
+        except GLib.Error:
+            pass
 
     @staticmethod
     def _prime_gstreamer():
@@ -401,11 +469,7 @@ class WaylandDesktop(Backend):
         if self._pipeline is not None:
             self._pipeline.set_state(Gst.State.NULL)
         if self.session:
-            try:
-                self.bus.call_sync(PORTAL, self.session, "org.freedesktop.portal.Session", "Close",
-                                   None, None, 0, -1, None)
-            except Exception:
-                pass
+            self._close_share()
         if self._kwin_name:
             self.bus.unregister_object(self._obj)
             Gio.bus_unown_name(self._own)

@@ -96,6 +96,16 @@ def ends_of(text: str, limit: int) -> str:
     return f"{a}\n[... {len(text) - len(a) - len(b)} characters left out ...]\n{b}"
 
 
+# things that do something when clicked: what they say must still be what the model read
+SAYS = ("push button", "button", "toggle button", "link", "menu item", "list item", "check box", "radio button", "page tab")
+
+
+def other_words(was: str, now: str) -> bool:
+    """Does it say something else? Numbers do not count: "Resend in 29 s", "Inbox (4)"."""
+    a, b = (" ".join(re.sub(r"[\d\W_]+", " ", s).lower().split()) for s in (was or "", now or ""))
+    return bool(a and b) and a != b
+
+
 @dataclass
 class Element:
     id: int
@@ -118,6 +128,7 @@ class Element:
     off: tuple[int, int] = (0, 0)  # where its window sits on the screen
     place: str = ""          # a shape on a slide: where it is and how large
     host: tuple | None = field(default=None, repr=False, compare=False)   # a shape: (the slide, its number on it)
+    raw: tuple | None = field(default=None, repr=False, compare=False)     # what the program said when it was read: x, y, w, h, name (now_at)
     pane: tuple | None = field(default=None, compare=False)  # the part of the window it scrolls in, for programs that cannot scroll to it themselves
 
     @property
