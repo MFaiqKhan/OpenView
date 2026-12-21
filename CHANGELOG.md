@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (21 December 2026)
 
 - With "trust my words", a terminal command the task writes itself ("run python3 speedup.py", "run npm test"), or a
   script it names ("run speedup.py" -> `python3 speedup.py`), runs without a question. Still asked: pipes, redirects,
@@ -19,9 +19,6 @@
 - A bare "yes", "no", "ok" or "do it" with nothing waiting is answered ("Nothing is waiting for a yes. The last step
   that waited was ...") and never starts a task (a "Yes" typed late had become a task called "Yes").
 - Where no long wait is set, a yes said or typed within 30 minutes still goes back to the task whose step waited.
-
-## 0.2.0 (21 December 2026)
-
 - Video watching, after a first real YouTube run (IBM's 9:38 talk on speculative decoding): the island shows the
   watch time, the number of scenes and whether there is sound every 2 s (a talk at one board kept "0:00, 1 scene"
   for minutes); timelines use the video's own clock (`from` = the player's time, or "6:57 / 9:38" read off the
