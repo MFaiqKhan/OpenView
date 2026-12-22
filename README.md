@@ -15,9 +15,11 @@ On Linux and Windows, with any model you like, including one that never leaves y
 ![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776ab)
 ![Runs local models](https://img.shields.io/badge/models-local_or_cloud-2ea44f)
 
-<img src="docs/media/openview-loop.gif" width="760" alt="OpenView emails, shops, plays and ships, each from one spoken request">
+<a href="https://github.com/MFaiqKhan/OpenView/raw/main/docs/media/openview-launch.mp4"><img src="docs/media/openview-launch.webp" width="830" alt="OpenView finds flights, sends an email, changes a poem halfway, asks before creating a GitHub repository, sorts files and undoes it, each from one spoken request"></a>
 
-Every clip is a real OpenView run. Waiting is cut out.
+**[Launch video with sound](https://github.com/MFaiqKhan/OpenView/raw/main/docs/media/openview-launch.mp4)** (1:27, 11 MB download)
+
+Real OpenView runs. Waiting is cut out, the requests are shortened and re-voiced, and the phone is simulated.
 
 <table>
 <tr>
