@@ -1,5 +1,6 @@
-.venv/
-node/node_modules/
+# folders, or links to the fast disk (scripts/fast_disk.sh)
+.venv
+node/node_modules
 __pycache__/
 *.pyc
 eval/results/*/*.err

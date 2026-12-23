@@ -1,0 +1,406 @@
+"""The connection to the model services against stand-ins on this computer: a question that nobody waits for any more, two questions at the
+same time, and what OpenView remembers about a service. No real service is asked."""
+import json
+import os
+import tempfile
+import threading
+import time
+import unittest
+import urllib.error
+from pathlib import Path
+from unittest import mock
+
+import fakes
+from fakes import FakeBackend
+from test_wire import Proxy, Service, soon, through_a_proxy
+from tandem import cloud, providers, settle, wire
+from tandem.agent import Agent, Options
+from tandem.brain import Brain
+
+WAIT = '{"thought": "t", "action": "wait"}'
+OURS = ("TANDEM_", "ANTHROPIC_", "DEEPSEEK_")
+
+
+def says(text=WAIT, **usage):
+    """An answer, in the shape of the OpenAI-style services and in Anthropic's."""
+    return 200, {"choices": [{"message": {"content": text}}], "usage": {"prompt_tokens": 9, "completion_tokens": 9, "input_tokens": 9, "output_tokens": 9, **usage},
+                 "id": "m", "type": "message", "role": "assistant", "model": "x", "stop_reason": "end_turn", "stop_sequence": None,
+                 "content": [{"type": "text", "text": text}]}
+
+
+def no(code, text="", **headers):
+    return code, {"error": {"message": text}}, headers
+
+
+class Case(unittest.TestCase):
+    def setUp(self):
+        self.addCleanup(mock.patch.stopall)
+        self.dir = tempfile.mkdtemp(dir=fakes.TMP)
+        mock.patch.dict(os.environ, {"TANDEM_DATA": os.environ["TANDEM_DATA"]}).start()
+        for k in [k for k in os.environ if k.startswith(OURS) and k != "TANDEM_DATA" or k.lower().endswith("_proxy")]:
+            del os.environ[k]
+        mock.patch.object(cloud, "KEY_FILE", Path(self.dir, "cfg/deepseek-key")).start()
+        mock.patch.object(cloud, "_ENV", {}).start()
+
+    def service(self, on):
+        s = Service(on)
+        s.base = s.url.removesuffix("/chat")
+        self.addCleanup(s.stop)
+        return s
+
+    def two(self, a, b=lambda n, body: says()):
+        """Two saved services, the first one in use."""
+        a, b = self.service(a), self.service(b)
+        for n, s in (("a", a), ("b", b)):
+            cloud.save_extra(n, s.base, n + "-model", False, "key-" + n)
+            time.sleep(0.002)                            # they are used in the order in which they were added
+        (cloud.services_dir() / "last-ok").unlink(missing_ok=True)
+        brain = cloud.make_brain("cloud")
+        self.assertEqual((brain.name, brain.model), ("a", "a-model"))
+        return brain, a, b
+
+    def one(self, on, model="m"):
+        s = self.service(on)
+        cloud.save_extra("a", s.base, model, False, "k")
+        return cloud.make_brain("cloud"), s
+
+    def remembered(self, model="m"):
+        return {k: v for k, v in cloud.known("127.0.0.1", model).items() if k != "when"}
+
+    @staticmethod
+    def together(*ask):
+        """These at the same time. What each of them ended with."""
+        got = {}
+
+        def run(i, f):
+            try:
+                got[i] = f()
+            except Exception as e:  # noqa: BLE001
+                got[i] = e
+        ts = [threading.Thread(target=run, args=x) for x in enumerate(ask)]
+        [t.start() for t in ts]
+        [t.join(20) for t in ts]
+        return [got.get(i) for i in range(len(ask))]
+
+
+class DroppedTest(Case):
+    """Nobody waits for the answer any more: the screen changed (the question was asked early), the user said something else, or stopped."""
+
+    def agent(self, brain):
+        return Agent(FakeBackend(), brain, home=tempfile.mkdtemp(dir=self.dir), options=Options(speed="fast"))
+
+    def test_the_task_goes_on_at_the_second_service(self):
+        """22 December 2026: the thread of a dropped question lived on. The first service was down, both questions went on to the next one, one
+        after the other, and the second one skipped the service that worked: the task ended with "does not know this address or model"."""
+        for code in (402, 503):
+            with self.subTest(code=code), mock.patch.object(cloud, "pause", lambda s, real=cloud.pause: real(min(s, 0.05))):
+                saw = []
+
+                def first(n, body):
+                    if n == 1:
+                        saw.append(a.cut(1))
+                    return no(code)
+                brain, a, b = self.two(first, lambda n, body: says() if json.loads(body)["model"] == "b-model" else no(404, "no such model"))
+                agent = self.agent(brain)
+
+                class Changed:                           # settle.Second: looks at the screen while the model thinks
+                    def __call__(self):
+                        return "another window is in front" if a.asked else ""
+
+                    def last(self, stop):
+                        return ""
+                self.assertIs(agent._ask_model("OBS", None, 0, again=Changed()), settle.Second)
+                self.assertEqual(agent._ask_model("OBS", None, 0)[0]["action"], "wait")
+                self.assertEqual((saw, len(brain.switches), len(b.asked)), ([True], 1, 1))
+                self.assertEqual(b.heads[0]["authorization"], "Bearer key-b")
+
+    def test_stop_and_new_words_end_the_question(self):
+        for what in ("stop", "words"):
+            with self.subTest(what=what):
+                saw = []
+                brain, s = self.one(lambda n, body: saw.append(s.cut()))
+                agent = self.agent(brain)
+
+                def user():
+                    soon(lambda: s.asked)
+                    agent.stop_event.set() if what == "stop" else agent.extra_user_text.append("no, the other one")
+                threading.Thread(target=user).start()
+                self.assertIsNone(agent._ask_model("OBS", None, 0))
+                self.assertTrue(soon(lambda: saw))
+                self.assertEqual(saw, [True])
+
+    def test_a_dropped_question_does_nothing_more(self):
+        """Dropped while the service thinks, or just when its "no" comes in. Whatever that says: it does not ask again, does not change the
+        service, says nothing on the island, and writes nothing down."""
+        comes_in = wire.Wire._said
+        for name, answer in (("down", no(503)), ("full", no(429)), ("full until", no(429, **{"retry-after": "20"})),
+                             ("unknown word", no(400, "unknown field 'thinking'")), ("no balance", no(402)),
+                             ("answer", says(completion_tokens_details={"reasoning_tokens": 500}))):
+            for late in (False, True)[:1 if name == "answer" else 2]:          # an answer that is complete may be used
+                with self.subTest(name, late=late), mock.patch.object(wire.Wire, "_said", lambda w, got: late and q.drop() or comes_in(w, got)):
+                    q, told = cloud.Question(), []
+                    brain, a, b = self.two(lambda n, body: (None if late else q.drop()) or answer)
+                    brain.on_busy = told.append
+                    t = time.monotonic()
+                    with q, self.assertRaises(wire.Dropped):
+                        brain.decide("OBS")
+                    self.assertLess(time.monotonic() - t, 1)
+                    self.assertEqual((len(a.asked), b.asked, brain.switches, told, self.remembered("a-model")), (1, [], [], [], {}))
+                    self.assertFalse((cloud.services_dir() / "last-ok").exists())
+
+    def test_its_waits_end_with_it(self):
+        """A service that is full: 2 s until the next try, and half a minute once every service was."""
+        for name, answer in (("next try", no(429)), ("every service", no(429, **{"retry-after": "99"}))):
+            with self.subTest(name):
+                q, told = cloud.Question(), []
+                brain, a = self.one(lambda n, body: answer)
+                brain.on_busy = lambda text: told.append(text) or threading.Timer(0.05, q.drop).start()
+                t = time.monotonic()
+                with q, self.assertRaises(wire.Dropped):
+                    brain.decide("OBS")
+                self.assertLess(time.monotonic() - t, 1.5)
+                self.assertEqual((len(a.asked), len(told), brain.switches), (1, 1, []))
+
+    def test_the_model_on_this_computer_is_let_go(self):
+        saw = []
+        s = self.service(lambda n, body: q.drop() or saw.append(s.cut()))
+        with cloud.Question() as q, self.assertRaises(wire.Dropped):
+            Brain("m", url=s.base).decide("OBS")
+        self.assertTrue(soon(lambda: saw))
+        self.assertEqual(saw, [True])
+        s.on = lambda n, body: (200, {"message": {"content": WAIT}, "prompt_eval_count": 3, "eval_count": 4})
+        brain = Brain("m", url=s.base)
+        self.assertEqual((brain.decide("OBS")[0]["action"], brain.calls[0]["prompt_tokens"]), ("wait", 3))
+
+    def test_nothing_follows_a_dropped_question_to_claude(self):
+        """Its line belongs to Anthropic's own program and cannot be cut; that program also tries again by itself, twice."""
+        for code in (529, 402):
+            with self.subTest(code=code):
+                s, b = self.service(lambda n, body: q.drop() or no(code)), self.service(lambda n, body: says())
+                os.environ["ANTHROPIC_BASE_URL"] = s.url
+                providers.add("anthropic", "k", "claude-opus-5-6")
+                cloud.save_extra("b", b.base, "m", False, "k")
+                brain = cloud.make_brain("cloud")
+                self.assertEqual(brain.kind, "anthropic")
+                with cloud.Question() as q, mock.patch.object(wire.time, "sleep", lambda s: None), self.assertRaises(wire.Dropped):
+                    brain.decide("OBS")
+                self.assertEqual((len(s.asked), b.asked, brain.switches), (1, [], []))
+
+
+class TogetherTest(Case):
+    """The step, and "was this said to me?": two questions at the same time over one brain."""
+
+    def test_both_go_on_to_the_same_service(self):
+        both = threading.Barrier(2)
+
+        def refuse(n, body):
+            both.wait(5)
+            return no(402)
+        brain, a, b = self.two(refuse)
+        got = self.together(*[lambda: brain.decide("OBS")[0]["action"]] * 2)
+        self.assertEqual((got, len(brain.switches), len(b.asked)), (["wait", "wait"], 1, 2))
+        self.assertEqual({h["authorization"] for h in b.heads}, {"Bearer key-b"})
+        self.assertEqual({json.loads(x)["model"] for x in b.asked}, {"b-model"})
+
+    def test_one_that_waits_for_its_next_try_follows_the_other(self):
+        """After its wait it sent the name of the first service's model to the second service, which does not know it: 404, end of the task."""
+        waits = threading.Event()
+        brain, a, b = self.two(lambda n, body: no(503 if b"OBS-1" in body else 402),
+                               lambda n, body: says() if json.loads(body)["model"] == "b-model" else no(404, "no such model"))
+        with mock.patch.object(cloud, "pause", lambda s: waits.set() or soon(lambda: brain.switches)):
+            got = self.together(lambda: brain.decide("OBS-1")[0]["action"], lambda: waits.wait(5) and brain.decide("OBS-2")[0]["action"])
+        self.assertEqual((got, len(brain.switches), len(a.asked), len(b.asked)), (["wait", "wait"], 1, 2, 2))
+
+    def test_what_a_service_could_not_do_is_not_put_down_to_the_next_one(self):
+        """It answers, but thought although it was told not to; meanwhile the other question had moved on."""
+        moved = lambda n, body: brain._next(cloud.failed("refused"), 0) and says(completion_tokens_details={"reasoning_tokens": 500})   # noqa: E731
+        brain, a, b = self.two(moved)
+        self.assertEqual(brain.decide("OBS")[0]["action"], "wait")
+        self.assertEqual(brain.name, "b")
+        self.assertEqual((self.remembered("a-model"), self.remembered("b-model")), ({"calm": 1}, {}))
+        self.assertFalse((cloud.services_dir() / "last-ok").exists())            # b has not answered anything yet
+
+    def test_meeting_a_model_ends_when_another_one_is_in_use(self):
+        brain, a, b = self.two(lambda n, body: brain._next(cloud.failed("refused"), 0) and says("9.9"))
+        brain.meet()
+        self.assertEqual((self.remembered("a-model"), self.remembered("b-model"), b.asked), ({}, {}, []))
+
+    def test_two_that_fail_on_the_same_word_count_once(self):
+        """Two refusals of the first word skipped the second one, which this service knows; so did two answers with hidden thinking."""
+        for name, bad in (("refused", no(400, "unknown parameter 'thinking'")), ("ignored", says(completion_tokens_details={"reasoning_tokens": 300}))):
+            with self.subTest(name):
+                both = threading.Barrier(2)
+                brain, s = self.one(lambda n, body: (both.wait(5) or True) and bad if "thinking" in json.loads(body) else says(), name)
+                self.assertEqual(self.together(*[lambda: brain.decide("OBS")[0]["action"]] * 2), ["wait", "wait"])
+                self.assertEqual(self.remembered(name), {"calm": 1})
+
+
+class RememberedTest(Case):
+    def test_a_server_on_this_computer_is_one_however_it_was_saved(self):
+        """"openview key --api-url http://localhost:1234/v1" counted as a service on the internet: early questions, which a model here has to
+        finish one after the other (5.2 s for two steps instead of 3.6), and a notice that the screen leaves the computer."""
+        cloud.save_service("http://localhost:1234/v1", "m", False)
+        cloud.save_key("k")
+        main = cloud.make_brain("deepseek")
+        cloud.save_extra("mine", "http://localhost:1234/v1", "m", False, "k")
+        extra = cloud.DeepSeek("deepseek", first="mine")
+        for b in (main, extra):
+            self.assertEqual((b.local, b.hasty), (True, False))
+            self.assertIn("nothing leaves the PC", b.notice())
+        self.assertEqual((main.name, extra.name), ("main", "mine"))
+
+    def test_the_words_of_a_service_go_with_its_address(self):
+        """The same for the services with their own settings: the main key at Groq asked for 8,000 tokens, which its free tier refuses."""
+        ask = [{"role": "user", "content": "OBS"}]
+        for url, key, value, most in (("https://api.groq.com/openai/v1", "reasoning_effort", "none", 900),
+                                      ("https://openrouter.ai/api/v1", "reasoning", {"effort": "low", "exclude": True}, 8000),
+                                      ("https://generativelanguage.googleapis.com/v1beta/openai", "reasoning_effort", "low", 8000)):
+            with self.subTest(url):
+                cloud.save_service(url, "m", False)
+                body = cloud.DeepSeek(key="k")._request(ask, {})
+                self.assertEqual((body.get(key), body["max_tokens"], "thinking" in body), (value, most, False))
+
+    def test_nothing_of_the_service_before_is_left_after_a_switch(self):
+        s = self.service(lambda n, body: no(402) if n == 1 else says())
+        cloud.save_service(s.base, "main-model", True)
+        cloud.save_key("main-key")
+        cloud.save_extra("fast", s.base, "fast-model", False, "k", provider="groq")
+        b = cloud.DeepSeek("deepseek", first="fast")
+        self.assertEqual((b.groq, b.max_out, b.sees), (True, 900, False))
+        b.decide("OBS")
+        self.assertEqual((b.groq, b.max_out, b.sees, b.local, b.model), (False, 8000, True, True, "main-model"))
+        self.assertEqual((s.heads[1]["authorization"], json.loads(s.asked[1])["max_tokens"]), ("Bearer main-key", 8000))
+
+    def test_a_refusal_without_a_name_is_put_down_to_what_was_left_out_last(self):
+        """It refused JSON mode without saying so. OpenView left out the word against thinking first, then JSON mode, and remembered both for two
+        weeks; four questions later no word was left, and the model thought before every step."""
+        def rule(n, body):
+            d = json.loads(body)
+            return no(400, "bad request") if "response_format" in d else says(completion_tokens_details={"reasoning_tokens": 0 if "thinking" in d else 500})
+        brain, s = self.one(rule)
+        for _ in range(cloud.UNCLEAR + 1):
+            brain.decide("OBS")
+        self.assertEqual(self.remembered(), {"less": ["response_format"]})
+        last = json.loads(s.asked[-1])
+        self.assertEqual((last["thinking"], "response_format" in last), ({"type": "disabled"}, False))
+        self.assertEqual(brain.calls[-1]["thought_tokens"], 0)
+        s.asked.clear()
+        cloud.make_brain("cloud").decide("OBS")               # the next start knows it, too
+        self.assertEqual(len(s.asked), 1)
+
+    def test_a_refusal_now_and_then_teaches_nothing(self):
+        """A gateway in front of the model says "400" at one question in three, whatever is in it."""
+        brain, s = self.one(lambda n, body: no(400, "upstream error, try again") if n % 4 == 1 else says())
+        for _ in range(8):
+            self.assertEqual(brain.decide("OBS")[0]["action"], "wait")
+        self.assertEqual(self.remembered(), {})
+        self.assertIn("thinking", json.loads(s.asked[-1]))
+
+    def test_a_setting_may_be_named_in_another_spelling(self):
+        cloud.learn("127.0.0.1", "m", {"calm": 1})
+        brain, s = self.one(lambda n, body: no(400, "Unexpected value for reasoningEffort") if "reasoning_effort" in json.loads(body) else says())
+        brain.decide("OBS")
+        self.assertEqual((len(s.asked), self.remembered()), (2, {"calm": 2}))
+        self.assertIn("response_format", json.loads(s.asked[1]))
+
+    def test_what_was_refused_is_not_sent_again_after_a_wrong_answer(self):
+        def rule(n, body):
+            return no(400, "unknown parameter 'thinking'") if "thinking" in json.loads(body) else says("no JSON" if n == 2 else WAIT)
+        brain, s = self.one(rule)
+        self.assertEqual(brain.decide("OBS")[0]["action"], "wait")
+        self.assertEqual(["thinking" in json.loads(x) for x in s.asked], [True, False, False])
+
+
+class TriesTest(Case):
+    def setUp(self):
+        super().setUp()
+        mock.patch.object(wire.time, "sleep", lambda s: None).start()
+
+    def test_a_service_that_says_how_long_it_is_full(self):
+        """It names the seconds: before that it is of no use to ask, and after the last wait there has to be a question."""
+        told = []
+        brain, a, b = self.two(lambda n, body: no(429, **{"retry-after": "3"}))
+        brain.on_busy = told.append
+        brain.decide("OBS")
+        self.assertEqual((set(told), len(a.asked), len(b.asked)), ({"The model service is busy. Trying again in 3 s."}, len(told) + 1, 1))
+        brain, a, b = self.two(lambda n, body: no(429, **{"retry-after": "3600"}))
+        brain.decide("OBS")
+        self.assertEqual((len(a.asked), len(b.asked)), (1, 1))             # too long: the next service, at once
+
+    def test_a_service_that_wants_ever_less(self):
+        """The same refusal again, although it was asked for less: that went on until Python gave up."""
+        brain, s = self.one(lambda n, body: no(429, "Request too large for model `m` on output tokens per minute (OTPM): Limit 600, Requested 900."))
+        with self.assertRaises(cloud.CloudError):
+            brain.decide("OBS")
+        self.assertLess(len(s.asked), 20)
+        self.assertEqual([json.loads(x)["max_tokens"] for x in s.asked[:3]], [8000, 500, 500])
+
+    def test_no_second_round_for_one_that_refuses_for_good(self):
+        """It was full at a question that was dropped in the half minute before the second round. Now it has no balance: nothing to wait for."""
+        q, told = cloud.Question(), []
+        brain, s = self.one(lambda n, body: no(429, **{"retry-after": "99"}) if n == 1 else no(402))
+        brain.on_busy = lambda text: told.append(text) or q.drop()
+        with q, self.assertRaises(wire.Dropped):
+            brain.decide("OBS")
+        with self.assertRaises(cloud.CloudError) as e:
+            brain.decide("OBS")
+        self.assertIn("balance", str(e.exception))
+        self.assertEqual((len(s.asked), len(told)), (2, 1))
+
+    def test_a_step_too_large_for_claude_goes_to_the_next_service(self):
+        s, b = self.service(lambda n, body: no(413, "Request exceeds the maximum size")), self.service(lambda n, body: says())
+        os.environ["ANTHROPIC_BASE_URL"] = s.url
+        providers.add("anthropic", "k", "claude-haiku-5-5")
+        cloud.save_extra("b", b.base, "m", False, "k")
+        self.assertEqual(cloud.make_brain("cloud").decide("OBS")[0]["action"], "wait")
+        self.assertEqual((len(s.asked), len(b.asked)), (1, 1))
+
+    def test_an_answer_that_breaks_off_behind_a_proxy_is_asked_for_again(self):
+        """In a network with a proxy, one answer that broke off half-way ended the whole task."""
+        cloud.save_service("http://127.0.0.1:9/v1", "m", False)
+        whole = json.dumps(says()[1]).encode()
+        whole = b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n%s" % (len(whole), whole)
+        with Proxy([whole[:200], b"HTTP/1.1 503 Down\r\nContent-Length: 50\r\n\r\nhalf", whole]) as p:
+            self.assertTrue(through_a_proxy("http://127.0.0.1:9/v1"))
+            self.assertEqual(cloud.DeepSeek(key="k").decide("OBS")[0]["action"], "wait")
+            self.assertEqual(len(p.asked), 3)
+
+    def test_a_list_of_models_that_breaks_off(self):
+        with Proxy([b"HTTP/1.1 200 OK\r\nContent-Length: 500\r\n\r\n{\"data\": ["]), self.assertRaises(cloud.CloudError):
+            providers.fetch_models(providers.provider("custom"), "k", "http://127.0.0.1:9/v1")
+
+
+class WordsTest(Case):
+    HALF = b"Caf\xe9.txt".decode("utf-8", "surrogateescape")                    # a file name with a byte that is no UTF-8, as os.listdir gives it
+
+    def test_other_letters_are_not_written_six_times_as_long(self):
+        """A screen in Russian, Urdu, Hindi or Chinese: every letter went out as \\u0436."""
+        brain, s = self.one(lambda n, body: says())
+        brain.decide("Настройки, ترتیبات, सेटिंग्स, 设置, " + self.HALF)
+        self.assertIn("Настройки, ترتیبات, सेटिंग्स, 设置, Caf?.txt".encode(), s.asked[0])
+        self.assertNotIn(b"\\u", s.asked[0])
+        self.assertIn("Настройки, ترتیبات, सेटिंग्स, 设置, Caf?.txt", json.loads(s.asked[0])["messages"][-1]["content"])
+
+    def claude(self, model):
+        s = self.service(lambda n, body: says())
+        os.environ["ANTHROPIC_BASE_URL"] = s.url
+        providers.add("anthropic", "k", model)
+        brain = cloud.make_brain("cloud")
+        self.assertEqual(brain.decide("Привет " + self.HALF)[0]["action"], "wait")
+        return brain, s.heads[0], json.loads(s.asked[0])
+
+    def test_claude_reads_them_too(self):
+        """Its own program cannot write half a letter: such a file name in the folder ended the task."""
+        brain, _, body = self.claude("claude-sonnet-5-6")
+        self.assertIn("Привет Caf?.txt", body["messages"][0]["content"][-1]["text"])
+        self.assertTrue(brain.picture[2])                 # and a picture may be WebP, half the size
+
+    def test_which_claude_may_hand_a_step_to_another_one(self):
+        """platform.claude.com, "Server-side fallback", read 22 December 2026: these may, and Haiku refuses the setting."""
+        may = {m: "fallbacks" in self.claude(m)[2] for m in providers.CATALOG["anthropic"]["suggest"] + ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5"]}
+        self.assertEqual(may, {"claude-opus-5-6": True, "claude-sonnet-5-6": True, "claude-haiku-5-5": False, "claude-fable-5-2": True,
+                               "claude-opus-5-5": True, "claude-sonnet-5": False})
+
+
+if __name__ == "__main__":
+    unittest.main()

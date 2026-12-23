@@ -42,6 +42,39 @@ def _words(el, text: str, tab: str = "", br: str = "") -> str:
     return "".join((x.text or "") if x.tag == text else "\t" if x.tag == tab else "\n" if x.tag == br else "" for x in el.iter())
 
 
+FALLBACK, TEXTBOX, SDT, INSIDE = "{http://schemas.openxmlformats.org/markup-compatibility/2006}Fallback", W + "txbxContent", W + "sdt", W + "sdtContent"
+
+
+def _open_controls(el, tag: str):
+    """The children of this kind, also those that stand in a field to fill in (a content control), or a control in a control."""
+    for c in el:
+        if c.tag == tag:
+            yield c
+        elif c.tag in (SDT, INSIDE):
+            yield from _open_controls(c, tag)
+
+
+def _boxes_out(root) -> None:
+    """A text box stands in the file twice, new and for old programs, and in the middle of the paragraph it is fastened to. Once is enough, as a paragraph of
+    its own behind that one."""
+    for el in list(root.iter()):
+        for c in [c for c in el if c.tag == FALLBACK]:
+            el.remove(c)
+    body = root.find(W + "body")
+    if body is None or root.find(f".//{TEXTBOX}") is None:
+        return
+    for i in range(len(body) - 1, -1, -1):
+        found = [(up, box) for up in body[i].iter() for box in up if box.tag == TEXTBOX]
+        for up, box in found:
+            up.remove(box)
+        if body[i].tag == W + "p":
+            for n, p in enumerate((p for _, box in found for p in _open_controls(box, W + "p")), 1):
+                body.insert(i + n, p)
+        elif found:                      # in a table: at the end of its cell
+            for up, box in found:
+                body[i].append(box)
+
+
 def _odt_text(el) -> str:
     out = [el.text or ""]
     for c in el:
@@ -57,10 +90,21 @@ def _note(look: str) -> str:
 def _docx(z, looks: bool = False) -> list[str]:
     pages = Pages(z, _xml) if looks else None
     out, n = [f"usual text: {u}"] if pages and (u := pages.usual()) else [], 0
-    for el in _xml(z, "word/document.xml").find(W + "body"):
+    root = _xml(z, "word/document.xml")
+    _boxes_out(root)
+
+    def parts(el):
+        for c in el:
+            if c.tag in (SDT, INSIDE):
+                yield from parts(c)
+            else:
+                yield c
+    for el in parts(root.find(W + "body")):
         if el.tag == W + "tbl":
             for row in el.iter(W + "tr"):
-                out.append("   table row: " + " | ".join(" ".join(_words(c, W + "t").split()) for c in row.findall(W + "tc")))
+                out.append("   table row: " + " | ".join(" ".join(_words(c, W + "t").split()) for c in _open_controls(row, W + "tc")))
+            if words := " ".join(" ".join(_words(b, W + "t").split()) for b in el.findall(TEXTBOX)):
+                out.append("   in a box in the table: " + words)
         elif el.tag == W + "p" and (t := _words(el, W + "t", W + "tab", W + "br").strip()):
             n += 1
             style = el.find(f"{W}pPr/{W}pStyle")

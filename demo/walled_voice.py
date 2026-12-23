@@ -80,7 +80,7 @@ def main():
 
     cmd = [str(HERE / ".venv/bin/python"), "-m", "tandem.cli", "start", "--separate-browser", "--trust-my-words",
            "--mode", "drive", "--model", "cloud", "--service", a.service, "--record", str(out),
-           "--mic", VMIC_SOURCE, "--stt", "small.en"]
+           "--mic", VMIC_SOURCE, "--stt", "exact"]
     print("running:", " ".join(cmd), flush=True)
     proc = subprocess.Popen(cmd, cwd=HERE, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True, bufsize=1)

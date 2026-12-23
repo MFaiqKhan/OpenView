@@ -9,6 +9,7 @@ import gi
 gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi, GLib  # noqa: E402
 
+from . import bulk  # noqa: E402
 from .elements import col_number, INTERACTIVE, last_lines, other_words, PROSE, SAYS, SKIP_SUBTREE, TEXT_ROLES, Element, tidy_page  # noqa: E402,F401
 
 S = Atspi.StateType
@@ -77,6 +78,11 @@ def _states(acc) -> set[str]:
     return out
 
 
+def _between(t, a: int, b: int) -> str:
+    """The characters a to b of a text, from the library or from what was read in bulk."""
+    return t.between(a, b) if isinstance(t, bulk.Words) else Atspi.Text.get_text(t, a, b)
+
+
 BLOCKS = ("section", "paragraph", "heading", "list item", "block quote", "list")
 
 
@@ -96,7 +102,7 @@ def _flat(acc, text: str, depth: int = 0) -> str:
             continue
         try:
             t = c.get_text_iface()
-            sub = Atspi.Text.get_text(t, 0, min(t.get_character_count(), 4000)) if t is not None else (c.get_name() or "")
+            sub = _between(t, 0, min(t.get_character_count(), 4000)) if t is not None else (c.get_name() or "")
         except Exception:
             sub = c.get_name() or ""
         sub = _flat(c, sub, depth + 1) if "\ufffc" in sub and depth < 6 else sub
@@ -136,13 +142,13 @@ def _value(acc, role: str) -> str | None:
         if t is None:
             return None
         n = t.get_character_count()
-        if role == "entry" and n <= 4000 and "\ufffc" in (whole := Atspi.Text.get_text(t, 0, n)):
+        if role == "entry" and n <= 4000 and "\ufffc" in (whole := _between(t, 0, n)):
             return _flat(acc, whole)    # a rich text box: its lines are objects of their own
         if role == "terminal":
-            return last_lines(Atspi.Text.get_text(t, max(0, n - 12000), n))
+            return last_lines(_between(t, max(0, n - 12000), n))
         if role != "text" or n <= 4000:
-            return Atspi.Text.get_text(t, 0, min(n, 4000 if role == "text" else 400))
-        return Atspi.Text.get_text(t, 0, 2800) + f"\n[... {n - 3800} more characters ...]\n" + Atspi.Text.get_text(t, n - 1000, n)
+            return _between(t, 0, min(n, 4000 if role == "text" else 400))
+        return _between(t, 0, 2800) + f"\n[... {n - 3800} more characters ...]\n" + _between(t, n - 1000, n)
     except Exception:
         return None
 
@@ -183,11 +189,24 @@ def before_exit():
     time.sleep(max(0.0, min(2.0, READ_POPUP[0] + 2.0 - time.time())))
 
 
-def _is_frame(app, i: int) -> bool:
+def _rank(app, i: int) -> int:
+    """Lists and dialogs come first, then the window in front, then the program's other windows."""
     try:
-        return app.get_child_at_index(i).get_role_name() not in ("window", "dialog", "alert", "file chooser", "popup menu")
+        c = app.get_child_at_index(i)
+        return 0 if c.get_role_name() in bulk.FRONT else 1 if c.get_state_set().contains(S.ACTIVE) else 2
     except Exception:
-        return True
+        return 2
+
+
+EVERYTHING = False          # for tests: read the windows behind the one in front, too
+
+
+def _is_window(c) -> bool:
+    """A window of its own. (Qt tells parts of a window as if they were windows: "filler", without a title.)"""
+    try:
+        return c is not None and c.get_role_name() == "frame" and bool(c.get_name())
+    except Exception:
+        return False
 
 
 def _behind(app, n: int) -> set[int]:
@@ -420,15 +439,20 @@ def now_at(el: Element) -> str:
     came late, a new message at the top). Its box is set to where it is now. Returns "" or why it must not be clicked."""
     if el.raw is None or el.acc is None:
         return ""
-    last = el.raw[:4]
+    last, el.moving, rests = el.raw[:4], "", 1      # it is somewhere else than before: it has to be there three times in a row
     try:
         for n in range(12):
             e = el.acc.get_extents(Atspi.CoordType.SCREEN)
             now = (e.x, e.y, e.width, e.height)
             if now == last:
-                break
-            last = now
+                rests -= 1
+                if now == el.raw[:4] or rests < 0:
+                    break
+            else:
+                last, rests = now, 1
             time.sleep(0.04)               # still moving: wait until it rests
+        else:
+            el.moving = "listed"
         name, st = (el.acc.get_name() or "").strip(), el.acc.get_state_set()
     except GLib.Error as err:
         return "it is no longer on the screen" if GONE.search(err.message or "") else ""      # no answer in time says nothing
@@ -436,8 +460,13 @@ def now_at(el: Element) -> str:
         return "it is no longer on the screen"
     if el.role in SAYS and other_words(el.raw[4], name):
         return f"it says {name[:80]!r} now"
-    if last == el.raw[:4]:
-        return ""
+    if last != el.raw[:4]:
+        _moved_to(el, last, st)
+    return ""
+
+
+def _moved_to(el: Element, last: tuple, st):
+    """The program says that it is there now (x, y, w, h)."""
     if last[2:] == el.raw[2:4]:            # moved: the part of it that showed moves along
         el.box = (el.box[0] + last[0] - el.raw[0], el.box[1] + last[1] - el.raw[1], el.box[2], el.box[3])
     else:
@@ -448,10 +477,85 @@ def now_at(el: Element) -> str:
         el.states.add("offscreen")         # it has to be scrolled to again
     else:
         el.box = part
-    return ""
+
+
+def lists_old(el: Element) -> bool:
+    """Is it in Chrome or something built on it? When a script or an animation moves a part of a page, they go on listing what is in
+    it at the old place, also seconds after it came to rest (measured 22 December 2026 with Chrome 156)."""
+    try:
+        return el.acc is not None and el.page and el.acc.get_application().get_toolkit_name() == "Chromium"
+    except GLib.Error:
+        return False
+
+
+def _part_of(r, acc, up: int = 8) -> bool:
+    """Is it this thing, or something inside of it?"""
+    for _ in range(up):
+        if r is None or r == acc:
+            break
+        r = r.get_parent()
+    return r is not None and r == acc
+
+
+def lands(el: Element, limit: float = 0.06) -> bool | None:
+    """Would a click in its middle land on it? The browser is asked what is at that point, and it looks into the page as it is now:
+    at what covers the thing, and at what has moved and is still listed at its old place. None: it cannot be asked.
+    Chrome answers from its memory at once, and with the truth a few milliseconds later. Its one blind spot: when something that is
+    listed elsewhere has moved to that point, it goes by its list again (aim.belied sees that)."""
+    if el.doc is None:
+        return None
+    x, y = el.center[0] - el.off[0], el.center[1] - el.off[1]
+    try:
+        page, t0 = el.doc.get_component_iface(), time.time()
+        while True:
+            on, t = _part_of(page.get_accessible_at_point(x, y, Atspi.CoordType.SCREEN), el.acc), time.time() - t0
+            if t > (0.015 if on else limit):
+                return on
+            time.sleep(0.003)
+    except GLib.Error:
+        return None
+
+
+def words(el: Element, limit: int = 120) -> tuple[list, list]:
+    """What is written in it and right around it: the box each piece of text is listed in now. Chrome lists a whole card at its
+    old place, so what is around a button tells as much as the button itself (aim.belied reads the picture there)."""
+    left, showing = [limit], S.SHOWING
+
+    def leaves(acc) -> list:
+        left[0] -= 1
+        if acc.get_role_name() == "static":
+            if not (acc.get_name() or "").strip() or not acc.get_state_set().contains(showing):
+                return []
+            e = acc.get_extents(Atspi.CoordType.SCREEN)
+            return [(e.x + el.off[0], e.y + el.off[1], e.width, e.height)]
+        out = []
+        for i in range(min(acc.get_child_count(), 60)):
+            ch = acc.get_child_at_index(i) if left[0] > 0 else None
+            if ch is not None:
+                out += leaves(ch)
+        return out
+
+    own, around, acc = leaves(el.acc), [], el.acc
+    for _ in range(6):
+        up = acc.get_parent()
+        if up is None or up.get_role_name() in ("frame", "application"):
+            break
+        at, n = acc.get_index_in_parent(), up.get_child_count()
+        for i in sorted(range(max(0, at - 12), min(n, at + 13)), key=lambda i: abs(i - at)):      # the nearest first
+            ch = up.get_child_at_index(i) if i != at and left[0] > 0 and len(around) < 12 else None
+            if ch is not None:
+                around += leaves(ch)
+        if len(around) >= 3:
+            break
+        acc = up
+    x, y = el.raw[0] + el.off[0] + el.raw[2] / 2, el.raw[1] + el.off[1] + el.raw[3] / 2
+    return own, sorted(around, key=lambda q: abs(q[0] + q[2] / 2 - x) + abs(q[1] + q[3] / 2 - y))[:6]
 
 
 # Browsers put running text into the Text interface of blocks that have no name.
+UNLISTED = ("filler", "panel", "scroll pane", "viewport", "frame", "window", "application", "layered pane", "root pane", "split pane", "menu bar", "tool bar",
+            "status bar", "separator", "scroll bar", "internal frame", "section", "unknown", "redundant object", "page tab list", "list", "table", "tree table",
+            "tree", "grouping", "form", "paragraph")        # what only holds other things
 TEXT_BLOCKS = {"paragraph", "section", "block quote", "article", "static", "table cell", "list item", "definition",
                "caption", "description value", "description term", "label", "heading", "note", "comment", "alert",
                "landmark", "table row", "pre", "unknown", "text container", "footer", "page header"}
@@ -463,8 +567,8 @@ def _own_text(acc, limit: int = 500) -> str:
         t = acc.get_text_iface()
         if t is None:
             return ""
-        n = min(Atspi.Text.get_character_count(t), 4 * limit)
-        s = Atspi.Text.get_text(t, 0, n) if n > 0 else ""
+        n = min(t.get_character_count(), 4 * limit)
+        s = _between(t, 0, n) if n > 0 else ""
         return " ".join(s.replace("\ufffc", " ").split())[:limit]
     except Exception:
         return ""
@@ -540,8 +644,8 @@ class Popups:
 POPUPS = Popups()
 
 
-def file_dialog(pids: set[int] | None = None) -> dict | None:
-    """If a file chooser is showing: its title and current folder (from the checked path button)."""
+def file_dialog(pids: set[int] | None = None, fresh: bool = False) -> dict | None:
+    """If a file chooser is showing: its title and current folder (from the checked path button). fresh: one that has come up since the last list, too."""
     desk = Atspi.get_desktop(0)
     found = {}
 
@@ -559,6 +663,8 @@ def file_dialog(pids: set[int] | None = None) -> dict | None:
             found["title"] = a.get_name() or "file dialog"
         if "title" in found and role == "toggle button" and st.contains(S.CHECKED):
             found["folder"] = a.get_name() or ""
+        if role.startswith("document"):         # it is a window of its own, never a part of a page
+            return
         for i in range(min(a.get_child_count(), 200)):
             ch = a.get_child_at_index(i)
             if ch is not None:
@@ -567,7 +673,12 @@ def file_dialog(pids: set[int] | None = None) -> dict | None:
         app = desk.get_child_at_index(i)
         if app is not None and (app.get_name() or "") not in ("kwin", "xdg-desktop-portal-kde", "ksecretd") \
                 and (pids is None or app.get_process_id() in pids):
-            walk(app, 0)
+            try:
+                walk(LAST[2].top if not fresh and LAST[1] == app.get_process_id() and time.time() - LAST[0] < 1.0 else app, 0)     # read a moment ago: no need to ask it all again
+            except (bulk.Broken, OSError, LookupError):
+                bulk.drop()
+                found.clear()
+                walk(app, 0)
     return found or None
 
 
@@ -616,7 +727,17 @@ def snapshot(screen: tuple[int, int] = (1280, 800), max_elems: int = 400,
     desk = Atspi.get_desktop(0)
     W, H = screen
     out: list[Element] = []
-    ctx = {"win": "", "wide": 0, "layer": 1, "off": (0, 0), "page": False, "near": [], "form": 0, "forms": 0, "clip": None, "slow": 0, "lift": (0, 0), "list": False, "pane": None, "qt": False, "at": None, "said": None}
+    ctx = {"win": "", "wide": 0, "layer": 1, "off": (0, 0), "page": False, "near": [], "form": 0, "forms": 0, "clip": None, "slow": 0, "lift": (0, 0), "list": False, "pane": None, "qt": False, "at": None, "said": None, "doc": None}
+
+    def wanted(w, pid):
+        """Is this window of a program to be read?"""
+        if origin is None:
+            return True
+        try:
+            b = w.get_extents(Atspi.CoordType.SCREEN)
+            return origin(pid, w.get_name() or "", (b.width, b.height), w.get_role_name()) is not None
+        except Exception:
+            return False
 
     def visible_box(acc):
         try:
@@ -650,7 +771,7 @@ def snapshot(screen: tuple[int, int] = (1280, 800), max_elems: int = 400,
         e = Element(len(out) + 1, role, name, box, app, pid, _states(acc), actions, value, acc, ctx["win"], ctx["layer"])
         if role == "toggle button" and "expandable" in e.states and box[2] > 8 * box[3]:
             e.box = (box[0], box[1], 2 * box[3], box[3])     # GTK's fold-out line: only its arrow and words react, not the whole line
-        e.off, e.page, e.form = ctx["off"], ctx["page"], ctx["form"]
+        e.off, e.page, e.form, e.doc = ctx["off"], ctx["page"], ctx["form"], ctx["doc"]
         if ctx["at"] and ctx["at"][0] is acc:
             e.raw = (*ctx["at"][1:], ctx["said"][1] if ctx["said"] and ctx["said"][0] is acc else "")      # its own words, not a label found beside it
         if ctx["list"]:
@@ -699,7 +820,7 @@ def snapshot(screen: tuple[int, int] = (1280, 800), max_elems: int = 400,
                 add(acc, role, (acc.get_name() or "").strip(), box, app, pid, [], None)
             unfold(inside, app, pid)
             return
-        if role == "table" and (parent == "document spreadsheet" or is_sheet(acc)):   # a million rows: never walked, read by read_cells
+        if role == "table" and (parent == "document spreadsheet" or not ctx["page"] and is_sheet(acc)):   # a million rows: never walked, read by read_cells
             box = visible_box(acc)
             if showing and box:
                 add(acc, "sheet", (acc.get_name() or "").strip(), box, app, pid, [], None)
@@ -712,7 +833,7 @@ def snapshot(screen: tuple[int, int] = (1280, 800), max_elems: int = 400,
                 box = visible_box(acc)
                 if box and drawn[0]:
                     add(acc, *drawn[:2], box, app, pid, [], drawn[2] or None)
-                    out[-1].place, out[-1].host = drawn[3], (around, acc.get_index_in_parent())
+                    out[-1].place, out[-1].host = drawn[3], (bulk.own(around), acc.get_index_in_parent())
                 return
         if not showing and ctx["page"] and not st.contains(S.VISIBLE):
             return
@@ -784,18 +905,7 @@ def snapshot(screen: tuple[int, int] = (1280, 800), max_elems: int = 400,
             add(acc, role, _label_of(acc), box, app, pid, [], name)
             out[-1].options = choices       # its entries count as showing even while it is closed, so they are not listed one by one
             return
-        if box and (name or role in INTERACTIVE) and role not in ("filler", "panel", "scroll pane",
-                                                                  "viewport", "frame", "window",
-                                                                  "application", "layered pane",
-                                                                  "root pane", "split pane",
-                                                                  "menu bar", "tool bar",
-                                                                  "status bar", "separator",
-                                                                  "scroll bar", "internal frame",
-                                                                  "section", "unknown", "redundant object",
-                                                                  "page tab list", "list", "table",
-                                                                  "tree table", "tree", "grouping",
-                                                                  "form", "paragraph") or \
-                (box and role in TEXT_ROLES):
+        if box and (name or role in INTERACTIVE) and role not in UNLISTED or (box and role in TEXT_ROLES):
             if name or role not in ("image", "icon", "label", "static", "heading"):
                 add(acc, role, name, box, app, pid, [], _value(acc, role))
                 if ctx["page"] and role == "entry" and acc.get_child_count() > 0 and editing_host(acc):
@@ -817,9 +927,9 @@ def snapshot(screen: tuple[int, int] = (1280, 800), max_elems: int = 400,
         except Exception:
             return
         n = min(n, 600)  # huge lists/tables: only walk the visible part
-        layer, page, form = ctx["layer"], ctx["page"], ctx["form"]
+        layer, page, form, doc = ctx["layer"], ctx["page"], ctx["form"], ctx["doc"]
         if role == "document web" and showing:
-            ctx["page"], ctx["near"] = True, []
+            ctx["page"], ctx["near"], ctx["doc"] = True, [], doc or acc
         elif role == "form" and ctx["page"]:
             ctx["forms"] += 1
             ctx["form"] = ctx["forms"]
@@ -829,7 +939,10 @@ def snapshot(screen: tuple[int, int] = (1280, 800), max_elems: int = 400,
         order = range(n)
         if depth == 0 and n > 1:       # lists and dialogs first: the read ends after max_elems things, and they are what counts now
             behind = _behind(acc, n)
-            order = sorted((i for i in order if i not in behind), key=lambda i: _is_frame(acc, i))
+            rank = {i: _rank(acc, i) for i in order if i not in behind}
+            if not EVERYTHING and any(r == 1 and wanted(acc.get_child_at_index(i), pid) for i, r in rank.items()):
+                rank = {i: r for i, r in rank.items() if r < 2 or not _is_window(acc.get_child_at_index(i))}      # what a program has behind the window in front is not shown to the model anyway
+            order = sorted(rank, key=rank.get)
         for i in order:
             try:
                 ch = acc.get_child_at_index(i)
@@ -838,13 +951,15 @@ def snapshot(screen: tuple[int, int] = (1280, 800), max_elems: int = 400,
             if ch is not None:
                 try:
                     walk(ch, app, pid, depth + 1, role, acc)
+                except LookupError:         # it went away while the window was read
+                    pass
                 except GLib.Error:          # one part of a busy window did not answer: the rest of it still counts
                     ctx["slow"] += 1
                     if ctx["slow"] > 2:     # the program hangs
                         raise
                 ctx["layer"], ctx["page"], ctx["form"], ctx["off"], ctx["lift"], ctx["pane"] = layer, page_in, form_in, off_in, lift_in, pane_in
         ctx["clip"] = clip
-        ctx["page"], ctx["form"], ctx["off"] = page, form, before
+        ctx["page"], ctx["form"], ctx["off"], ctx["doc"] = page, form, before, doc
 
     for pop in POPUPS.alive():
         try:
@@ -866,8 +981,24 @@ def snapshot(screen: tuple[int, int] = (1280, 800), max_elems: int = 400,
             continue
         if aname in skip_apps or (pids is not None and pid not in pids):
             continue
-        walk(app, aname, pid, 0)
+        had, before = len(out), dict(ctx)
+        try:
+            tree = bulk.tree(app, pid, enough=max_elems, takes=lambda w: wanted(w, pid),     # noqa: B023
+                             texts=TEXT_ROLES, blocks=TEXT_BLOCKS, unlisted=UNLISTED, wide=W)
+            tree.look_ahead()
+            walk(tree.top, aname, pid, 0)
+            LAST[:] = [time.time(), pid, tree]
+        except (bulk.Broken, OSError) as e:       # read it in the old way, question by question
+            if str(e) != "switched off":
+                bulk.drop()
+            del out[had:]
+            ctx.clear()
+            ctx.update(before)
+            walk(app, aname, pid, 0)
     return tidy_page(out)
+
+
+LAST: list = [0.0, 0, None]        # when a program was read in bulk, which one, and what it told
 
 
 # ---------- spreadsheets ----------
@@ -1052,7 +1183,8 @@ def text_parts(el: Element) -> list:
 
 def text_of(acc) -> str:
     try:
-        return Atspi.Text.get_text(acc, 0, Atspi.Text.get_character_count(acc)) or ""
+        t = acc.get_text_iface() if isinstance(acc, bulk.Node) else acc
+        return _between(t, 0, t.get_character_count() if t is not acc else Atspi.Text.get_character_count(acc)) or ""
     except Exception:
         return ""
 
@@ -1171,11 +1303,14 @@ def windows(skip_apps=("kwin", "xdg-desktop-portal-kde", "ksecretd", "xdg-deskto
     return res
 
 
-def do_action(el: Element, prefer=("click", "press", "activate", "jump", "toggle")) -> bool:
+def do_action(el: Element, prefer=("click", "press", "activate", "jump", "toggle", "check", "uncheck", "select", "switch", "dodefault", "clickancestor")) -> bool:
     act = el.acc.get_action_iface() if el.acc is not None else None
     if act is None:
         return False
-    names = [(Atspi.Action.get_action_name(act, i) or "").lower() for i in range(act.get_n_actions())]
+    for _ in range(12 if el.page else 1):        # Firefox knows of none when it is asked for the first time, and of all a moment later
+        if names := [(Atspi.Action.get_action_name(act, i) or "").lower() for i in range(act.get_n_actions())]:
+            break
+        time.sleep(0.012)
     for p in prefer:
         if p in names:
             return bool(act.do_action(names.index(p)))
@@ -1213,16 +1348,42 @@ if __name__ == "__main__":
     print(f"{len(els)} elements in {time.time() - t:.3f}s")
 
 
+_TELLS_LINKS: dict[int, float] = {}        # browser (process) -> since when it is known to tell where its links go; negative: when it last told nothing
+
+
+def _leads_to(acc, pid: int | None = None) -> str:
+    """The address behind a link. Firefox begins to collect them only when it is asked for one for the first time, and that
+    question gets no answer: a link saved from it had no address until 22 December 2026. So it is asked again."""
+    pid = pid or acc.get_process_id()
+    for _ in range(12):
+        hl = acc.get_hyperlink()
+        u = hl.get_uri(0) if hl is not None else ""
+        if u:
+            _TELLS_LINKS[pid] = time.time()
+        if u or hl is None or _TELLS_LINKS.get(pid, 0) > 0 or time.time() + _TELLS_LINKS.get(pid, 0) < 10:
+            break
+        time.sleep(0.04)
+    else:
+        _TELLS_LINKS[pid] = -time.time()      # links without an address: not waited for again soon
+    return u if isinstance(u, str) and re.match(r"https?://", u) else ""
+
+
 def link_url(el: Element) -> str:
     """The web address of a link on a page ("" for anything else). Firefox and Chromium give it as the link's hyperlink."""
     if el is None or el.role != "link" or el.acc is None:
         return ""
     try:
-        hl = el.acc.get_hyperlink()
-        u = hl.get_uri(0) if hl is not None else ""
+        return _leads_to(el.acc, el.pid)
     except Exception:  # noqa: BLE001
         return ""
-    return u if isinstance(u, str) and re.match(r"https?://", u) else ""
+
+
+def is_busy(doc) -> bool:
+    """Does this page say that it is still loading?"""
+    try:
+        return doc.get_state_set().contains(S.BUSY)
+    except Exception:  # noqa: BLE001
+        return False
 
 
 def links_in(el: Element, limit: int = 80) -> list[str]:
@@ -1235,11 +1396,8 @@ def links_in(el: Element, limit: int = 80) -> list[str]:
         seen += 1
         try:
             role = acc.get_role_name()
-            if role == "link":
-                hl = acc.get_hyperlink()
-                u = hl.get_uri(0) if hl is not None else ""
-                if isinstance(u, str) and re.match(r"https?://", u):
-                    out.append(u)
+            if role == "link" and (u := _leads_to(acc)):
+                out.append(u)
             if depth < 12:
                 n = acc.get_child_count()
                 todo += [(acc.get_child_at_index(i), depth + 1) for i in reversed(range(min(n, 40)))]

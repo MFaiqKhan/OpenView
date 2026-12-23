@@ -139,9 +139,10 @@ try:
     press("yes")
     th.join(3)
     check("confirm button works", th_alive and res.get("ok") is True, str(res))
-    time.sleep(0.6)
+    b.move(300, 700)                          # the hand leaves the island: its row with the small controls goes
+    time.sleep(1.4)
     x, y, w, h = b.overlay_boxes()[0]
-    long = "click push button 'Place order'\nSpends money or makes a binding order.\nFilled in: Product: Wall paint, matt; Colour: Forest green; Tin: 5 litres; Number of tins: 2; Delivery: Saturday 19 December; Name: Ann Lee; Street: Sea Road 5, Bergen. Should I?"
+    long = "click push button 'Place order'\nSpends money or makes a binding order.\nThe order: Product: Wall paint, matt; Colour: Forest green; Tin: 5 litres; Number of tins: 2; Delivery: Saturday 19 December; Name: Ann Lee; Street: Sea Road 5, Bergen. Should I?"
     th = threading.Thread(target=lambda: ov.confirm(long, 4))
     th.start()
     time.sleep(0.8)

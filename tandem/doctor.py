@@ -1,6 +1,7 @@
 """openview doctor: what works on this machine, and how to fix what does not. Changes nothing."""
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import shutil
@@ -112,6 +113,10 @@ def x11_checks():
 
 
 def shared_linux_checks():
+    where = subprocess.run(["bash", str(ROOT / "scripts/fast_disk.sh"), "--where"], capture_output=True, text=True).stdout.strip() if (ROOT / "scripts/fast_disk.sh").exists() else ""
+    if where:
+        yield "packages on the fast disk", (ROOT / ".venv").is_symlink() or not (ROOT / ".venv").is_dir(), \
+            "this folder is on a slow disk, and the start waits for it; scripts/fast_disk.sh moves the packages into your home folder", False
     if os.environ.get("NO_AT_BRIDGE") == "1":
         yield "NO_AT_BRIDGE not set", False, "it hides GTK apps from accessibility; OpenView unsets it for apps it opens", False
     yield "microphone tools (pw-record)", shutil.which("pw-record") is not None, "install pipewire", False
@@ -120,34 +125,35 @@ def shared_linux_checks():
     yield "talking over OpenView (echo cancellation)", on, said, False
     docs = Path.home() / "Documents"
     fs = subprocess.run(["stat", "-f", "-c", "%T", str(docs if docs.exists() else Path.home())], capture_output=True, text=True).stdout.strip()
-    yield f"rewind storage ({fs})", True, "" if fs in ("btrfs", "xfs") else "not copy-on-write: snapshots are real copies (2 GB limit)", False
+    yield f"rewind storage ({fs})", True, "" if fs in ("btrfs", "xfs") else "no cheap copies here: the first restore point copies your folders (up to 2 GB each, the biggest files stay out), later ones only what changed", False
 
 
 def common_checks():
-    from .cloud import URL, CloudError, host, read_key, service
+    from .cloud import CloudError, order
     try:
-        key, who, why = read_key() is not None, host(service().get("url", URL)), "optional; save one with: openview key"
+        saved, why = order(), "optional; save one with: openview key"
     except CloudError as e:
-        key, who, why = False, "the cloud model", str(e)
-    need = not key   # with a key the cloud model can do the work
+        saved, why = [], str(e)
+    need = not saved           # with a saved service the model on this computer is not needed
+    local = "optional while a model service is saved; " if saved else ""
     url = os.environ.get("TANDEM_OLLAMA", "http://127.0.0.1:11436").rstrip("/")
     model = os.environ.get("TANDEM_MODEL", "qwen3.5:4b")
     try:
         tags = json.load(urllib.request.urlopen(url + "/api/tags", timeout=3))
         names = [m["name"] for m in tags.get("models", [])]
-        yield f"model server at {url}", True, "", need
-        yield f"model {model}", model in names, f"ollama pull {model}", need
+        yield f"model server on this computer ({url})", True, "", need
+        yield f"model {model}", model in names, f"{local}ollama pull {model}", need
     except OSError as e:
-        yield f"model server at {url}", False, f"{'start Ollama and set TANDEM_OLLAMA=http://127.0.0.1:11434' if sys.platform == 'win32' else 'run scripts/model-server.sh start'}, or use --model deepseek ({e})", need
+        yield f"model server on this computer ({url})", False, \
+            f"{local}{'start Ollama and set TANDEM_OLLAMA=http://127.0.0.1:11434' if sys.platform == 'win32' else 'run scripts/model-server.sh start'} ({e})", need
     from . import eyes, ocr
     yield "text reader for pictures (31 MB)", ocr.ready(), "openview eyes; with it OpenView also reads windows that do not tell their text", False
     yield f"finder for things without words ({eyes.MODEL.split('/')[-1]})", eyes.Finder().ready(), "optional, 3.4 GB: openview eyes --find", False
-    yield f"API key for {who} (only for --model deepseek)", key, why, False
-    try:
-        import faster_whisper  # noqa: F401
-        yield "speech to text (faster-whisper)", True, "", False
-    except ImportError:
-        yield "speech to text (faster-whisper)", False, "pip install faster-whisper; typed mode works without it", False
+    yield "saved model services" + (": " + ", ".join(saved) if saved else ""), bool(saved), why, False
+    from . import speech
+    there = importlib.util.find_spec("onnxruntime") is not None
+    yield "speech to text (Parakeet, 131 MB)", there and speech.ready("quick"), \
+        "it is fetched when OpenView starts to listen; typed tasks work without it" if there else "pip install onnxruntime; typed tasks work without it", False
     yield "voice output (node + kokoro-js)", shutil.which("node") is not None and (ROOT / "node/node_modules/kokoro-js").exists(), \
         ("without it the voice of Windows speaks; better: install Node.js, then npm install in the folder node" if sys.platform == "win32"
          else "cd node && npm install; without it OpenView only writes"), False

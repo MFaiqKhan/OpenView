@@ -159,11 +159,12 @@ def island_confirm(overlay, seconds: int = 60):
     """The questions of a background task: on the island of the real screen, answered by the user's click there.
     The task's own clicks go to the background desktop, so they cannot reach these buttons at all."""
     from .agent import describe_action
+    from .safety import goes_out
 
     def confirm(dec, act):
         what = describe_action(act)
         text = f"{what[:1].upper() + what[1:]} (in the background desktop)\n{dec.reason[:1].upper() + dec.reason[1:]}." + \
-               (f"\nFilled in: {dec.shows}." if getattr(dec, "shows", "") else "") + " Should I?"
+               f"\n{goes_out(dec)}".rstrip() + " Should I?"
         print(f"  [waiting for your answer on the island] {text}", flush=True)
         ok = overlay.confirm(text, seconds)
         print(f"  [{'approved' if ok else 'not approved'}]", flush=True)

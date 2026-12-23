@@ -1,6 +1,6 @@
-"""When does Tandem notice that a spoken sentence is over, and how often does it cut somebody off?
+"""When does OpenView notice that a spoken sentence is over, and how often does it cut somebody off?
 
-  .venv/bin/python bench/voice_turns.py            compares a fixed pause of 0.65 s with the pause that depends on the words
+  .venv/bin/python bench/voice_turns.py [--fixed]     about 6 minutes; --fixed: also with a fixed pause of 0.65 s, to compare
 
 Synthetic voices (Kokoro, six speakers) played in real time into the same listener the app uses. Some sentences get a thinking
 pause in the middle. Time is counted from the last sound of the sentence to the moment the words are there."""
@@ -22,19 +22,19 @@ from tandem import quick  # noqa: E402
 from tandem.voice import SR, Listener, QueueMic, strip_wake  # noqa: E402
 
 VOICES = ["af_heart", "am_michael", "bf_emma", "bm_george", "af_nicole", "am_puck"]
-PLAIN = ["Tandem, scroll down.", "Tandem, scroll up.", "Tandem, go back.", "Tandem, close this tab.", "Tandem, open a new tab.", "Tandem, next tab.",
-         "Tandem, reload the page.", "Tandem, press enter.", "Tandem, press escape.", "Tandem, click sign in.", "Tandem, zoom in.", "Tandem, go forward."]
-STOPS = ["Stop.", "Stop it.", "Tandem, stop.", "Wait.", "Yes, do it.", "No."]
-TASKS = ["Tandem, find the cheapest flight to Istanbul in March.", "Tandem, rename the newest file in my downloads to invoice.", "Tandem, make a folder called holidays in my documents.",
-         "Tandem, what is the phone number on this page?", "Tandem, reply that I can come on Thursday.", "Tandem, fill in this form with my name and city.",
-         "Tandem, show me where I can change the language.", "Tandem, move all pictures from downloads to pictures.", "Tandem, add milk and bread to the shopping list.",
-         "Tandem, open the report and correct the spelling mistakes."]
+PLAIN = ["OpenView, scroll down.", "OpenView, scroll up.", "OpenView, go back.", "OpenView, close this tab.", "OpenView, open a new tab.", "OpenView, next tab.",
+         "OpenView, reload the page.", "OpenView, press enter.", "OpenView, press escape.", "OpenView, click sign in.", "OpenView, zoom in.", "OpenView, go forward."]
+STOPS = ["Stop.", "Stop it.", "OpenView, stop.", "Wait.", "Yes, do it.", "No."]
+TASKS = ["OpenView, find the cheapest flight to Istanbul in March.", "OpenView, rename the newest file in my downloads to invoice.", "OpenView, make a folder called holidays in my documents.",
+         "OpenView, what is the phone number on this page?", "OpenView, reply that I can come on Thursday.", "OpenView, fill in this form with my name and city.",
+         "OpenView, show me where I can change the language.", "OpenView, move all pictures from downloads to pictures.", "OpenView, add milk and bread to the shopping list.",
+         "OpenView, open the report and correct the spelling mistakes."]
 # (first part, thinking pause in seconds, the rest): unfinished words first, then breaks where the sentence could also have ended
-PAUSES = [("Tandem, send the report to", 0.8, "my teacher."), ("Tandem, write a note that says", 1.0, "buy bread tomorrow."), ("Tandem, rename this file and", 0.9, "move it to documents."),
-          ("Tandem, open the", 0.7, "shopping list."), ("Tandem, search for a hotel in", 1.1, "Lahore."), ("Tandem, copy the pictures from", 0.8, "my downloads folder."),
-          ("Tandem, put the meeting on", 0.9, "Friday at ten."), ("Tandem, find the email with", 0.7, "the train ticket."),
-          ("Tandem, open the text editor", 0.5, "with my shopping list."), ("Tandem, make a new folder", 0.5, "for the tax papers."), ("Tandem, delete the old photos", 0.55, "in the downloads folder."),
-          ("Tandem, look for the invoice", 0.5, "that came last week.")]
+PAUSES = [("OpenView, send the report to", 0.8, "my teacher."), ("OpenView, write a note that says", 1.0, "buy bread tomorrow."), ("OpenView, rename this file and", 0.9, "move it to documents."),
+          ("OpenView, open the", 0.7, "shopping list."), ("OpenView, search for a hotel in", 1.1, "Lahore."), ("OpenView, copy the pictures from", 0.8, "my downloads folder."),
+          ("OpenView, put the meeting on", 0.9, "Friday at ten."), ("OpenView, find the email with", 0.7, "the train ticket."),
+          ("OpenView, open the text editor", 0.5, "with my shopping list."), ("OpenView, make a new folder", 0.5, "for the tax papers."), ("OpenView, delete the old photos", 0.55, "in the downloads folder."),
+          ("OpenView, look for the invoice", 0.5, "that came last week.")]
 
 
 def speak(lines: list[tuple[str, str]], to: Path) -> dict:
@@ -104,9 +104,9 @@ def run(name, listener, items):
 
 def main():
     cache = Path.home() / ".cache/tandem-bench/voice"
-    lines = [(v, t) for v in VOICES for t in PLAIN + STOPS + TASKS] + [(v, t) for v in VOICES for a, _, b in PAUSES for t in (a, b)]
-    wavs = speak(lines, cache)
     pick = lambda group, n: [(VOICES[(i + k) % len(VOICES)], t) for k in range(n) for i, t in enumerate(group)]   # noqa: E731
+    lines = pick(PLAIN, 3) + pick(STOPS, 3) + pick(TASKS, 2) + [(VOICES[(i + k) % len(VOICES)], t) for k in range(2) for i, (a, _, b) in enumerate(PAUSES) for t in (a, b)]
+    wavs = speak(lines, cache)
     items = [("plain command", t, wavs[v, t]) for v, t in pick(PLAIN, 3)] + [("stop / yes / no", t, wavs[v, t]) for v, t in pick(STOPS, 3)] + \
             [("whole task", t, wavs[v, t]) for v, t in pick(TASKS, 2)]
     for k in range(2):
@@ -114,9 +114,9 @@ def main():
             v = VOICES[(i + k) % len(VOICES)]
             items.append(("pause inside, unfinished" if i < 8 else "pause inside, could be over", f"{a} [{gap} s] {b}", np.concatenate([wavs[v, a], np.zeros(int(gap * SR), np.float32), wavs[v, b]])))
     res = {}
-    from faster_whisper import WhisperModel
-    stt = WhisperModel("base.en", device="cpu", compute_type="int8", cpu_threads=4)
-    for name, pause in (("fixed pause of 0.65 s (before)", 0.65), ("pause that depends on the words (now)", None)):
+    from tandem.speech import shared
+    stt = shared("quick")
+    for name, pause in [("fixed pause of 0.65 s", 0.65)] * ("--fixed" in sys.argv) + [("pause that depends on the words", None)]:
         li = Listener(Mic(), stt=stt, end_silence=pause)
         li._transcribe(np.zeros(SR, np.float32))
         li.start()

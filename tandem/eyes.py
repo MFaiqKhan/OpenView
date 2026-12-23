@@ -174,6 +174,8 @@ def silent_area(els: list[Element], box, part: float = 0.2, side: int = 220, cel
         x, y, w, h = e.box
         if "offscreen" in e.states or w < 1 or h < 1 or e.role in AROUND or (w * h > 0.25 * W * H and not (e.name or e.value)):
             continue
+        if e.role in ("check box", "radio button") and w < 40:      # its box is the little square; the words are right of it, and no element of their own
+            w = max(w, min(w + 12 + 8 * len(e.name or ""), X + W - x))
         full[max(0, (y - Y) // cell):max(0, -(-(y + h - Y) // cell)), max(0, (x - X) // cell):max(0, -(-(x + w - X) // cell))] = True
     best, high = (0, None), np.zeros(nx, int)
     for r in range(ny):     # the largest empty rectangle that ends in this row
@@ -190,6 +192,14 @@ def silent_area(els: list[Element], box, part: float = 0.2, side: int = 220, cel
         return None
     x, y, w, h = (v * cell for v in best[1])
     return (X + x, Y + y, w, h) if w * h >= part * W * H and min(w, h) >= side else None
+
+
+def is_told(seen: list[Element], els: list[Element]) -> bool:
+    """Do the elements say all the words that were read in an area? Then it is no picture, only a wide text whose element is narrow."""
+    words = lambda s: set(re.findall(r"[^\W_]{3,}", (s or "").lower()))  # noqa: E731
+    read = set().union(*(words(e.name) for e in seen)) if seen else set()
+    told = set().union(*(words(e.name) | words(e.value) for e in els)) if els else set()
+    return len(read - told) <= len(read) // 5
 
 
 def _longest(on: np.ndarray) -> np.ndarray:

@@ -2,6 +2,111 @@
 
 ## Unreleased
 
+**Timers, reminders and "tell me when ..."** (23 December 2026)
+
+- "Set a pasta timer for twelve minutes", "remind me at five to call the bank", "every weekday at eight open my mail", "tell me when the
+  download is done", "tell me when it says finished", "how much time is left", "cancel the timer". Understood by rules: no model is
+  asked, it works offline and also while a task runs. The next timer counts down on the island. The list is kept over a restart, and
+  what came due while OpenView was closed is told at the next start.
+- "Tell me when it says ..." reads a window that lies behind another one (2 ms a look, every 2.5 s) and sends nothing anywhere.
+
+**The island, new.** At rest it is only the eye. It grows with what it says, goes to the other edge when the mouse comes near, and uses no
+processor time while nothing happens. Larger fonts and the desktop's "more contrast" setting count.
+
+**Faster** (22 December 2026; measured on one computer, a Ryzen 5 3600; how: `docs/research/speed.md`)
+
+- **Half a minute after every task.** At the end of each task OpenView compared your folders by reading every file twice. In 53 runs
+  with real folders (2,800 files) that took 30 s (median), up to 44 s, before "Done" was over. Now it looks at sizes and times and
+  reads only what changed: 0.04 s for as many files. No test had shown it, because test folders are small.
+- **The restore point is made while the model thinks**, not before. Where the disk has no cheap copies (ext4, Windows), only what
+  changed since the last one is copied, not everything again.
+- **The model answers sooner.** The line to the model service stays open and the first part of the question goes ahead: 0.4 s on the
+  way instead of 1.0 s, for every step. Two services went on thinking in secret although told not to (4.3 s instead of 1.6 s for a
+  large question); they are now told in the way they understand.
+- **It thinks while the screen settles.** The question goes out as soon as the effect of a step can be seen. If the screen changes
+  after that, the answer is thrown away and asked again.
+- **The obvious first step needs no model.** "Read notes.txt and ...", "open example.com and ...": the file is read, the page opened,
+  before the model is asked.
+- **Text files are changed directly**, in one step, instead of opening an editor, typing and saving. Undo works as always.
+- **Many files, many web pages, whole PDFs in one step** (`read_files`, `read_pages`): six pages in 1.4 s, a paper of 39 pages in 2 to 5 s.
+- **Reading a window** takes a third to a sixth of the time (a page with 400 elements: 67 ms instead of 278).
+- **No more fixed waits** after a click or for a program to open: 0.35 s instead of 0.90 s for a window, 0.16 s instead of 0.40 s for a click.
+- **Your words are ready 0.33 s after you stop speaking** a plain command (before: 0.92 s).
+- **The start.** The island is there at once, not after everything is loaded. If OpenView's folder is on an old hard disk or a Windows
+  partition, `scripts/fast_disk.sh` keeps its packages on your fast disk (the installer does it by itself).
+
+**New**
+
+- **What changed.** After a task the island says how many files it changed. A click shows each of them, line by line, also inside Word,
+  Excel and OpenDocument files, and puts back a single one. By voice: "OpenView, what did you change?", "put the budget back".
+  On the phone too, and as `openview changes`.
+- **Another speech model.** NVIDIA's Parakeet instead of Whisper: 2.4 % of the words wrong instead of 4.9 % on 400 recordings of read
+  English, 9 % instead of 20 % on South Asian English, about eight times faster, and the install is 225 MB smaller. `--stt exact`
+  hears still better. The name "OpenView" is looked for in the sound itself: in 920 pieces of other talk it was never found by mistake.
+- **A TV or a talk in the room** no longer holds a task up or steers it. In a room with other voices only what is said to
+  OpenView by name counts, and a "yes" from the TV answers no question.
+- **Several monitors** are read and pointed at rightly, and unplugging one no longer ends the task (KDE).
+- **The question before an order names the total**, not only the first product.
+- **PDFs in the browser** are read completely, not only the page in sight.
+
+**Privacy**
+
+- **onnxruntime**, the library that runs the speech models, sends the kind of computer, the program's path and a device number to
+  Microsoft unless it is told not to. It is told now. It never sent sound or words.
+- What people in the room say to each other is no longer written into OpenView's log, only how many words it was.
+
+**Fixed**
+
+- **A second click on the icon** while OpenView was starting ended it.
+- **Ordinary sentences** that begin like "stop" ("OpenView, stock prices ...") were taken for it while half spoken: 42 of 64 with the
+  old speech model, 0 of 64 now, and 0 of 440 with other people's voices.
+- **"But my own check does not agree"** was said after 50 of 53 results that were right. The check behind it is gone for strong models.
+- **The gate that asks first** takes a command line apart the way a shell does. Erasing the disk, the home folder or a main folder is
+  blocked in every spelling we could think of; everyday commands that only sound like it are not.
+- **Undo** left files that a task had moved, and copies in new folders. It takes back exactly the task, also after renames.
+- **Two programs' own buttons.** Chrome's own buttons and tabs could not be pressed without the mouse, and Firefox's links opened the
+  wrong address when it was asked for them.
+- **Scrolled pages** lost what was above the visible part. **Windows in System Settings** that were read in two halves are read whole.
+- **Stop** works while a program opens (it waited up to 12 s), and words said in the first moment of a task no longer crash it.
+
+**More that was wrong, and is fixed** (23 December 2026; four reviews of the code, each finding first shown with a script)
+
+- **Your voice.** A request of 10 s or more, or of two sentences, was cut in a room that counted as noisy (8 to 18 of 20 came through whole,
+  now 20 of 20 with synthetic voices). "Stop that video", half said, ended the running task (13 of 80 tries, now 0). "Stop" or "cancel" at
+  the beginning swallowed the words behind it in 25 of 288 readings, now 0. "Yes, but only two tickets" counted as a plain yes.
+- **The question before a risky step.** Buttons for buying and sending are known in more languages. What you have in a file and what goes to a page is compared
+  also when a number is written in another way or the text is encoded. More browsers, chats and mail programs are recognised.
+- **The terminal.** Something half typed at the prompt, by you, OpenView or another program, no longer runs together with the next command.
+- **Coding agents (`openview mcp`).** One odd byte or broken line ended the server. Wrong arguments are named now. What one call typed is
+  remembered in the next one.
+- **Clicks by number.** With the mouse pointer beside a button the wrong line could be taken for it (88 of 300 made-up lists, now 0).
+- **Undo on Windows.** Restore points did not recognise the copy made before, so every task copied all files again. A file in the
+  recycle bin was listed under "What changed" as deleted. Found by running the offline tests with Windows Python (under Wine).
+- **A command left in a Windows terminal** (`rm -rf …`, `Remove-Item …`) is noticed there too, not only on Linux.
+- **Undo.** On Windows and ext4 a restore point that failed half way could have moved files into the trash that no task had touched.
+- **The phone.** After a restart it could show an old question while its button answered a new one.
+
+**Clicks that find their target**
+
+- **Clicks by position.** A click at a place in the picture (no listed button there) went to where the thing was seconds ago.
+  Now OpenView keeps small copies of what the screen shows while the model thinks, follows the thing through them, and
+  clicks where it is now. Something that keeps moving is followed live and aimed ahead of; how far ahead, OpenView measures
+  from its own clicks. What turned at a wall before is expected to turn there again. Of ten equal buttons it takes the one
+  that was meant, or none. With a real model on a page where every button moves, it hit 48 of
+  48; the same model's clicks at the place it pointed hit 4 of 48.
+  How it works, the tests and their limits: `docs/research/click-check.md`.
+- **A test page for any agent**, `bench/moving_test.html`: twelve rounds of buttons that move. It needs nothing installed and counts
+  the hits by itself.
+- **Words read from the picture** (a canvas, a program that lists nothing) and the click now come from the same picture. They
+  were a few tenths of a second apart, so a click on something moving went beside it.
+- **Buttons that moved in Chrome.** Chrome goes on listing a button at its old place when a script or an animation moved it,
+  so a click by number could miss it or hit its neighbour. Right before the click OpenView now asks the browser what is at that point
+  and looks whether the button's words are drawn there. If not, it presses the button through the browser.
+- **A message that comes in front of a button** while the model thinks is noticed: nothing is pressed, the model looks again.
+- **The first click by identity in Firefox** failed because Firefox names a button's actions only when asked twice.
+
+**Access, and working like a person**
+
 - Three access levels instead of the "trust my words" switch (`--access careful|normal|full`, Settings > General > Access):
   Careful asks before every risky step; Normal (the old "trust my words") does what your words name and asks about the
   rest; Full never stops to ask. At Full, steps your words cover run straight away, sudo and paying included, with no

@@ -18,6 +18,7 @@ Only JSON-RPC goes to standard output; everything OpenView prints goes to standa
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import sys
@@ -79,7 +80,9 @@ TOOLS = [
                     "first; ids refer to it. Examples: {\"action\": \"click\", \"id\": 4}, {\"action\": \"type\", \"id\": 2, "
                     "\"text\": \"hello\", \"enter\": true}, {\"action\": \"key\", \"keys\": \"ctrl+s\"}, {\"action\": \"scroll\", "
                     "\"direction\": \"down\"}, {\"action\": \"open_app\", \"app\": \"text editor\"}, {\"action\": \"move_files\", "
-                    "\"files\": [\"~/Downloads/a.pdf\"], \"to\": \"~/Documents\"}. A risky step waits for the user's yes on "
+                    "\"files\": [\"~/Downloads/a.pdf\"], \"to\": \"~/Documents\"}, {\"action\": \"edit_text\", \"path\": "
+                    "\"~/Documents/list.txt\", \"old\": \"milk\", \"new\": \"oat milk\"} (without path: the text in the window in "
+                    "front). A risky step waits for the user's yes on "
                     "the screen. Steps that may change files get an undo point first.",
      "inputSchema": _schema({"action": {"type": "object", "description": "the step, as {\"action\": NAME, ...}; NAME is one of: " + ", ".join(DIRECT),
                                         "properties": {"action": {"type": "string", "enum": list(DIRECT)}}, "required": ["action"]}}, ["action"]),
@@ -99,6 +102,36 @@ TOOLS = [
 ]
 
 
+KINDS = {"string": (str,), "number": (int, float), "integer": (int,), "boolean": (bool,), "object": (dict,)}
+
+
+def _checked(schema: dict, args: dict) -> tuple[dict, str]:
+    """The arguments in the types the tool counts on, within its limits, or what is wrong with them. null is the same as left out."""
+    out = {}
+    for k, v in args.items():
+        p = schema["properties"].get(k)
+        if p is None:
+            return {}, f"there is no argument {k!r}"
+        if v is None:
+            continue
+        if isinstance(v, float) and v.is_integer() and p["type"] == "integer":
+            v = int(v)
+        if not isinstance(v, KINDS[p["type"]]) or isinstance(v, bool) and p["type"] != "boolean" or isinstance(v, float) and math.isnan(v):
+            return {}, f"{k} must be {'an' if p['type'][0] in 'aeio' else 'a'} {p['type']}"
+        out[k] = min(max(v, p.get("minimum", v)), p.get("maximum", v)) if p["type"] in ("number", "integer") else v
+    missing = [k for k in schema.get("required", ()) if k not in out]
+    return out, f"{missing[0]} is missing" if missing else ""
+
+
+def _lacks(act: dict) -> str:
+    """What a step needs and does not have, in the words of the model's own action list."""
+    from .brain import STEP_SCHEMA
+    mine = [set(s["required"]) - {"thought", "action"} for s in STEP_SCHEMA["oneOf"] if act["action"] in s["properties"]["action"]["enum"]]
+    if not mine or any(need <= set(act) for need in mine):
+        return ""
+    return f"{act['action']} needs " + " or ".join(sorted({" and ".join(sorted(n)) for n in mine if n}))
+
+
 def _text(text: str, error: bool = False, data: dict | None = None) -> dict:
     out = {"content": [{"type": "text", "text": text}], "isError": error}
     if data is not None:
@@ -115,6 +148,7 @@ class Server:
         self.observer = None             # the agent that observed last: its element ids are what execute_action uses
         self.observed_at = 0.0
         self.rec = None
+        self.last_gate = None            # the gate of the last task that a look went on from
         self.protocol = PROTOCOLS[0]
 
     # ---------- JSON-RPC ----------
@@ -130,6 +164,8 @@ class Server:
         mid, method, params = msg.get("id"), msg["method"], msg.get("params") or {}
         notification = "id" not in msg
         try:
+            if not isinstance(params, dict):
+                raise _RpcError(-32602, "params must be an object")
             result = self._dispatch(method, params)
         except _RpcError as e:
             return None if notification else {"jsonrpc": "2.0", "id": mid, "error": {"code": e.code, "message": str(e)}}
@@ -157,6 +193,9 @@ class Server:
             fn = getattr(self, f"tool_{name}", None) if name in {t["name"] for t in TOOLS} else None
             if fn is None:
                 raise _RpcError(-32602, f"Unknown tool: {name}")
+            args, wrong = _checked(next(t for t in TOOLS if t["name"] == name)["inputSchema"], args)
+            if wrong:
+                return _text(f"Wrong arguments for {name}: {wrong}", error=True)
             try:
                 return fn(**args)
             except TypeError as e:
@@ -164,18 +203,20 @@ class Server:
         raise _RpcError(-32601, f"Method not found: {method}")
 
     def serve(self, rfile, wfile):
+        if hasattr(rfile, "reconfigure"):               # Windows reads another encoding, and one odd byte must not end the server
+            rfile.reconfigure(encoding="utf-8", errors="replace")
         for line in rfile:
             line = line.strip()
             if not line:
                 continue
             try:
                 msg = json.loads(line)
-            except json.JSONDecodeError:
+            except (ValueError, RecursionError):        # no JSON, a number with thousands of digits, thousands of brackets
                 reply = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}
             else:
                 reply = self.handle(msg)
             if reply is not None:
-                wfile.write(json.dumps(reply, ensure_ascii=False) + "\n")
+                wfile.write(json.dumps(reply) + "\n")
                 wfile.flush()
         self.close()
 
@@ -213,6 +254,14 @@ class Server:
                   on_status=lambda state, text="": None, on_confirm=lambda dec, act: False, allowed_roots=d.roots)
         a._rec = self._log()
         a._fresh("")          # nothing is "the user's words" for a client's own steps: every risky one is asked
+        if self.observer is not None:
+            a.gate.goes_on_from(self.observer.gate)
+        a.gate.client = True
+        last = getattr(d.session.agent, "gate", None)
+        if last is not None and last is not self.last_gate:          # a task ran since the last look: what it left in a terminal counts too
+            a.gate.line_from(last)
+            self.last_gate = last
+        a.by_path = True      # edit_text and append_text with a path change that file, not the window in front
         return a
 
     # ---------- tools ----------
@@ -271,15 +320,17 @@ class Server:
 
     def tool_execute_action(self, action: dict):
         from .agent import describe_action
-        from .safety import BLOCK, CONFIRM
-        if not isinstance(action, dict) or action.get("action") not in DIRECT:
+        from .brain import tidy
+        if not isinstance(action, dict) or not isinstance(action.get("action"), str) or action["action"] not in DIRECT:
             return _text("action must be an object like {\"action\": \"click\", \"id\": 4}; allowed: " + ", ".join(DIRECT), error=True)
         busy = self._busy()
         if busy:
             return _text(busy, error=True, data=self._state())
         d = self._desk()
         a = self.observer
-        act = {k: v for k, v in action.items() if k != "thought"}
+        act = tidy({k: v for k, v in action.items() if k != "thought"})
+        if (why := _lacks(act)):
+            return _text(f"Wrong arguments for execute_action: {why}", error=True)
         name = act["action"]
         if a is None or time.time() - self.observed_at > OBSERVED_FOR:
             if act.get("id") is not None or act.get("ids"):
@@ -299,6 +350,20 @@ class Server:
                             window=(front or {}).get("title") or "")
         what = describe_action(act, target)
         self._log().event("mcp_action", action=act, gate={"kind": dec.kind, "reason": dec.reason, "category": dec.category})
+        done, self._tried = False, False
+        try:
+            answer = self._carry_out(a, d, act, name, what, dec)
+            done = self._tried and not answer.get("isError")
+            return answer
+        finally:
+            if not done:
+                a.gate.not_done(half=self._tried)
+            d.session.gate_before = a.gate           # the next task knows what this step left in a terminal
+
+    def _carry_out(self, a, d, act: dict, name: str, what: str, dec):
+        from .safety import BLOCK, CONFIRM
+        if dec.mixed:
+            return _text(f"Not done: {dec.reason}. Press ctrl+c, then type the whole command again.", error=True, data={"status": "blocked", "reason": dec.reason})
         if dec.kind == BLOCK:
             return _text(f"Refused by OpenView's safety gate: {dec.reason}. Nothing was done.", error=True,
                          data={"status": "blocked", "reason": dec.reason})
@@ -306,7 +371,7 @@ class Server:
             asks = f" It would ask the user first: {dec.reason}." if dec.kind == CONFIRM else ""
             return _text(f"Dry run: I would {what}.{asks} Nothing was done.", data={"status": "dry-run", "would": what})
         if dec.kind == CONFIRM:
-            ok = self._ask_through_session(a, dec, act)
+            ok = self._ask_through_session(a, dec, {"action": "type", "text": dec.line, "enter": name == "key" or bool(act.get("enter"))} if dec.line else act)
             self._log().event("mcp_confirm", ok=ok)
             if not ok:
                 return _text(f"Not done: {'the user said no' if ok is False else 'the user did not answer in time'} ({dec.reason}).",
@@ -321,6 +386,7 @@ class Server:
                 return _text(f"Not done: no undo point could be made ({e}).", error=True)
             a.rewind = rw
         a.b.hands_busy(True)
+        self._tried = True
         try:
             outcome = a.execute(act)
         except Exception as e:  # noqa: BLE001
@@ -330,8 +396,12 @@ class Server:
             a.rewind = None
         undo = ""
         if rw is not None:
-            rw.mark_end()
-            if rw.changes(0):
+            try:
+                changed = rw.changes(0)
+                rw.mark_end(changed)
+            except OSError:                   # it was cleaned away meanwhile: nothing to offer
+                changed = []
+            if changed:
                 undo = f"\nUndo point: {rw.session} (rewind_task with this session puts the files back)."
             else:
                 rw.cleanup()
@@ -342,12 +412,11 @@ class Server:
                      data={"status": "failed" if failed else "done", "outcome": outcome, **({"undo_session": rw.session} if undo else {})})
 
     def tool_list_snapshots(self, n: int = 5):
-        from .rewind import DATA, Rewind
-        runs = sorted((DATA / "rewind").glob("*/snapshots.json"), key=lambda p: p.stat().st_mtime, reverse=True)[:max(1, min(int(n), 20))]
+        from .rewind import DATA, FIRST, Rewind, _runs
         items = []
-        for p in runs:
+        for r in [r for r in _runs(DATA / "rewind") if not r["dir"].name.startswith(FIRST)][:max(1, min(int(n), 20))]:       # those belong to no task
             try:
-                rw = Rewind.load(p.parent.name)
+                rw = Rewind.load(r["dir"].name)
                 items.append({"session": rw.session, "snapshots": len(rw.snaps),
                               "first": rw.snaps[0]["label"] if rw.snaps else "",
                               "time": time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(rw.snaps[0]["t"])) if rw.snaps else "",
@@ -358,7 +427,8 @@ class Server:
         return _text(text, data={"snapshots": items})
 
     def tool_rewind_task(self, session: str | None = None, snapshot: int = 0, path: str | None = None):
-        from .rewind import DATA, Rewind
+        from .osp import shown
+        from .rewind import DATA, FIRST, Rewind, _runs
         busy = self._busy()
         if busy:
             return _text(busy, error=True, data=self._state())
@@ -366,9 +436,8 @@ class Server:
         if not session:
             session = s.last_rewind.session if s.last_rewind is not None else None
         if not session:
-            runs = sorted((DATA / "rewind").glob("*/snapshots.json"), key=lambda p: p.stat().st_mtime, reverse=True)
-            session = runs[0].parent.name if runs else None
-        if not session or "/" in session or "\\" in session or session.startswith("."):
+            session = next((r["dir"].name for r in _runs(DATA / "rewind") if not r["dir"].name.startswith(FIRST)), None)
+        if not session or "/" in session or "\\" in session or session.startswith((".", FIRST)):
             return _text("No such task to undo.", error=True)
         try:
             rw = Rewind.load(session)
@@ -377,19 +446,25 @@ class Server:
         snapshot = int(snapshot or 0)
         if not 0 <= snapshot < len(rw.snaps):
             return _text(f"{session} has {len(rw.snaps)} snapshot(s).", error=True)
-        ch = rw.changes(snapshot)
+        try:
+            ch = rw.changes(snapshot)
+        except OSError as e:
+            return _text(str(e), error=True)
         if path:
             want = path.strip("/")
             ch = [c for c in ch if c["path"].rstrip("/") == want or c["path"].startswith(want + "/")]
         if not ch:
             return _text("Nothing differs from that undo point: nothing to put back.", data={"status": "nothing"})
-        listing = "\n".join(f"{c['change']} {c['path']}" for c in ch[:8]) + (f"\n… and {len(ch) - 8} more" if len(ch) > 8 else "")
+        listing = "\n".join(f"{c['change']} {shown(c['path'])}" for c in ch[:8]) + (f"\n… and {len(ch) - 8} more" if len(ch) > 8 else "")
         ok = self._ask_user(f"An MCP client asks to undo {len(ch)} change(s) of {session}:\n{listing}\nPut these files back?")
         self._log().event("mcp_rewind", session=session, ok=ok, changes=len(ch))
         if not ok:
             return _text(f"Not undone: {'the user said no' if ok is False else 'the user did not answer in time'}.", error=True,
                          data={"status": "declined" if ok is False else "unanswered"})
-        done = rw.restore(snapshot, path.strip("/") if path else None)
+        try:
+            done = rw.restore(snapshot, path.strip("/") if path else None)
+        except OSError as e:
+            return _text(str(e), error=True)
         return _text("\n".join(done) or "Done.", data={"status": "undone", "items": done})
 
     # ---------- helpers ----------

@@ -10,6 +10,7 @@ over on the phone's picture too.
 """
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import hmac
 import ipaddress
@@ -19,6 +20,7 @@ import secrets
 import socket
 import ssl
 import subprocess
+import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -142,10 +144,11 @@ class Hub:
 
     def __init__(self):
         self.cond = threading.Condition()
-        self.v = 0
+        self.v = int(time.time() * 1000)      # never lower than before OpenView was started again: a phone that still asks for "newer than ..." is answered at once
         self.s = {"state": "idle", "text": "", "busy": False, "heard": "", "question": None, "log": [],
-                  "recording": False, "queue": []}
-        self._n = 0
+                  "recording": False, "queue": [], "can_undo": False, "changes": 0}
+        self._n = self.v                      # a number no other session has used: 23 December 2026, a phone that still showed the last session's first
+        #                                       question ("Delete the draft?") approved the new session's first one ("Place order?")
         self.answers: dict[int, bool] = {}
 
     def _bump(self):
@@ -169,6 +172,8 @@ class Hub:
                 self.s["busy"] = bool(msg["busy"])
             if "recording" in msg:
                 self.s["recording"] = bool(msg["recording"])
+            if "can_undo" in msg:
+                self.s["can_undo"], self.s["changes"] = bool(msg["can_undo"]), int(msg.get("changes") or 0)
             if msg.get("heard"):
                 self.s["heard"] = msg["heard"]
             if msg.get("say"):
@@ -180,10 +185,11 @@ class Hub:
             self._line("you", text)
             self._bump()
 
-    def ask(self, text: str, seconds: int) -> int:
+    def ask(self, text: str, seconds: int, **buttons) -> int:
+        """buttons: what stands on them, yes="Send it", no="Don't send"."""
         with self.cond:
             self._n += 1
-            self.s["question"] = {"id": self._n, "text": text, "seconds": seconds, "until": round(time.time() + seconds, 1)}
+            self.s["question"] = {"id": self._n, "text": text, "seconds": seconds, "until": round(time.time() + seconds, 1), **buttons}
             self._bump()
             return self._n
 
@@ -207,6 +213,7 @@ class Mirror:
     def __init__(self, inner, hub: Hub):
         self.__dict__["inner"], self.__dict__["hub"] = inner, hub
         self.__dict__["phone_answer"] = {}
+        self.__dict__["_first"], self.__dict__["_shown"] = threading.Lock(), None      # (the phone's number of the open question, the island's)
 
     def __getattr__(self, name):
         inner = self.__dict__["inner"]
@@ -231,22 +238,28 @@ class Mirror:
             self.inner.send(**msg)
 
     def answer(self, qid: int, ok: bool) -> bool:
-        q = self.hub.s["question"]
-        if not q or q["id"] != qid:
-            return False                                   # an old question: answered or timed out already
-        self.phone_answer[qid] = ok
-        return True
+        with self._first:
+            q = self.hub.s["question"]
+            if not q or q["id"] != qid or qid in self.phone_answer:
+                return False                               # an old question: answered or timed out already
+            there = getattr(self.inner, "answered_elsewhere", None)
+            if there is not None and self._shown and self._shown[0] == qid and not there(self._shown[1], ok):
+                return False                               # the island was faster
+            self.phone_answer[qid] = ok
+            return True
 
-    def confirm(self, text: str, seconds: int = 15, also=None, stop=None):
-        qid = self.hub.ask(text, seconds)
+    def confirm(self, text: str, seconds: int = 15, also=None, stop=None, **buttons):
+        qid = self.hub.ask(text, seconds, **buttons)
 
         def either():
             if qid in self.phone_answer:
-                return self.phone_answer.pop(qid)
+                return self.phone_answer[qid]
             return also() if also is not None else None
+        if isinstance(getattr(self.inner, "n", None), int):
+            self.__dict__["_shown"] = (qid, self.inner.n + 1)
         try:
             if self.inner is not None:
-                return self.inner.confirm(text, seconds, also=either, stop=stop)
+                return self.inner.confirm(text, seconds, also=either, stop=stop, **buttons)
             t0 = time.time()
             while time.time() - t0 < seconds:
                 if stop is not None and stop.is_set():
@@ -258,6 +271,9 @@ class Mirror:
             return None
         finally:
             self.hub.asked_done(qid)
+            with self._first:
+                self.__dict__["_shown"] = None
+                self.phone_answer.pop(qid, None)
 
     def close(self):
         if self.inner is not None:
@@ -280,7 +296,7 @@ class Phone:
     """Serves the phone page and its API for one Session. screen() -> RGB frame; hidden() -> boxes not to show."""
 
     def __init__(self, session, backend=None, hidden=None, port: int | None = None, host: str = "0.0.0.0",
-                 show_screen: bool = True, stt=None, log=print, stt_name: str = "base.en", screen_lock=None):
+                 show_screen: bool = True, stt=None, log=print, stt_name: str = "quick", screen_lock=None):
         from . import unlock as screen_lock_default
         self.session, self.b, self.hidden = session, backend, hidden or (lambda: [])
         self.lock = screen_lock or screen_lock_default      # locked() / lock() / unlock() / check_pin(); tests pass their own
@@ -325,7 +341,7 @@ class Phone:
         return self.pair["key"]
 
     # what the API does -------------------------------------------------------
-    def task(self, text: str):
+    def task(self, text: str, spoken: bool = False):
         from .voice import Speech, strip_wake
         text = " ".join(text.split())[:2000]
         if not text:
@@ -333,12 +349,13 @@ class Phone:
         _, rest = strip_wake(text)
         now = time.time()
         self.hub.you(rest)
-        self.session.events.put(Speech("final", "OpenView, " + rest, now, now))
+        # spoken words begin when the button went down (talking): a yes from before the question is not its answer
+        self.session.events.put(Speech("final", "OpenView, " + rest, now, now - 0.001 if spoken else now, ours=True))
 
     def talking(self):
         """The phone's talk button is down: pause the running task, as speaking to the computer does."""
         from .voice import Speech
-        self.session.events.put(Speech("start", t=time.time()))
+        self.session.events.put(Speech("start", t=time.time(), ours=True))
         self._talk += 1
         mine = self._talk
 
@@ -350,6 +367,13 @@ class Phone:
         t = threading.Timer(90, lost)            # the task itself gives up after 120 s of pause
         t.daemon = True
         t.start()
+
+    def unheard(self):
+        """Nothing came of the talk button: a task it paused goes on."""
+        from .voice import Speech
+        self._talk += 1
+        now = time.time()
+        self.session.events.put(Speech("final", "", now, now))
 
     def voice(self, data: bytes) -> str:
         from .voice import Speech, transcribe
@@ -363,15 +387,15 @@ class Phone:
                     listener = getattr(self.session, "listener", None)
                     self._stt = getattr(listener, "stt", None)
                 if self._stt is None:
-                    from faster_whisper import WhisperModel
-                    self._stt = WhisperModel(self.stt_name, device="cpu", compute_type="int8", cpu_threads=4)
+                    from .speech import shared
+                    self._stt = shared(self.stt_name, self.log)
                 text, _ = transcribe(self._stt, audio)
         except Exception:
             now = time.time()
             self.session.events.put(Speech("final", "", now, now))   # lets a task paused by the button go on
             raise
         if text:
-            self.task(text)
+            self.task(text, spoken=True)
         else:
             now = time.time()
             self.session.events.put(Speech("final", "", now, now))
@@ -389,6 +413,26 @@ class Phone:
 
     def undo(self):
         self.task("undo that")
+
+    def changes(self) -> dict:
+        """What the last task changed in the user's files. A phone that may not see the screen gets no lines from inside them."""
+        from . import whatchanged as W
+        rw = self.session.last_rewind
+        try:
+            return W.as_json(W.gather(rw) if rw is not None else [], lines=self.show_screen)
+        except (OSError, ValueError) as e:           # the restore point is gone, or damaged
+            return {"said": f"{getattr(e, 'strerror', None) or e}", "items": [], "more": 0}
+
+    def put_back(self, path: str) -> dict:
+        """One of them as it was before. The session does it between two tasks, never this thread beside one."""
+        from .voice import Speech
+        ev = Speech("put_back", path, t=time.time())
+        ev.done, ev.said, ev.ok = threading.Event(), "", False
+        self.session.events.put(ev)
+        if not ev.done.wait(20):
+            return {"ok": False, "error": "OpenView is busy. Try again in a moment."}
+        self.hub.feed({"say": ev.said})
+        return {"ok": True, "done": ev.ok, "said": ev.said or "That went wrong. It stays as it is."}
 
     def answer(self, qid: int, ok: bool) -> bool:
         return self.session.overlay.answer(qid, ok)
@@ -453,6 +497,12 @@ class Phone:
             if x1 > x0 and y1 > y0:
                 view[y0:y1, x0:x1] = (24, 24, 30)
                 boxes.append((x0, y0, x1, y1))
+        l, t, w, h = self.b.view()                 # with several monitors: the one with the window in front
+        if (w, h) != (W, H):
+            l, t = int(l * sx), int(t * sy)
+            view = view[t:t + int(h * sy), l:l + int(w * sx)]
+            fh, fw = view.shape[:2]
+            boxes = [(max(0, a - l), max(0, b - t), min(fw, c - l), min(fh, e - t)) for a, b, c, e in boxes]
         width = max(240, min(width, 1600, fw))
         img = Image.fromarray(view).resize((width, int(round(fh * width / fw))), Image.BILINEAR)
         d, k = ImageDraw.Draw(img), width / fw
@@ -522,7 +572,10 @@ class Phone:
                 n = int(self.headers.get("Content-Length") or 0)
                 if n > MAX_BODY:
                     raise ValueError("too large")
-                return self.rfile.read(n)
+                data = self.rfile.read(n)
+                if len(data) < n:
+                    raise ConnectionError("only a part of it arrived")       # half a sentence is not what they said
+                return data
 
             def do_GET(self):
                 u = urlparse(self.path)
@@ -552,6 +605,8 @@ class Phone:
                                          **phone.lock_state()})
                 if u.path == "/api/lock":
                     return self.js(200, phone.lock_state())
+                if u.path == "/api/changes":
+                    return self.js(200, phone.changes())
                 self.js(404, {"error": "no such page"})
 
             do_HEAD = do_GET
@@ -562,7 +617,12 @@ class Phone:
                 path = urlparse(self.path).path
                 try:
                     if path == "/api/voice":
-                        return self.js(200, {"text": phone.voice(self.body())})
+                        try:
+                            data = self.body()
+                        except (OSError, ValueError):
+                            phone.unheard()
+                            raise
+                        return self.js(200, {"text": phone.voice(data)})
                     data = json.loads(self.body() or b"{}")
                     if path == "/api/task":
                         phone.task(str(data.get("text", "")))
@@ -574,6 +634,8 @@ class Phone:
                         phone.pause()
                     elif path == "/api/undo":
                         phone.undo()
+                    elif path == "/api/changes/back":
+                        return self.js(200, phone.put_back(str(data.get("path", ""))[:4000]))
                     elif path == "/api/unlock":
                         return self.js(200, phone.unlock(str(data.get("pin", ""))[:20]))
                     elif path == "/api/lock":
@@ -586,10 +648,16 @@ class Phone:
                         return self.js(404, {"error": "no such action"})
                     self.js(200, {"ok": True})
                 except Exception as e:  # noqa: BLE001  the phone gets a short reason, the session goes on
-                    self.js(400, {"error": str(e)[:200]})
+                    with contextlib.suppress(OSError):       # it may be gone
+                        self.js(400, {"error": str(e)[:200]})
 
         class Server(ThreadingHTTPServer):
             daemon_threads = True
+
+            def handle_error(self, request, client_address):
+                """A phone that goes away in the middle of an answer is nothing to write down."""
+                if not isinstance(sys.exc_info()[1], (OSError, TimeoutError)):
+                    super().handle_error(request, client_address)
             allow_reuse_address = True
             address_family = socket.AF_INET6 if ":" in self.host else socket.AF_INET
 

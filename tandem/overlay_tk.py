@@ -1,10 +1,10 @@
 """The island on Windows: the same messages, look and buttons as overlay.py (Linux).
 
 The island is drawn by island_art.py (numpy + Pillow) and shown in a layered window with per-pixel transparency
-(UpdateLayeredWindow): soft shadow, the turning ring of light, the orb; clicks go through where it is transparent.
-It never takes the keyboard, is left out of screen pictures (so the model does not see it), can be dragged,
-and has a menu (gear button or right click). Tk is only used for its event loop, the menu and the drawing board
-of guide mode. See overlay.py for the messages."""
+(UpdateLayeredWindow): clicks go through where it is transparent. It never takes the keyboard, is left out of screen pictures
+(so the model does not see it), can be dragged, and has a menu (settings button or right click). It follows Windows' own
+light or dark look, high contrast and "show animations". Tk is only used for its event loop, the text bar and the drawing board
+(marks, the ring around a target, the line around the screen). See overlay.py for the messages."""
 from __future__ import annotations
 
 import ctypes
@@ -20,7 +20,7 @@ from tkinter import font as tkfont
 
 from . import draw
 from . import win32 as w32
-from .overlay import HOLDING, LABEL, load_pos, save_pos, theme_now
+from .overlay import LOOK, colours, frame_level, load_pos, save_pos, theme_now
 
 KEY = "#010203"
 EXCLUDE_FROM_CAPTURE = 0x11   # Windows 10 version 2004 and later
@@ -93,15 +93,38 @@ def work_area() -> tuple[int, int, int, int]:
     return 0, 0, u32.GetSystemMetrics(0), u32.GetSystemMetrics(1)
 
 
+class HIGHCONTRAST(ctypes.Structure):
+    _fields_ = [("cbSize", wt.UINT), ("dwFlags", wt.DWORD), ("lpszDefaultScheme", wt.LPWSTR)]
+
+
+def desktop_wishes() -> dict:
+    """What Windows is set to: {"light": its look, "more": high contrast, "still": no animations}."""
+    light = False
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize") as k:
+            light = bool(winreg.QueryValueEx(k, "AppsUseLightTheme")[0])
+    except (OSError, ImportError):
+        pass
+    hc = HIGHCONTRAST(cbSize=ctypes.sizeof(HIGHCONTRAST))
+    more = bool(u32.SystemParametersInfoW(0x42, hc.cbSize, ctypes.byref(hc), 0) and hc.dwFlags & 1)      # SPI_GETHIGHCONTRAST
+    moves = wt.BOOL(1)
+    ok = u32.SystemParametersInfoW(0x1042, 0, ctypes.byref(moves), 0)                                    # SPI_GETCLIENTAREAANIMATION
+    return {"light": light, "more": more, "still": bool(ok) and not moves.value}
+
+
 class Island:
     """The layered window. Drawn again only when something moves or changes."""
 
     def __init__(self, z: float, on_click, on_menu, on_moved):
-        from .island_art import IslandArt
+        from .island_art import IslandArt, Shown
         self.art = IslandArt(z)
         self.z = z
-        self.m = {"state": "idle", "text": "", "heard": "", "busy": False, "levels": [0.0] * 7, "levels_on": False,
-                  "timer": "", "confirm": None, "compact": False, "theme": theme_now(), "hover": None}
+        self.m = Shown()
+        self.choice, self.wishes = theme_now(), desktop_wishes()      # the user's choice of a look, and what Windows is set to
+        self.pointer = None              # where the pointer is inside the picture
+        self.pointer_t = 0.0             # when it came or left
+        self.dirty = True
         self.on_click, self.on_menu, self.on_moved = on_click, on_menu, on_moved
         self.pos = load_pos()            # {"cx": middle, "top": top}, or None: the top middle
         self.away = None                 # "top" or "bottom" while it is out of the way of a click of the agent
@@ -122,6 +145,10 @@ class Island:
         self.render()
         u32.ShowWindow(self.hwnd, 4)    # SW_SHOWNOACTIVATE
 
+    @property
+    def theme(self) -> str:
+        return self.choice if self.choice in LOOK else "light" if self.wishes["light"] else "dark"
+
     # ---------- place ----------
     def place_xy(self, W, H):
         ax, ay, aw, ah = work_area()
@@ -137,7 +164,8 @@ class Island:
 
     # ---------- drawing ----------
     def render(self):
-        bgra, layout = self.art.frame(self.m)
+        self.dirty = False
+        bgra, layout = self.art.frame(self.m, self.theme, self.wishes["more"], self.wishes["still"], self.pointer)
         H, W = bgra.shape[:2]
         if self._dib is None or self._dib[3] != (W, H):
             self._free()
@@ -176,7 +204,7 @@ class Island:
 
     # ---------- the hand ----------
     def hit(self, x, y):
-        for name in ("yes", "no", "stop", "gear", "close"):
+        for name in ("yes", "no", "stop", "undo", "changes", "mic", "type", "gear", "close"):
             b = self.layout.get(name)
             if b and b[0] <= x <= b[0] + b[2] and b[1] <= y <= b[1] + b[3]:
                 return name
@@ -205,11 +233,14 @@ class Island:
                         self.away = None
                         self.pos = {"cx": bx + (p.x - sx) + W // 2, "top": by + (p.y - sy)}
                         self.render()
-                self.m["hover"] = (x, y)
+                if self.pointer is None:
+                    self.pointer_t = time.time()
+                was, self.pointer = self.hit(*self.pointer) if self.pointer else None, (x, y)
+                self.dirty |= was != self.hit(x, y)
                 return 0
             if msg == WM_MOUSELEAVE:
                 self._tracking = False
-                self.m["hover"] = None
+                self.pointer, self.pointer_t, self.dirty = None, time.time(), True
                 return 0
             if msg == WM_LBUTTONDOWN:
                 p = wt.POINT()
@@ -259,7 +290,7 @@ def main():
     z = max(1.0, root.winfo_fpixels("1i") / 96)   # 1.5 on a screen set to 150 %
     px = lambda n: round(n * z)   # noqa: E731
     family = "Segoe UI" if "Segoe UI" in tkfont.families(root) else "TkDefaultFont"
-    state: dict = {"confirm": None, "tick": 0, "menu": False, "keys": {}, "timer": None, "settings_mtime": None}
+    state: dict = {"confirm": None, "tick": 0, "menu": False, "settings_mtime": None}
     inbox: queue.Queue = queue.Queue()
 
     def out(d):
@@ -274,8 +305,11 @@ def main():
     def answer(ok, why):
         c = state["confirm"]
         if c:
-            state["confirm"] = None
-            isl.m["confirm"] = None
+            isl.m.asked()
+            state["confirm"], isl.dirty = None, True
+            if board["aim"] and board["aim"]["hold"]:
+                board["aim"] = None
+            redraw_board()
             out({"confirm": {"id": c["id"], "ok": ok, "why": why}})
 
     def clicked(name):
@@ -287,6 +321,8 @@ def main():
             b = isl.layout.get("gear")
             x, y, _, _ = isl.box()
             show_menu(x + b[0], y + b[1] + b[3] + px(4)) if b else show_menu(x, y)
+        elif name in ("undo", "changes", "mic", "type"):
+            pick(name)
         elif name == "yes":
             answer(True, "button")
         elif name == "no":
@@ -342,9 +378,15 @@ def main():
         out({"menu_pick": key})
         if key == "type":
             open_typer()
+        elif key == "mic":
+            isl.m.handle({"mic": not isl.m.mic})
+            isl.dirty = True
+            out({"mic": isl.m.mic})
         elif key == "undo":
-            state["can_undo"] = False
+            isl.m.can_undo, isl.dirty = False, True
             out({"undo": True})
+        elif key == "changes":
+            out({"changes": True})
         elif key == "settings":
             launch("settings")
         elif key == "phone":
@@ -369,7 +411,7 @@ def main():
                 save(s_)
             except Exception:   # noqa: BLE001
                 pass
-            isl.m["theme"] = key
+            isl.choice, isl.dirty = key, True
         elif key == "quit":
             close_now()
 
@@ -378,8 +420,9 @@ def main():
         so the island comes forward for the menu and the app the user was in gets the keyboard back afterwards."""
         if state["menu"]:
             return
-        dark = isl.m["theme"] == "dark"
-        items = (("type", "Type a task…"), *((("undo", "Undo last task"),) if state.get("can_undo") else ()), (None, None),
+        dark = isl.theme == "dark"
+        items = (("type", "Type a task…"), *((("mic", "Turn the microphone off" if isl.m.mic else "Turn the microphone on"),) if isl.m.mic is not None else ()),
+                 ("changes", "What changed…"), *((("undo", "Undo last task"),) if isl.m.can_undo and not isl.m.busy else ()), (None, None),
                  ("settings", "Settings…"), ("phone", "Phone…"), ("log", "Open the log"), (None, None),
                  ("top", "Back to the top middle"), ("corner", "Next corner\tWin+Shift+M"), (None, None),
                  ("light" if dark else "dark", "Light look" if dark else "Dark look"), (None, None), ("quit", "Quit OpenView"))
@@ -428,23 +471,48 @@ def main():
     last_report: dict = {}
 
     def report(force=False):
-        lay = dict(isl.layout)
-        rep = {"size": lay.get("size"), "stop": lay.get("stop"), "close": lay.get("close"), "gear": lay.get("gear"),
-               "yes": lay.get("yes"), "no": lay.get("no"), "clock": None, "clock_text": isl.m["timer"],
-               "menu_open": state["menu"], "theme": isl.m["theme"], "blur": False}
+        rep = {"stop": None, "close": None, "gear": None, "yes": None, "no": None, "undo": None, "changes": None, "mic": None, "type": None, **isl.layout,
+               "menu_open": state["menu"], "theme": isl.theme, "still": isl.wishes["still"]}
         if force or rep != last_report.get("r"):
             last_report["r"] = rep
             out({"layout": rep})
 
     isl = Island(z, clicked, lambda x, y: show_menu(x, y), lambda pos: out({"island": pos}))
 
-    board: dict = {"win": None, "canvas": None}
+    board: dict = {"win": None, "canvas": None, "marks": [], "aim": None, "frame": False}
+    AIM_LIFE = 2.2                   # seconds the ring stays after a step
     note_font = tkfont.Font(family=family, size=-px(14), weight="bold")   # in pixels, like the boxes of the elements
     tag_font = tkfont.Font(family=family, size=-px(12), weight="bold")
 
     def show_marks(marks):
+        board["marks"] = marks or []
+        redraw_board()
+
+    def round_box(c, x, y, w, h, r, **how):
+        """Tk has no rounded box: a smooth shape through these points."""
+        r = min(r, w / 2, h / 2)
+        pts = []
+        for cx, cy, sx, sy in ((x + w, y, -1, 1), (x + w, y + h, -1, -1), (x, y + h, 1, -1), (x, y, 1, 1)):
+            pts += [(cx + sx * r, cy), (cx, cy), (cx, cy), (cx, cy + sy * r)] if sx == -sy else [(cx, cy + sy * r), (cx, cy), (cx, cy), (cx + sx * r, cy)]
+        c.create_polygon([v for p in pts for v in p], smooth=True, **how)
+
+    def draw_aim(c, SW, SH):
+        """The ring around the thing OpenView acts on, or asks about, and beside it what it does there."""
+        a_ = board["aim"]
+        x, y, w, h = a_["box"]
+        look, pad = colours(isl.theme, isl.wishes["more"]), px(5)
+        for wide, col in ((px(5), "#0d0f14"), (px(2), LOOK["dark"]["ask" if a_["hold"] else "act"])):      # dark on both sides of the bright line
+            round_box(c, x - pad, y - pad, w + 2 * pad, h + 2 * pad, px(9), fill="", outline=col, width=wide)
+        lw, lh = tag_font.measure(a_["label"]) + px(24), tag_font.metrics("linespace") + px(12)
+        gx = x + w + px(12) if x + w + px(12) + lw < SW - 8 else x - px(12) - lw
+        gx, gy = max(8, min(SW - lw - 8, gx)), max(8, min(SH - lh - 8, y + h / 2 - lh / 2))
+        round_box(c, gx, gy, lw, lh, px(8), fill=look["body"], outline=look["line"], width=1)
+        c.create_text(gx + lw / 2, gy + lh / 2, text=a_["label"], fill=look["text"], font=tag_font)
+
+    def redraw_board():
         """Drawings over the whole screen; every click goes through them."""
-        if marks and board["win"] is None:
+        marks, more = board["marks"], board["aim"] or board["frame"]
+        if (marks or more) and board["win"] is None:
             w = tk.Toplevel(root)
             w.title("OpenView board")
             w.overrideredirect(True)
@@ -458,10 +526,15 @@ def main():
             return
         c = board["canvas"]
         c.delete("all")
-        if not marks:
+        if not marks and not more:
             board["win"].withdraw()
             return
         SW, SH, high = root.winfo_screenwidth(), root.winfo_screenheight(), note_font.metrics("linespace") + 3
+        if board["frame"]:           # a thin still line around the screen: OpenView has the mouse
+            c.create_rectangle(1, 1, SW - 2, SH - 2, outline=LOOK["dark"]["act"], width=3)
+            c.create_rectangle(3, 3, SW - 4, SH - 4, outline="#0d0f14", width=1)
+        if board["aim"]:
+            draw_aim(c, SW, SH)
         for s in draw.layout(marks, SW, SH, lambda t: (note_font.measure(t), high), avoid=[isl.box()]):
             kind, color = s[0], s[-1]
             if kind == "ellipse":
@@ -489,9 +562,12 @@ def main():
 
 
     def handle(d):
-        m = isl.m
         if "target" in d:
             show_ring(d["target"])
+        if "aim" in d:
+            a_ = d["aim"]
+            board["aim"] = {"box": a_["box"], "label": a_["label"].replace(" · ", " "), "t": time.time(), "hold": bool(a_.get("hold"))} if a_ else None
+            redraw_board()
         if "marks" in d:
             show_marks(d["marks"])
         if "quit" in d:
@@ -499,39 +575,34 @@ def main():
             return
         if d.get("show"):
             isl.show(True)
-        if "state" in d:
-            m["state"] = d["state"]
-            if d.get("text") is not None and "text" in d:
-                m["text"] = " ".join(str(d["text"]).split())
-            if d["state"] == "idle" and not d.get("text"):
-                m["text"] = ""
-            m["compact"] = d["state"] == "paused" and HOLDING in (d.get("text") or "")
+        if "confirm" in d:
+            close_typer()                 # typed words never answer a question
+            state["confirm"] = {"id": d["confirm"]["id"], "until": time.time() + d["confirm"].get("seconds", 15)}
+        isl.m.handle(d)
+        isl.dirty = True
+        if state["confirm"] and isl.m.confirm is None:                         # the question was answered elsewhere
+            state["confirm"] = None
+            if board["aim"] and board["aim"]["hold"]:
+                board["aim"] = None
+                redraw_board()
+        line = frame_level(isl.m.state, isl.m.busy) > 0 and not isl.m.confirm
+        if line != board["frame"]:
+            board["frame"] = line
+            redraw_board()
         if "edge" in d:                   # the agent wants to click where the island is
             isl.away = "bottom" if d["edge"] == "bottom" else "top"
-        if "busy" in d:
-            m["busy"] = bool(d["busy"])
-            if not m["busy"]:             # not sooner: it could come back under a click of the agent
-                isl.away = None
-        if "can_undo" in d:
-            state["can_undo"] = bool(d["can_undo"])
+        if "busy" in d and not d["busy"]:             # not sooner: it could come back under a click of the agent
+            isl.away = None
         if d.get("type") is not None:
             open_typer() if d["type"] else close_typer()
-        if "level" in d:
-            m["levels_on"] = True
-            m["levels"] = (m["levels"] + [min(1.0, max(0.0, float(d["level"])))])[-7:]
-        if "heard" in d:
-            m["heard"] = " ".join((d["heard"] or "").split())
-        if "say" in d:
-            m["text"] = " ".join(str(d["say"]).split())
         if "theme" in d:
-            m["theme"] = "dark" if d["theme"] == "dark" else "light"
-        if "timer" in d:
-            state["timer"] = d["timer"]
-            if not d["timer"]:
-                m["timer"] = ""
-                m["timer_frac"] = None
-        if "keys" in d:
-            state["keys"] = d["keys"] or {}
+            isl.choice = d["theme"]
+        for k, name in (("contrast", "more"), ("reduced-motion", "still")):    # tests: as if Windows had said so
+            if k in d:
+                isl.wishes = {**isl.wishes, name: bool(d[k])}
+                state["wishes"] = {**state.get("wishes", {}), name: bool(d[k])}
+        if "hover" in d:                  # tests: the pointer on the island
+            isl.pointer, isl.pointer_t = (isl.size[0] / 2, 1) if d["hover"] else None, 0.0
         if "key" in d:
             if d["key"] in ("yes", "no") and state["confirm"]:
                 answer(d["key"] == "yes", "key")
@@ -545,16 +616,6 @@ def main():
             state["menu"] = False      # Windows closes its own menu (Esc or a click elsewhere)
         if d.get("pick"):
             pick(d["pick"])
-        if "confirm" in d:
-            c = d["confirm"]
-            close_typer()                 # typed words never answer a question
-            state["confirm"] = {"id": c["id"], "until": time.time() + c.get("seconds", 15)}
-            keys = state["keys"]
-            hint = f"{keys.get('yes', '')}: Do it   {keys.get('no', '')}: Cancel" if keys else ""
-            m["confirm"] = {"text": c["text"][:600], "left": int(c.get("seconds", 15)), "hint": hint}
-        if "confirm_done" in d and state["confirm"] and state["confirm"]["id"] == d["confirm_done"]:
-            state["confirm"] = None
-            m["confirm"] = None
 
     def reader():
         for ln in sys.stdin:
@@ -565,37 +626,40 @@ def main():
         inbox.put({"quit": True})   # OpenView is gone
 
     def pump():
-        """Messages, the question's countdown, the clock, and a new frame: smooth while busy, slower at rest."""
+        """Messages, the question's countdown, the clock, and a new frame when something moves or has changed."""
         try:
             while True:
                 handle(inbox.get_nowait())
         except queue.Empty:
             pass
+        now = time.time()
         state["tick"] += 1
         c = state["confirm"]
-        if c:
-            left = c["until"] - time.time()
-            if left <= 0:
-                answer(False, "timeout")   # no answer means no
-            else:
-                isl.m["confirm"]["left"] = int(left) + 1
-        tm = state["timer"]
-        if tm:
-            left = max(0, int(tm["until"] - time.time() + 0.999))
-            isl.m["timer"] = f"{left // 60}:{left % 60:02d}"
-            total = tm.get("total") or 0
-            isl.m["timer_frac"] = (1 - left / total) if total else None
-        if state["tick"] % 50 == 0:              # the settings window may change the look
+        if c and now >= c["until"]:
+            answer(False, "timeout")   # no answer means no
+        aim_ = board["aim"]
+        if aim_ and not aim_["hold"] and now - aim_["t"] > AIM_LIFE:
+            board["aim"] = None
+            redraw_board()
+        if state["tick"] % 50 == 0:              # the settings window may change the look, and so may Windows
             try:
                 from .app import SETTINGS
                 mt = SETTINGS.stat().st_mtime
                 if state["settings_mtime"] is not None and mt != state["settings_mtime"]:
-                    isl.m["theme"] = theme_now()
+                    isl.choice, isl.dirty = theme_now(), True
                 state["settings_mtime"] = mt
             except (OSError, ImportError):
                 pass
-        live = isl.m["state"] in ("listening", "thinking", "acting", "waiting") or isl.m["confirm"] or isl.m["hover"] is not None
-        if isl.visible and (live or state["tick"] % 3 == 0):
+            wishes = {**desktop_wishes(), **state.get("wishes", {})}
+            isl.dirty |= wishes != isl.wishes
+            isl.wishes = wishes
+        was = (isl.m.rest, isl.m.open, isl.m.words, isl.m.state)
+        if now - isl.pointer_t > (0.15 if isl.pointer else 0.6) and not state["menu"]:
+            isl.m.point(isl.pointer is not None)
+        isl.m.step(now)
+        isl.dirty |= was != (isl.m.rest, isl.m.open, isl.m.words, isl.m.state) or isl.art.moving
+        slow = (isl.m.timer or isl.m.confirm or isl.m.can_undo) and state["tick"] % 6 == 0       # the seconds
+        if isl.visible and (isl.dirty or slow or isl.m.moves(isl.wishes["still"], now - isl.art.t0)):
             isl.render()
             report()
         root.after(40, pump)

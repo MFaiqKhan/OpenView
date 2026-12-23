@@ -1,19 +1,26 @@
 """Overlay: an island at the top middle of the screen (its own process) showing what OpenView hears, thinks
-and does, with Stop and the confirmation buttons. It is narrow at rest and grows smoothly with what it says.
+and does, with Stop and the buttons of a question. At rest it is only the eye of the logo; it grows with what it says.
 
 It is a layer-shell surface without keyboard focus, so it never steals typing from the app
 the agent (or the user) is working in. On X11 it is a window of its own kind that the window manager leaves alone; elsewhere a plain window.
 
+How it looks (22 December 2026, after a study of what desktop guides and other agents do): one line in the words of the task, in
+the desktop's own font; the eye carries the state and is the only thing that moves; one accent colour, used only while OpenView
+has the mouse; Stop is the strongest thing on it. Every pair of colours is tested for contrast (tests/test_island.py).
+
 Parent -> overlay (JSON lines on stdin):
-  {"state": "listening|thinking|acting|waiting|paused|blocked|idle", "text": "..."}
-  {"heard": "..."}  {"say": "..."}  {"confirm": {"id": 1, "text": "...", "seconds": 15}}
+  {"state": "listening|thinking|acting|checking|waiting|paused|blocked|done|guide|idle", "text": "..."}
+  {"heard": "..."}  {"say": "..."}  {"confirm": {"id": 1, "text": "...", "seconds": 15, "yes": "Send it", "no": "Don't send"}}
   {"timer": {"until": <epoch s>, "total": <s>} | null}  {"key": "yes|no|move"}  {"keys": {"yes": "Meta+Shift+Enter", "no": "...", "move": "..."}}
-  {"busy": true|false}  {"level": 0.0-1.0}  {"confirm_done": 1}  {"target": [x, y, w, h] | null}  {"marks": [see draw.py] | null, "moved": false}  {"edge": "top|bottom"}  {"recording": true|false}  {"quit": true}
-  {"can_undo": true|false}  {"type": true|false} (open or close the text bar)
+  {"busy": true|false}  {"level": 0.0-1.0}  {"mic": true|false|null} (on, off, there is none)  {"confirm_done": 1}  {"target": [x, y, w, h] | null}
+  {"aim": {"box": [x, y, w, h], "label": "Click Save", "hold": false} | null}  {"marks": [see draw.py] | null, "moved": false}  {"edge": "top|bottom"}  {"recording": true|false}  {"quit": true}
+  {"can_undo": true|false, "changes": 3} (how many files the last task changed)  {"type": true|false} (open or close the text bar)
+  {"sees": "Sees only Firefox. Goes to DeepSeek."} (shown while the pointer is on the island)
   {"preview": {"jpeg": base64, "w": 240, "h": 150} | null} (the background desktop, background.py)  {"preview_big": true|false}
 Overlay -> parent (JSON lines on stdout):
   {"ready": true, "layer": true}  {"island": {"cx": 960, "top": 0} | null}  {"layout": {"size": [w, h], "stop": [x, y, w, h] | null, ...}}  {"stop": true}  {"close": true}  {"confirm": {"id": 1, "ok": true|false, "why": "button|timeout"}}
-  {"typed": "a task"} (the text bar)  {"typing": true|false} (it opened or closed)  {"undo": true} (the Undo button)
+  {"typed": "a task"} (the text bar)  {"typing": true|false} (it opened or closed)  {"undo": true} (the Undo button)  {"changes": true} (the button that shows what changed)
+  {"mic": true|false} (the microphone switch)
 
 The text bar lets the user type instead of talk in the same session. The island takes the keyboard only while the bar is
 open, and closes the bar when a question comes: typed words never answer one (session.py).
@@ -23,6 +30,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -31,9 +39,10 @@ from pathlib import Path
 
 from . import draw
 
-W, H = 430, 150          # the old corner panel (Windows still uses this size)
-NARROW, WIDE = 112, 640  # the island: its width at rest and at most
+NARROW, WIDE = 44, 520   # the island: its width at rest (only the eye) and at most
 HOLDING = "holding still"  # in the status while the user has the mouse or keyboard: the island makes itself small
+SHADOW = 16              # room around the island for its shadow
+REST, STAYS = 5.0, 12.0  # seconds: after a remark, and after an answer, it goes back to being only the eye
 
 
 def pos_file() -> Path:
@@ -59,135 +68,158 @@ def save_pos(pos):
             f.write_text(json.dumps(pos))
     except OSError:
         pass
-CSS = b"""
-window { background: rgba(0,0,0,0); }
-.island { background: none; border: none; }      /* drawn by hand: one solid body, a hairline, one accent */
-.island label { font-family: "Inter", "SF Pro Text", "Segoe UI Variable", "Noto Sans", "Cantarell", sans-serif; }
-.state { color: #ffffff; font-weight: 600; font-size: 13px; letter-spacing: 0.1px; }
-.state.over { font-size: 10px; font-weight: 700; letter-spacing: 0.9px; color: rgba(255,255,255,0.50); }
-.state.over.s-listening, .state.over.s-guide { color: #64aaff; } .state.over.s-thinking { color: #c58bff; }
-.state.over.s-acting, .state.over.s-done { color: #4cd964; } .state.over.s-waiting { color: #ffb340; }
-.state.over.s-paused { color: #70d7ff; } .state.over.s-blocked { color: #ff6961; }
-.line { color: #ffffff; font-size: 13px; font-weight: 500; }
-.question { color: #ffffff; font-size: 14px; }
-.heard { color: rgba(255,255,255,0.50); font-size: 12px; }
-.clock { color: #ffffff; font-weight: 600; font-size: 13px; font-feature-settings: "tnum"; }
-.hint { color: rgba(255,255,255,0.40); font-size: 11px; }
-.rec { color: #ff453a; font-weight: 700; font-size: 11px; }
-button { background-image: none; border: none; box-shadow: none; text-shadow: none; border-radius: 13px; color: white;
-         padding: 2px 12px; min-height: 26px; transition: background-color 120ms ease-out, opacity 180ms ease-out; }
-button label { color: white; font-weight: 600; font-size: 12px; }
-button.close, button.gear { background-color: transparent; padding: 0; min-width: 26px; min-height: 26px; border-radius: 13px; }
-button.close label, button.gear label { color: rgba(255,255,255,0.55); font-weight: 400; font-size: 13px; }
-button.close:hover, button.gear:hover { background-color: rgba(255,255,255,0.10); }
-button.close:hover label, button.gear:hover label { color: #ffffff; }
-button.stop { background-color: rgba(255,69,58,0.16); padding: 2px 12px; }
-button.stop label { color: #ff6961; }
-button.stop:hover { background-color: #ff453a; } button.stop:hover label { color: #ffffff; }
-button.yes { background-color: #0a84ff; padding: 4px 18px; } button.yes:hover { background-color: #2f96ff; }
-button.undo { background-color: rgba(255,255,255,0.10); padding: 2px 12px; } button.undo:hover { background-color: rgba(255,255,255,0.18); }
-entry.bar { background-color: rgba(255,255,255,0.10); background-image: none; color: #ffffff; caret-color: #ffffff; border: none;
-            box-shadow: none; border-radius: 10px; padding: 3px 10px; min-height: 26px; font-size: 13px; }
-entry.bar image { color: rgba(255,255,255,0.5); }
-window.light entry.bar { background-color: rgba(17,19,22,0.07); color: #111316; caret-color: #111316; }
-window.light button.undo { background-color: rgba(17,19,22,0.07); } window.light button.undo label { color: #111316; }
-button.no { background-color: rgba(255,255,255,0.10); padding: 4px 18px; } button.no:hover { background-color: rgba(255,255,255,0.16); }
-window.light .state, window.light .question, window.light .clock { color: #111316; }
-window.light .line { color: #111316; }
-window.light .state.over { color: rgba(17,19,22,0.45); }
-window.light .state.over.s-listening, window.light .state.over.s-guide { color: #0062cc; } window.light .state.over.s-thinking { color: #8a3ad6; }
-window.light .state.over.s-acting, window.light .state.over.s-done { color: #1f9d3c; } window.light .state.over.s-waiting { color: #c26a00; }
-window.light .state.over.s-paused { color: #0a84b8; } window.light .state.over.s-blocked { color: #d70015; }
-window.light .heard, window.light .hint { color: rgba(17,19,22,0.45); }
-window.light button.close label, window.light button.gear label { color: rgba(17,19,22,0.50); }
-window.light button.close:hover, window.light button.gear:hover { background-color: rgba(17,19,22,0.07); }
-window.light button.close:hover label, window.light button.gear:hover label { color: #111316; }
-window.light button.stop { background-color: rgba(255,59,48,0.10); } window.light button.stop label { color: #e0352b; }
-window.light button.stop:hover { background-color: #ff3b30; } window.light button.stop:hover label { color: #ffffff; }
-window.light button.no { background-color: rgba(17,19,22,0.07); } window.light button.no label { color: #111316; }
-window.light button.yes { background-color: #007aff; }
-"""
-LABEL = {"listening": "Listening", "thinking": "Thinking", "acting": "Working", "waiting": "Waiting for you",
-         "paused": "Paused", "blocked": "Blocked", "idle": "Ready", "guide": "Your turn", "done": "Done"}
-COLOR = {"listening": (0.04, 0.52, 1.0), "thinking": (0.75, 0.35, 0.95), "acting": (0.19, 0.82, 0.35),
-         "waiting": (1.0, 0.62, 0.04), "paused": (0.39, 0.82, 1.0), "blocked": (1.0, 0.27, 0.23),
-         "done": (0.19, 0.82, 0.35), "guide": (0.04, 0.52, 1.0), "idle": (0.56, 0.56, 0.58)}
-PULSE = {"listening", "thinking", "acting", "waiting"}
-# The island's moving background: three soft colour clouds per state, how bright they are and how fast they drift.
-AURORA = {
-    "idle":      ([(0.30, 0.40, 0.68), (0.40, 0.30, 0.62), (0.18, 0.46, 0.55)], 0.20, 0.10),
-    "listening": ([(0.30, 0.55, 1.00), (0.18, 0.80, 0.95), (0.55, 0.40, 1.00)], 0.34, 0.30),
-    "guide":     ([(0.30, 0.55, 1.00), (0.18, 0.80, 0.95), (0.55, 0.40, 1.00)], 0.30, 0.22),
-    "thinking":  ([(0.95, 0.62, 0.22), (0.86, 0.34, 0.66), (0.56, 0.38, 1.00)], 0.40, 0.75),
-    "acting":    ([(0.20, 0.78, 0.48), (0.12, 0.66, 0.80), (0.50, 0.84, 0.34)], 0.40, 0.55),
-    "waiting":   ([(1.00, 0.48, 0.27), (1.00, 0.34, 0.55), (1.00, 0.70, 0.30)], 0.44, 0.40),
-    "paused":    ([(0.72, 0.42, 1.00), (0.40, 0.45, 1.00), (0.90, 0.45, 0.85)], 0.30, 0.10),
-    "blocked":   ([(0.92, 0.26, 0.30), (0.86, 0.42, 0.20), (0.74, 0.20, 0.46)], 0.42, 0.25),
-    "done":      ([(0.20, 0.78, 0.48), (0.14, 0.70, 0.66), (0.62, 0.90, 0.55)], 0.36, 0.22),
+
+
+# ---------- colours ----------
+# act: the accent, only while OpenView has the mouse. ask: it needs you. All flat; text has at least 4.5:1, signs and buttons 3:1.
+LOOK = {
+    "dark": {"body": "#17181b", "line": "#3a3c43", "text": "#ffffff", "soft": "#b9bbc2", "button": "#33353b", "button_on": "#454850", "button_text": "#ffffff",
+             "stop": "#ffffff", "stop_on": "#dcdee3", "stop_text": "#16181d", "yes": "#1f62e0", "yes_on": "#2a69e2", "yes_text": "#ffffff",
+             "field": "#292b30", "act": "#74a5ff", "ask": "#ffb340", "done": "#3dd56d", "blocked": "#ff7b73", "on_sign": "#16181d"},
+    "light": {"body": "#ffffff", "line": "#c9cbd1", "text": "#16181d", "soft": "#565960", "button": "#e8e9ec", "button_on": "#d9dbe0", "button_text": "#16181d",
+              "stop": "#16181d", "stop_on": "#34373e", "stop_text": "#ffffff", "yes": "#1a5bd6", "yes_on": "#1450c2", "yes_text": "#ffffff",
+              "field": "#eeeff1", "act": "#1a5bd6", "ask": "#a85500", "done": "#1a7f37", "blocked": "#c8102e", "on_sign": "#ffffff"},
 }
-# each cloud's path: x frequency, y frequency, phase
-CLOUDS = [(0.61, 0.93, 0.0), (0.83, 0.57, 2.1), (0.47, 0.71, 4.2)]
+# the desktop asks for more contrast: nothing in grey, and a line around everything
+MORE = {"dark": {"body": "#000000", "line": "#ffffff", "soft": "#ffffff"}, "light": {"body": "#ffffff", "line": "#000000", "soft": "#000000"}}
+SIGN = {"acting": "act", "waiting": "ask", "done": "done", "checking": "done", "blocked": "blocked", "paused": "soft", "guide": "act"}      # the eye's colour; otherwise like the text
 
 
-# the ring of light that runs around the island while it works (a turning, angular gradient, as on phones' assistants)
-RING = {
-    "listening": ([(0.25, 0.55, 1.0), (0.20, 0.85, 0.95), (0.62, 0.40, 1.0), (0.25, 0.55, 1.0)], 0.10),
-    "guide":     ([(0.25, 0.55, 1.0), (0.20, 0.85, 0.95), (0.62, 0.40, 1.0), (0.25, 0.55, 1.0)], 0.08),
-    "thinking":  ([(0.62, 0.36, 1.0), (0.25, 0.55, 1.0), (0.20, 0.85, 0.95), (1.0, 0.38, 0.65), (1.0, 0.62, 0.25), (0.62, 0.36, 1.0)], 0.28),
-    "acting":    ([(0.20, 0.80, 0.55), (0.20, 0.85, 0.95), (0.40, 0.55, 1.0), (0.55, 0.88, 0.40), (0.20, 0.80, 0.55)], 0.18),
-    "waiting":   ([(1.0, 0.48, 0.27), (1.0, 0.36, 0.60), (1.0, 0.72, 0.30), (1.0, 0.48, 0.27)], 0.12),
-}
-SPRING_K, SPRING_DAMP = 520.0, 0.58        # stiffness and damping ratio: a quick move with a small overshoot
+def clock_words(left: int) -> str:
+    """Seconds as "1:13" or "1:05:00"."""
+    return f"{left // 3600}:{left // 60 % 60:02d}:{left % 60:02d}" if left >= 3600 else f"{left // 60}:{left % 60:02d}"
 
 
-def spring_step(x: float, v: float, goal: float, dt: float) -> tuple[float, float]:
-    """One step of a damped spring (semi-implicit Euler): the island's size moves like a physical object."""
-    c = 2 * math.sqrt(SPRING_K) * SPRING_DAMP
-    v += (-SPRING_K * (x - goal) - c * v) * dt
-    return x + v * dt, v
+def colours(theme: str, more: bool = False) -> dict:
+    return {**LOOK[theme], **(MORE[theme] if more else {})}
 
 
-def ring_color(stops, f: float):
-    """The ring's colour at a fraction f (0..1) of the way round."""
-    f = f % 1.0
-    n = len(stops) - 1
-    i = min(n - 1, int(f * n))
-    k = f * n - i
-    a, b = stops[i], stops[i + 1]
-    return tuple(a[j] + (b[j] - a[j]) * k for j in range(3))
+def rgb(c: str) -> tuple[float, float, float]:
+    return tuple(int(c[i:i + 2], 16) / 255 for i in (1, 3, 5))
 
 
-def aurora_target(st: str, ask: bool, level: float):
-    """Colours, brightness and speed the background moves towards. Speaking makes it brighter."""
-    cols, glow, speed = AURORA.get("waiting" if ask else st, AURORA["idle"])
-    if st in ("idle", "listening", "guide") and not ask:
-        glow = glow + 0.30 * min(1.0, max(0.0, level))
-    return cols, glow, speed
+def contrast(a: str, b: str) -> float:
+    """The contrast of two colours as the web standard WCAG measures it: 1 to 21."""
+    def light(c):
+        r, g, b_ = (v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in rgb(c))
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b_
+    x, y = sorted((light(a), light(b)), reverse=True)
+    return (x + 0.05) / (y + 0.05)
 
 
-def ease(cur, want, k):
-    """Move a colour/number a share k of the way to its goal (smooth state changes)."""
-    if isinstance(cur, (int, float)):
-        return cur + (want - cur) * k
-    return tuple(c + (w - c) * k for c, w in zip(cur, want))
-SHADOW = 16               # room around the island for its shadow
-GLOW = 26                 # width of the light along the screen edges while OpenView works
-GLOW_COLORS = [(0.30, 0.55, 1.0), (0.62, 0.40, 1.0), (1.0, 0.42, 0.62), (0.21, 0.78, 0.62)]
+def css(c: dict, z: float) -> bytes:
+    """z: how much bigger than usual the desktop's own letters are. The font is the desktop's."""
+    p = lambda n: f"{round(n * z)}px"                    # noqa: E731
+    return f"""
+window {{ background: rgba(0,0,0,0); }}
+.island {{ background: none; border: none; }}            /* the body, the eye and the words are drawn by hand */
+.question {{ color: {c['text']}; font-size: {p(14)}; font-weight: 600; }}
+.reason {{ color: {c['soft']}; font-size: {p(13)}; }}
+.clock {{ color: {c['text']}; font-weight: 600; font-size: {p(14)}; font-feature-settings: "tnum"; }}
+.hint {{ color: {c['soft']}; font-size: {p(12)}; }}
+.rec {{ color: {c['blocked']}; font-weight: 700; font-size: {p(12)}; }}
+button {{ background-image: none; border: none; box-shadow: none; text-shadow: none; outline: none; border-radius: {p(8)}; background-color: {c['button']};
+         padding: 0 {p(12)}; min-height: {p(28)}; min-width: 0; transition: background-color 100ms ease-out; }}
+button label {{ color: {c['button_text']}; font-weight: 600; font-size: {p(13)}; }}
+button:hover {{ background-color: {c['button_on']}; }}
+button.tool {{ background-color: transparent; padding: 0; min-width: {p(28)}; }} button.tool:hover {{ background-color: {c['button']}; }}
+button.stop {{ background-color: {c['stop']}; }} button.stop:hover {{ background-color: {c['stop_on']}; }} button.stop label {{ color: {c['stop_text']}; }}
+button.yes {{ background-color: {c['yes']}; padding: 0 {p(18)}; }} button.yes:hover {{ background-color: {c['yes_on']}; }} button.yes label {{ color: {c['yes_text']}; }}
+button.no {{ padding: 0 {p(18)}; }}
+entry.bar {{ background-color: {c['field']}; background-image: none; color: {c['text']}; caret-color: {c['text']}; border: none; box-shadow: none;
+            border-radius: {p(8)}; padding: 0 {p(10)}; min-height: {p(32)}; font-size: {p(14)}; }}
+""".encode()
 
 
+# ---------- the eye ----------
+A, CORNER, LID = 10.5, 1.6, 13.3       # half its width, half the gap in its corners, how high its lids are drawn: the logo's own proportions
+READS = (-1.0, -0.45, 0.1, 0.6, 1.0)   # where the pupil rests on its way along a line
+
+
+def _lid(o: float, side: int) -> list:
+    return [(A * (2 * u - 1), side * o * (((1 - u) ** 2 + u * u) * CORNER + 2 * u * (1 - u) * LID)) for u in (i / 14 for i in range(15))]
+
+
+def blink(t: float) -> float:
+    """How far the eye is open: it blinks every six seconds or so."""
+    p = t % 6.1
+    return 1 - 0.92 * p / 0.07 if p < 0.07 else 0.08 + 0.92 * (p - 0.07) / 0.11 if p < 0.18 else 1.0
+
+
+def reading(t: float) -> tuple[float, float]:
+    """Where the pupil is while it thinks: it moves like an eye that reads, in small jumps along a line and then down to the next."""
+    n, p = divmod(t, 1.35)
+    i = min(int(p / 0.27), len(READS) - 1)
+    was, to = READS[i - 1], READS[i]
+    k = min(1.0, (p - i * 0.27) / (0.14 if i == 0 else 0.07))
+    down = (-0.8, 0.0, 0.8)
+    return was + (to - was) * k, down[int(n) % 3] + (down[int(n - 1) % 3] - down[int(n) % 3]) * (1 - k) * (i == 0)
+
+
+def eye(st: str, t: float = 0.0, levels=(), towards=(0.0, 0.0), still: bool = False, mic: bool | None = True) -> list[tuple]:
+    """OpenView's sign: the eye with voice bars from its logo, as ("line", width, points), ("dot", x, y, radius) and ("cut", width, points)
+    in a box of 28 by 28 around (0, 0). Bars: it hears. A pupil: it reads, or looks at what it is about to touch. Closed: the microphone is off."""
+    if st in ("done", "blocked"):
+        mark = [(-3.7, 0.3), (-1.1, 2.9), (3.9, -2.7)] if st == "done" else [(0, -4.6), (0, 0.6)]
+        return [("dot", 0, 0, 8.6), ("cut", 2.0, mark)] + ([("cut", 2.4, [(0, 3.9), (0, 3.95)])] if st == "blocked" else [])
+    if st == "checking":                 # the answer is there, the second look is not over
+        ring = [(8.0 * math.cos(a), 8.0 * math.sin(a)) for a in (i * math.pi / 16 for i in range(33))]
+        return [("line", 1.7, ring), ("line", 1.9, [(-3.4, 0.3), (-1.0, 2.6), (3.6, -2.5)])]
+    if st == "idle" and mic is False:    # asleep
+        lid = [(x, y - 3.0) for x, y in _lid(0.62, 1)]
+        return [("line", 1.8, lid)] + [("line", 1.6, [(x, y), (x * 1.18, y + 3.0)]) for x, y in (lid[3], lid[7], lid[11])]
+    o = 1.0 if still or st in ("acting", "paused") else blink(t)
+    out = [("line", 1.8, _lid(o, -1)), ("line", 1.8, _lid(o, 1))]
+    if o < 0.55:
+        return out
+    if st == "paused":
+        return out + [("line", 2.3, [(x, -3.0), (x, 3.0)]) for x in (-2.3, 2.3)]
+    if st in ("listening", "idle"):
+        lv = [*(0.0, 0.0, 0.0), *levels][-3:]
+        lv = (lv[1], lv[2], lv[0])       # the newest in the middle
+        return out + [("line", 2.0, [(x, -h), (x, h)]) for x, h in ((3.5 * (i - 1), (1.0, 2.2, 1.0)[i] + (2.6, 3.4, 2.6)[i] * min(1.0, 1.5 * v)) for i, v in enumerate(lv))]
+    x, y = (0.0, 0.0) if still else reading(t) if st == "thinking" else towards
+    return out + [("dot", 3.7 * x, 2.4 * y, 3.0)]
+
+
+def signs(kind: str) -> list[list]:
+    """The small drawings of the controls, as lines in a box of 18 by 18 around (0, 0)."""
+    if kind.startswith("mic"):
+        arc = lambda r, x, y, a, b: [(x + r * math.cos(t), y + r * math.sin(t)) for t in (a + (b - a) * i / 10 for i in range(11))]      # noqa: E731
+        top = arc(2.6, 0, -4.2, math.pi, 2 * math.pi)
+        body = [*top, *arc(2.6, 0, -0.6, 0, math.pi), top[0]]
+        return [body, arc(5.2, 0, -0.8, 0, math.pi), [(0, 4.6), (0, 7.0)], [(-2.4, 7.0), (2.4, 7.0)]] + ([[(-6.6, -7.0), (6.6, 6.6)]] if kind == "mic-off" else [])
+    if kind == "keys":
+        return [[(-8, -5), (8, -5), (8, 5), (-8, 5), (-8, -5)], *([(x, -1.7), (x + 0.1, -1.7)] for x in (-4.6, -1.5, 1.5, 4.6)), [(-3.2, 1.9), (3.2, 1.9)]]
+    if kind == "settings":
+        knob = lambda x, y: [(x + 2.1 * math.cos(t), y + 2.1 * math.sin(t)) for t in (i * math.pi / 8 for i in range(17))]      # noqa: E731
+        return [[(-7, -3.4), (0.4, -3.4)], knob(2.6, -3.4), [(4.9, -3.4), (7, -3.4)], [(-7, 3.4), (-4.9, 3.4)], knob(-2.6, 3.4), [(-0.4, 3.4), (7, 3.4)]]
+    return [[(-4.6, -4.6), (4.6, 4.6)], [(-4.6, 4.6), (4.6, -4.6)]]
+
+
+# ---------- words ----------
 _ROLE = r"(?:push button|toggle button|button|link|entry|text|check box|radio button|combo box|menu item|list item|page tab|icon|cell|heading|label|table cell|tree item|spin button|password text|document web|section|panel|item)"
+LABEL = {"listening": "Listening", "thinking": "Thinking", "acting": "Working", "waiting": "Waiting for you",
+         "paused": "Paused", "blocked": "Blocked", "idle": "Ready", "guide": "Your turn", "done": "Done", "checking": "Checking"}
+
+
+def left_text(left) -> str:
+    """Seconds left on a question: "45", or "29:12" when it stays open for minutes."""
+    if left in ("", None):
+        return ""
+    left = int(left)
+    return f"{left // 60}:{left % 60:02d}" if left >= 100 else str(left)
 
 
 def human(text: str) -> str:
     """The agent's step as a person would say it: "click button 'Save'" -> "Clicking “Save”"."""
-    import re
     t = (text or "").strip()
     q = lambda m: "“" + m.strip("'\"") + "”"      # noqa: E731
     m = re.match(rf"^(click|double_click|right_click)\s+{_ROLE}\s+('.*?'|\".*?\")(.*)$", t)
     if m:
         verb = {"click": "Clicking", "double_click": "Opening", "right_click": "Opening the menu of"}[m.group(1)]
         return f"{verb} {q(m.group(2))}"
-    m = re.match(rf"^type\s+('.*?'|\".*?\")(?:\s+into\s+{_ROLE}\s*('.*?'|\".*?\")?)?(\s*\+ Return)?", t)
+    m = re.match(rf"^type\s+('.*?'|\".*?\")(?:\s+into\s+{_ROLE}\s*('.*?'|\".*?\")?)?.*?(\s*\+ Return)?$", t)
     if m:
         what = m.group(1).strip("'\"")
         where = f" into {q(m.group(2))}" if m.group(2) else ""
@@ -203,27 +235,37 @@ def human(text: str) -> str:
         return f"Opening {m.group(1)}"
     for a, b in (("move ", "Moving "), ("copy ", "Copying "), ("rename ", "Renaming "), ("save as ", "Saving as "),
                  ("write the new file ", "Writing "), ("make the folder ", "Making the folder "), ("scroll", "Scrolling"),
-                 ("focus ", "Switching to "), ("select ", "Selecting "), ("replace ", "Replacing ")):
+                 ("focus ", "Switching to "), ("select ", "Selecting "), ("replace ", "Replacing "), ("read ", "Reading ")):
         if t.startswith(a):
             return b + t[len(a):]
     return t[:1].upper() + t[1:]
 
 
+ORDERS = {"Clicking": "Click", "Opening": "Open", "Typing": "Type", "Pressing": "Press", "Choosing": "Choose", "Moving": "Move", "Copying": "Copy", "Renaming": "Rename",
+          "Saving": "Save", "Writing": "Write", "Making": "Make", "Scrolling": "Scroll", "Switching": "Switch", "Selecting": "Select", "Replacing": "Replace", "Reading": "Read"}
+
+
+def question_parts(text: str) -> tuple[str, str]:
+    """The question itself, and what there is to know about it: "click button 'Send'\\nThis sends the mail. Should I?" ->
+    ("Click “Send”?", "This sends the mail.")."""
+    head, _, rest = (text or "").strip().partition("\n")
+    first, _, more = human(head).partition(" ")
+    head = f"{ORDERS.get(first, first)} {more.replace(' and pressing Enter', ' and press Enter')}".strip()
+    rest = re.sub(r"\s*(Should I\?|Or just say “yes” or “no”\.)", "", rest).strip()
+    return (head if head[-1:] == "?" else head.rstrip(".") + "?") if head else "", rest
+
+
 def theme_now() -> str:
-    """The island's look from the saved settings: light or dark."""
+    """The island's look from the saved settings: "light", "dark", or "auto" (like the desktop)."""
     try:
         from .app import load
-        return "light" if load().get("island_theme") == "light" else "dark"
+        t = load().get("island_theme")
+        return t if t in ("light", "dark") else "auto"
     except Exception:   # noqa: BLE001  a broken settings file never stops the island
-        return "dark"
-
-
-def island_radius(ht: int, ask: bool) -> int:
-    return 20 if ask else int(min(24, ht / 2))
+        return "auto"
 
 
 def rounded(cr, x, y, w, h, r):
-    import math
     r = min(r, h / 2, w / 2)
     cr.new_sub_path()
     cr.arc(x + w - r, y + r, r, -math.pi / 2, 0)
@@ -233,22 +275,21 @@ def rounded(cr, x, y, w, h, r):
     cr.close_path()
 
 
-def glow_level(state: str, busy: bool) -> float:
-    """How strongly the screen edges glow: bright while OpenView acts on the computer, faint while it thinks."""
-    if not busy:
-        return 0.0
-    return {"acting": 1.0, "thinking": 0.45, "listening": 0.3}.get(state, 0.0)
+def frame_level(state: str, busy: bool) -> float:
+    """A thin still line around the screen says that OpenView has the mouse; it is gone while the user has it."""
+    return 1.0 if busy and state in ("acting", "thinking", "checking") else 0.0
 
 
 def main():
     if sys.platform == "win32":
         from .overlay_tk import main as tk_main
         return tk_main()
-    import math
+    import cairo
     import gi
     gi.require_version("Gtk", "3.0")
     gi.require_version("Gdk", "3.0")
-    from gi.repository import Gdk, GLib, Gtk, Pango
+    gi.require_version("PangoCairo", "1.0")
+    from gi.repository import Gdk, Gio, GLib, Gtk, Pango, PangoCairo
     layer = None
     try:
         gi.require_version("GtkLayerShell", "0.1")
@@ -256,17 +297,23 @@ def main():
         layer = GtkLayerShell if GtkLayerShell.is_supported() else None
     except (ImportError, ValueError):
         pass
-    state = {"confirm": None, "state": "idle", "levels": [0.0] * 7, "width": float(NARROW), "goal": NARROW,
-             "edge": "top", "away": False, "rec": False, "t0": time.time(), "pos": load_pos(), "compact": False, "timer": None,
-             "sky": None, "sky_t": time.time(), "phase": 0.0, "theme": theme_now()}
+    # what the desktop wants: its light or dark look, more contrast, no movement
+    desk = {"color-scheme": 1, "contrast": 0, "reduced-motion": 0}
+    state = {"confirm": None, "state": "idle", "levels": [0.0] * 3, "width": float(NARROW), "goal": NARROW, "from": float(NARROW), "since": 0.0,
+             "edge": "top", "away": False, "t0": time.time(), "pos": load_pos(), "compact": False, "timer": None, "busy": False, "mic": None,
+             "choice": theme_now(), "theme": "dark", "rest": True, "shown": False, "sees": "", "keys": {}}
 
     def out(d):
         sys.stdout.write(json.dumps(d) + "\n")
         sys.stdout.flush()
 
     GLib.set_prgname("org.tandem.Overlay")
+    gtk = Gtk.Settings.get_default()
+    font = Pango.FontDescription.from_string(gtk.get_property("gtk-font-name") or "Sans 10")
+    px = font.get_size() / Pango.SCALE * (1 if font.get_size_is_absolute() else max(96, gtk.get_property("gtk-xft-dpi") / 1024) / 72)
+    Z = min(2.0, max(1.0, px / 13.4))         # the desktop's letters are bigger than usual: so is the island
+    look = {"c": colours("dark")}
     prov = Gtk.CssProvider()
-    prov.load_from_data(CSS)
     Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(), prov, 800)
     # on X11 the panel goes past the window manager: always on top, and never the active window
     free = layer is None and "X11" in type(Gdk.Display.get_default()).__name__
@@ -281,13 +328,9 @@ def main():
     if vis:
         win.set_visual(vis)
     win.set_app_paintable(True)
-    if state["theme"] == "light":
-        win.get_style_context().add_class("light")
-    try:
-        from .blur import Blur
-        blur = Blur()
-    except Exception:   # noqa: BLE001  no blur is fine
-        blur = None
+
+    def still() -> bool:
+        return bool(desk["reduced-motion"]) or not gtk.get_property("gtk-enable-animations")
 
     def screen():
         d = Gdk.Display.get_default()
@@ -315,7 +358,7 @@ def main():
         g = screen()
         w, h = size()
         if pos is not None:
-            clamp(pos)
+            pos = clamp(dict(pos))        # its place stays the middle the user chose, also when a wide island has to give way at the edge
             left = pos["cx"] - w // 2
         if free:
             if pos is not None:
@@ -350,139 +393,196 @@ def main():
             w.get_style_context().add_class(n)
         return w
 
-    def label(name, lines=1, xalign=0.0):
-        lb = cls(Gtk.Label(xalign=xalign, wrap=lines > 1, lines=lines, ellipsize=Pango.EllipsizeMode.END), name)
-        lb.set_line_wrap(lines > 1)
-        if lines == 1:          # never ask for the whole text's width: the island sets its own (at most WIDE) and the text ends in "…"
-            lb.set_max_width_chars(60)
+    def label(name, lines=1):
+        lb = cls(Gtk.Label(xalign=0.0, wrap=lines > 1, lines=lines, ellipsize=Pango.EllipsizeMode.END), name)
+        lb.set_max_width_chars(60)
+        lb.set_no_show_all(True)
         return lb
 
-    island = cls(Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4), "island")
-    island.set_size_request(NARROW, -1)
-    inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6, margin_start=12, margin_end=8, margin_top=7, margin_bottom=7)
+    def button(text, *names, tip="", go=None):
+        b_ = cls(Gtk.Button(label=text, can_focus=False, valign=Gtk.Align.CENTER, tooltip_text=tip or None), *names)
+        b_.set_no_show_all(True)
+        if go:
+            b_.connect("clicked", lambda *_: go())
+        return b_
+
+    island = cls(Gtk.Box(orientation=Gtk.Orientation.VERTICAL), "island")
+    pad = round(8 * Z)
+    inner = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=round(6 * Z), margin_start=pad, margin_end=pad, margin_top=round(4 * Z), margin_bottom=round(4 * Z))
     island.pack_start(inner, True, True, 0)
-    row = Gtk.Box(spacing=8)
+    row = Gtk.Box(spacing=pad)
 
-    # the light: a dot that breathes while OpenView listens, thinks or works
-    light = Gtk.DrawingArea()
-    light.set_size_request(24, 24)
+    # ---------- the eye ----------
+    light = Gtk.DrawingArea(valign=Gtk.Align.CENTER)
+    light.set_size_request(round(28 * Z), round(32 * Z))
 
-    def draw_light(w, cr):
-        """One small icon that says the state: a dot when ready, voice bars while it listens, a turning arc
-        while it thinks or works, a pause sign, a tick when done, a mark when something was stopped."""
-        al = w.get_allocation()
-        cx, cy = al.width / 2, al.height / 2
+    def sign_state():
         st_ = "waiting" if state["confirm"] else state["state"]
-        r, g, b = COLOR.get(st_, COLOR["idle"])
-        t = time.time() - state["t0"]
-        cr.set_line_cap(1)
-        cr.set_line_join(1)
-        if st_ in ("listening", "guide") or st_ == "idle" and max(state["levels"][-3:]) > 0.12:
-            lv = state["levels"][-4:]
-            cr.set_line_width(2.4)
-            cr.set_source_rgb(r, g, b) if st_ != "idle" else cr.set_source_rgba(1, 1, 1, 0.7) if state["theme"] != "light" else cr.set_source_rgba(0, 0, 0, 0.55)
-            for k_, v in enumerate(lv):
-                h = 3 + 11 * min(1.0, v * 1.5) + (1.2 * math.sin(t * 7 + k_) if st_ == "listening" else 0)
-                x_ = cx - 6 + k_ * 4
-                cr.move_to(x_, cy - h / 2)
-                cr.line_to(x_, cy + h / 2)
-            cr.stroke()
-        elif st_ in ("thinking", "acting"):
-            cr.set_line_width(2.2)
-            cr.set_source_rgba(r, g, b, 0.22)
-            cr.arc(cx, cy, 6.5, 0, 2 * math.pi)
-            cr.stroke()
-            a0 = t * (5.2 if st_ == "acting" else 3.6)
-            sweep = 1.6 + 0.9 * math.sin(t * 2.1)
-            cr.set_source_rgb(r, g, b)
-            cr.arc(cx, cy, 6.5, a0, a0 + sweep)
-            cr.stroke()
-        elif st_ == "done":
-            cr.set_source_rgb(r, g, b)
-            cr.arc(cx, cy, 8, 0, 2 * math.pi)
-            cr.fill()
-            cr.set_source_rgb(1, 1, 1) if state["theme"] != "light" else cr.set_source_rgb(1, 1, 1)
-            cr.set_line_width(1.9)
-            cr.move_to(cx - 3.6, cy + 0.2)
-            cr.line_to(cx - 1.0, cy + 2.8)
-            cr.line_to(cx + 3.8, cy - 2.6)
-            cr.stroke()
-        elif st_ == "paused":
-            cr.set_source_rgb(r, g, b)
-            for dx in (-2.6, 2.6):
-                cr.rectangle(cx + dx - 1.3, cy - 5, 2.6, 10)
-            cr.fill()
-        elif st_ == "blocked":
-            cr.set_source_rgb(r, g, b)
-            cr.arc(cx, cy, 8, 0, 2 * math.pi)
-            cr.fill()
-            cr.set_source_rgb(1, 1, 1)
-            cr.rectangle(cx - 1.1, cy - 4.6, 2.2, 5.6)
-            cr.arc(cx, cy + 3.4, 1.25, 0, 2 * math.pi)
-            cr.fill()
-        else:                       # ready, or waiting for an answer: a dot; waiting breathes
-            k = 0.5 + 0.5 * math.sin(t * 3.0) if st_ == "waiting" else 0.0
-            if st_ == "waiting":
-                cr.set_source_rgba(r, g, b, 0.25 * (1 - k))
-                cr.arc(cx, cy, 4.5 + 4 * k, 0, 2 * math.pi)
-                cr.fill()
-            cr.set_source_rgb(r, g, b) if st_ != "idle" else cr.set_source_rgba(*((1, 1, 1) if state["theme"] != "light" else (0, 0, 0)), 0.45)
-            cr.arc(cx, cy, 4, 0, 2 * math.pi)
-            cr.fill()
-        return False
+        return "listening" if st_ == "idle" and state["mic"] is not False and max(state["levels"]) > 0.12 else st_
 
-    light.connect("draw", draw_light)
-    st = label("state")
-    st.set_text("Ready")
-    line = label("line")
-    gap = Gtk.Box()      # takes the free room, so the buttons stay at the right end also while a question hides the line
-    clock = label("clock")              # a timed task ("for 100 seconds"): the time left
-    clock.set_no_show_all(True)
-    rec = label("rec")
-    rec.set_text("● REC")
-    rec.set_no_show_all(True)
+    def moves() -> bool:
+        """Does the eye move by itself now?"""
+        return not still() and sign_state() in ("thinking", "listening", "waiting") or bool(board.get("aim"))
 
-    # the microphone: seven small bars, newest on the right
-    wave = Gtk.DrawingArea(tooltip_text="Microphone")
-    wave.set_size_request(30, 22)
-    wave.set_no_show_all(True)
-
-    def draw_wave(w, cr):
+    def draw_eye(w, cr):
         al = w.get_allocation()
-        n = len(state["levels"])
-        bw = al.width / (n * 1.6)
-        for i, v in enumerate(state["levels"]):
-            h = max(3.0, min(1.0, v * 1.4) * (al.height - 6))
-            x = i * bw * 1.6
-            cr.set_source_rgba(*((0.20, 0.26, 0.42) if state["theme"] == "light" else (0.92, 0.94, 1.0)), 0.45 + 0.55 * min(1.0, v * 2))
-            cr.set_line_cap(1)            # round ends
-            cr.set_line_width(bw)
-            cr.move_to(x + bw / 2, (al.height - h) / 2 + bw / 2)
-            cr.line_to(x + bw / 2, (al.height + h) / 2 - bw / 2)
-            cr.stroke()
+        st_, c = sign_state(), look["c"]
+        aim_ = board.get("aim")
+        towards = (0.0, 0.0)
+        if aim_:                           # it looks at what OpenView is about to touch
+            g, (x, y, w_, h_) = screen(), aim_["box"]
+            pos = state["pos"] if state["pos"] and not state["away"] else {"cx": g.width // 2, "top": 0 if state["edge"] == "top" else g.height}
+            dx, dy = x + w_ / 2 - pos["cx"], y + h_ / 2 - pos["top"]
+            n = math.hypot(dx, dy) or 1.0
+            towards = (dx / n, dy / n)
+        cr.translate(al.width / 2, al.height / 2)
+        cr.scale(Z, Z)
+        cr.set_line_cap(cairo.LINE_CAP_ROUND)
+        cr.set_line_join(cairo.LINE_JOIN_ROUND)
+        for kind, *a in eye(st_, time.time() - state["t0"], state["levels"], towards, still(), state["mic"]):
+            cr.set_source_rgb(*rgb(c["on_sign"] if kind == "cut" else c[SIGN.get(st_, "text" if st_ != "idle" or state["mic"] is not False else "soft")]))
+            if kind == "dot":
+                cr.arc(*a, 0, 2 * math.pi)
+                cr.fill()
+            else:
+                cr.set_line_width(a[0])
+                cr.move_to(*a[1][0])
+                for p in a[1][1:]:
+                    cr.line_to(*p)
+                cr.stroke()
         return False
 
-    wave.connect("draw", draw_wave)
-    stop = cls(Gtk.Button(label="Stop", can_focus=False), "stop")
-    stop.connect("clicked", lambda *_: out({"stop": True}))
-    stop.set_no_show_all(True)
+    light.connect("draw", draw_eye)
 
-    def close_now(*_):
+    # ---------- the words: drawn by hand, so that a growing island uncovers them instead of breaking them anew ----------
+    say = Gtk.DrawingArea(hexpand=True, valign=Gtk.Align.CENTER)
+    say.set_no_show_all(True)
+    words = {"now": "", "next": None, "alpha": 1.0, "at": 0.0}
+
+    def lay(text, w, size_=14, weight=600, lines=2):
+        l_ = w.create_pango_layout(text)
+        fd = font.copy()
+        fd.set_absolute_size(size_ * Z * Pango.SCALE)
+        fd.set_weight(weight)
+        l_.set_font_description(fd)
+        l_.set_wrap(Pango.WrapMode.WORD_CHAR)
+        l_.set_ellipsize(Pango.EllipsizeMode.END)
+        l_.set_height(-lines)
+        return l_
+
+    def text_size(text, most):
+        """How wide and high the words are when they may take `most` pixels, in one line or two."""
+        l_ = lay(text, say)
+        w_, h_ = l_.get_pixel_size()
+        if w_ > most:
+            l_.set_width(int(most * Pango.SCALE))
+            w_, h_ = l_.get_pixel_size()
+            for part in (0.62, 0.72, 0.84):      # two lines of about the same length, not one long and one word
+                l_.set_width(int(most * part * Pango.SCALE))
+                if l_.get_line_count() <= 2 and not l_.is_ellipsized():
+                    return int(most * part) + 1, l_.get_pixel_size()[1]
+            return int(most), h_
+        return w_ + 1, h_
+
+    def draw_words(w, cr):
+        if not words["now"]:
+            return False
+        l_ = lay(words["now"], w)
+        l_.set_width(int(words.get("w", 1) * Pango.SCALE))
+        al = w.get_allocation()
+        cr.rectangle(0, 0, al.width, al.height)
+        cr.clip()
+        cr.set_source_rgba(*rgb(look["c"]["text"]), words["alpha"])
+        cr.move_to(0, max(0, (al.height - l_.get_pixel_size()[1]) / 2))
+        PangoCairo.show_layout(cr, l_)
+        return False
+
+    say.connect("draw", draw_words)
+
+    def tell(text, at_once=False):
+        """New words take the place of the old ones: out in 60 ms, in within 100 ms. The same words again change nothing."""
+        text = " ".join((text or "").split())
+        if text == (words["next"] if words["next"] is not None else words["now"]):
+            return
+        words["at"] = time.time()
+        if at_once or not words["now"] or not text or still() or not say.get_mapped():
+            words["now"], words["next"], words["alpha"] = text, None, 1.0 if at_once or still() else 0.0
+        else:
+            words["next"] = text
+        reshape()
+
+    # ---------- buttons ----------
+    def tool(kind, tip, go):
+        """A small sign of one's own drawing, so that it does not depend on which letters the desktop's font has."""
+        b_ = button("", "tool", tip=tip, go=go)
+        pic = Gtk.DrawingArea()
+        pic.set_size_request(round(18 * Z), round(18 * Z))
+
+        def draw_tool(w, cr):
+            al = w.get_allocation()
+            cr.translate(al.width / 2, al.height / 2)
+            cr.scale(Z, Z)
+            cr.set_source_rgb(*rgb(look["c"]["text" if b_.get_state_flags() & Gtk.StateFlags.PRELIGHT else "soft"]))
+            cr.set_line_width(1.6)
+            cr.set_line_cap(cairo.LINE_CAP_ROUND)
+            for line_ in signs(kind if kind != "mic" or state["mic"] else "mic-off"):
+                cr.move_to(*line_[0])
+                for p in line_[1:]:
+                    cr.line_to(*p)
+                cr.stroke()
+            return False
+        pic.connect("draw", draw_tool)
+        b_.remove(b_.get_child()) if b_.get_child() else None
+        b_.add(pic)
+        pic.show()
+        return b_
+
+    def close_now():
         show_ring(None)
         win.hide()   # at once: ending the task and the microphone takes a moment
         out({"close": True})
 
-    close = cls(Gtk.Button(label="✕", can_focus=False, tooltip_text="Close OpenView"), "close")
-    close.connect("clicked", close_now)
-    gear = cls(Gtk.Button(label="⚙", can_focus=False, tooltip_text="Settings and more (or right-click the island)"), "gear")
-    gear.set_no_show_all(True)          # shown while the pointer is on the island
-    close.set_no_show_all(True)
-    # typing instead of talking, in the same session: the bar below the top row (it takes the keyboard only while open)
-    kbd = cls(Gtk.Button(label="⌨", can_focus=False, tooltip_text="Type a task instead of saying it"), "gear")
-    kbd.set_no_show_all(True)
-    undo_b = cls(Gtk.Button(label="Undo", can_focus=False, tooltip_text="Put back the files the last task changed"), "undo")
-    undo_b.set_no_show_all(True)
-    undo_b.connect("clicked", lambda *_: (undo_b.hide(), out({"undo": True}), reshape()))
+    def switch_mic(on=None):
+        if state["mic"] is None:
+            return
+        state["mic"] = not state["mic"] if on is None else on
+        state["levels"] = [0.0] * 3
+        out({"mic": state["mic"]})
+        mic_shown()
+
+    def mic_shown():
+        mic_b.set_visible(state["mic"] is not None)
+        mic_b.set_tooltip_text("Microphone on. Click to turn it off." if state["mic"] else "Microphone off. Click to turn it on.")
+        mic_b.queue_draw()
+        light.queue_draw()
+        inform()
+        wake()
+
+    clock = label("clock")              # a timed task ("for 100 seconds"): the time left
+    clock.set_valign(Gtk.Align.CENTER)
+    rec = label("rec")
+    rec.set_text("● REC")
+    stop = button("Stop", "stop", tip="Stop (also Meta+Shift+Esc, or say “OpenView, stop”)", go=lambda: out({"stop": True}))
+    undo_b = button("Undo", tip="Put back the files the last task changed", go=lambda: (undo_b.hide(), changes_b.hide(), out({"undo": True}), reshape()))
+    changes_b = button("Changes", tip="See what the last task changed in your files, line by line", go=lambda: out({"changes": True}))
+    for w, grow in ((light, False), (say, True), (clock, False), (rec, False), (changes_b, False), (undo_b, False), (stop, False)):
+        row.pack_start(w, grow, grow, 0)
+    say.set_margin_end(round(6 * Z))
+    # below it, only while the pointer is on the island: what OpenView sees now, and the small controls. Below and not beside, so that Stop
+    # does not slide away from a hand that reaches for it
+    tools = Gtk.Box(spacing=round(2 * Z))
+    tools.set_no_show_all(True)
+    info = label("hint")
+    info.set_margin_start(round(6 * Z))
+    mic_b = tool("mic", "", switch_mic)
+    kbd = tool("keys", "Type a task instead of saying it", lambda: open_bar(not bar.get_visible()))
+    gear = tool("settings", "Settings and more (or right-click the island)", lambda: show_menu())
+    close = tool("close", "Close OpenView", close_now)
+    tools.pack_start(info, True, True, 0)
+    for w in (mic_b, kbd, gear, close):
+        tools.pack_start(w, False, False, 0)
+    for w in (info, kbd, gear, close):
+        w.show()
     bar = cls(Gtk.Entry(placeholder_text="Type a task, then Enter. Esc closes."), "bar")
     bar.set_no_show_all(True)
     # --background (background.py): a live picture of the desktop OpenView works in; a click makes it bigger or smaller
@@ -491,295 +591,251 @@ def main():
     shot_box.add(shot)
     shot.show()
     shot_box.set_no_show_all(True)
-    heard = label("heard", 2)
-    heard.set_no_show_all(True)
-    heard.set_max_width_chars(60)
-    # two lines, as a phone's live activity: a small coloured word for the state over what is happening now
-    texts = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=1, valign=Gtk.Align.CENTER)
-    texts.pack_start(st, False, False, 0)
-    texts.pack_start(line, False, False, 0)
-    texts.pack_start(heard, False, False, 0)
-    for w in (clock, rec, stop, gear, close, light, kbd, undo_b):
-        w.set_valign(Gtk.Align.CENTER)
-    for w, grow in ((light, False), (texts, False), (gap, True), (clock, False), (rec, False), (wave, False), (undo_b, False), (stop, False),
-                    (kbd, False), (gear, False), (close, False)):
-        row.pack_start(w, grow, grow, 0)
-    question = label("question", 12)
-    question.set_no_show_all(True)
-    question.set_max_width_chars(70)
-    btns = Gtk.Box(spacing=8, halign=Gtk.Align.END)
+    # a question: what it is about in the top row, what there is to know below, then how to answer
+    question = label("question", 4)
+    question.set_valign(Gtk.Align.CENTER)
+    row.pack_start(question, True, True, 0)
+    row.reorder_child(question, 1)
+    reason = label("reason", 12)
+    reason.set_margin_start(round(36 * Z))
+    btns = Gtk.Box(spacing=pad)
     btns.set_no_show_all(True)
-    no = cls(Gtk.Button(label="Cancel", can_focus=False), "no")
-    yes = cls(Gtk.Button(label="Do it", can_focus=False), "yes")
-    btns.pack_start(no, False, False, 0)
-    btns.pack_start(yes, False, False, 0)
+    btns.set_margin_start(round(36 * Z))
+    btns.set_margin_bottom(round(4 * Z))
     hint = label("hint")
-    hint.set_no_show_all(True)
-    btns.pack_start(hint, False, False, 4)
-    btns.reorder_child(hint, 0)
-    no.show()
-    yes.show()
-    inner.pack_start(row, False, False, 0)      # the top row never moves: Stop stays where a hand reaches for it
-    inner.pack_start(bar, False, False, 0)
-    inner.pack_start(shot_box, False, False, 0)
-    inner.pack_start(question, False, False, 0)
-    inner.pack_start(btns, False, False, 0)
+    no = button("Don't", "no", go=lambda: answer(False, "button"))
+    yes = button("Do it", "yes", go=lambda: answer(True, "button"))
+    btns.pack_start(hint, True, True, 0)
+    btns.pack_end(yes, False, False, 0)
+    btns.pack_end(no, False, False, 0)
+    for w in (hint, no, yes):
+        w.show()
+    for w in (row, reason, bar, shot_box, btns, tools):      # the top row never moves: Stop stays where a hand reaches for it
+        inner.pack_start(w, False, False, 0)
     room = Gtk.Box(margin=SHADOW)
     room.pack_start(island, True, True, 0)
     win.add(room)
 
-    ring_cache = {}
-
-    def ring_field(stops, W_, H_, cx_, cy_, rot):
-        """The ring's colours as a picture: each pixel coloured by its angle around the island's middle, turned by rot.
-        Stroking with a picture is several times cheaper than with a mesh gradient (about 1 ms a frame)."""
-        import cairo
-        import numpy as np
-        W_, H_ = int(W_), int(H_)
-        key = (W_, H_, round(cx_, 1), round(cy_, 1))
-        if ring_cache.get("key") != key:
-            yy, xx = np.mgrid[0:H_, 0:W_]
-            ring_cache["ang"] = (np.arctan2(yy - cy_, xx - cx_) / (2 * math.pi)) % 1.0
-            ring_cache["key"] = key
-        if ring_cache.get("stops") is not stops:
-            lut = np.zeros((256, 4), np.uint8)
-            for i_ in range(256):
-                c_ = ring_color(stops, i_ / 256)
-                lut[i_] = (int(c_[2] * 255), int(c_[1] * 255), int(c_[0] * 255), 255)     # cairo's byte order: B, G, R, A
-            ring_cache["lut"], ring_cache["stops"] = lut, stops
-        idx = ((ring_cache["ang"] - rot / (2 * math.pi)) * 256).astype(np.int32) & 255
-        buf = np.ascontiguousarray(ring_cache["lut"][idx])
-        ring_cache["buf"] = buf                     # cairo reads it while painting: keep it alive
-        return cairo.SurfacePattern(cairo.ImageSurface.create_for_data(memoryview(buf), cairo.FORMAT_ARGB32, W_, H_, W_ * 4))
-
     def paint(w, cr):
-        """The island's shadow, body and border, under its buttons and text."""
-        import cairo
-        import math
+        """The island's shadow, body and edge, under its buttons and words."""
         cr.set_operator(cairo.OPERATOR_SOURCE)
         cr.set_source_rgba(0, 0, 0, 0)
         cr.paint()
         cr.set_operator(cairo.OPERATOR_OVER)
-        al = island.get_allocation()
+        al, c = island.get_allocation(), look["c"]
         x, y, wd, ht = al.x, al.y, al.width, al.height
-        ask = state["confirm"] is not None
-        r = island_radius(ht, ask)
-        light_ = state["theme"] == "light"
-        blurred = blur is not None and blur.ok
-        for i in range(10, 0, -1):         # a soft shadow, deeper below than above
-            rounded(cr, x - i * 0.8, y - i * 0.5 + 5, wd + i * 1.6, ht + i * 1.3, r + i)
-            cr.set_source_rgba(0, 0, 0, (0.020 if light_ else 0.032) * (1 - i / 11))
+        r = min(20 * Z, ht / 2)
+        for i in range(8, 0, -1):         # a soft shadow, deeper below than above
+            rounded(cr, x - i, y - i * 0.5 + 4, wd + i * 2, ht + i * 1.4, r + i)
+            cr.set_source_rgba(0, 0, 0, 0.030 * (1 - i / 9))
             cr.fill()
         rounded(cr, x, y, wd, ht, r)
-        if light_:
-            cr.set_source_rgba(1, 1, 1, 0.86 if blurred else 0.985)
-        else:
-            cr.set_source_rgba(0.043, 0.047, 0.055, 0.88 if blurred else 0.985)
+        cr.set_source_rgb(*rgb(c["body"]))
         cr.fill()
-        st_ = "waiting" if ask else state["state"]
-        c = COLOR.get(st_, COLOR["idle"])
-        t = time.time() - state["t0"]
-        now = time.time()
-        dt = min(0.2, max(0.0, now - state["sky_t"]))
-        state["sky_t"] = now
         tm = state["timer"]
-        if tm and not ask:                  # the time used so far: a thin line in the accent along the bottom
-            done = min(1.0, max(0.0, 1 - (tm["until"] - time.time()) / max(1.0, tm["total"])))
+        if tm and not state["confirm"]:       # the time used so far: a thin line along the bottom
             cr.save()
             rounded(cr, x, y, wd, ht, r)
             cr.clip()
-            cr.rectangle(x, y + ht - 2.5, wd * done, 2.5)
-            cr.set_source_rgba(*c, 0.9)
+            cr.rectangle(x, y + ht - 3, wd * min(1.0, max(0.0, 1 - (tm["until"] - time.time()) / max(1.0, tm["total"]))), 3)
+            cr.set_source_rgb(*rgb(c["act"]))
             cr.fill()
             cr.restore()
-        # the hairline that makes the shape crisp on any background
         rounded(cr, x + 0.5, y + 0.5, wd - 1, ht - 1, r - 0.5)
-        cr.set_source_rgba(0, 0, 0, 0.09) if light_ else cr.set_source_rgba(1, 1, 1, 0.09)
+        cr.set_source_rgb(*rgb(c["line"]))
         cr.set_line_width(1.0)
         cr.stroke()
-        # while busy: one short light in the state's colour travelling around the edge
-        if st_ in PULSE or ask:
-            per = 2 * (wd + ht) - (8 - 2 * math.pi) * r
-            seg = per * (0.16 if st_ != "listening" else 0.10 + 0.25 * min(1.0, state["levels"][-1]))
-            speed = {"acting": 0.55, "thinking": 0.32, "listening": 0.22, "waiting": 0.25}.get(st_, 0.3)
-            state["phase_ring"] = (state.get("phase_ring", 0.0) + dt * speed) % 1.0
-            off = -state["phase_ring"] * per
-            for lw, a_ in ((5.0, 0.10), (2.6, 0.25), (1.4, 0.95)):
-                rounded(cr, x + 0.7, y + 0.7, wd - 1.4, ht - 1.4, r - 0.7)
-                cr.set_dash([seg, per - seg], off)
-                cr.set_source_rgba(*c, a_)
-                cr.set_line_width(lw)
-                cr.stroke()
-            cr.set_dash([], 0)
         return False
 
     win.connect("draw", paint)
 
+    # ---------- how wide ----------
+    def measure():
+        """How wide the island wants to be for what it shows now; the words get their place on the way."""
+        most = WIDE * Z
+        if state["confirm"] or bar.get_visible() or shot_box.get_visible():
+            wide = most
+        else:
+            wide = 2 * pad + 28 * Z
+            for p_ in (clock, rec, changes_b, undo_b, stop):
+                if p_.get_visible():
+                    wide += p_.get_preferred_width()[1] + pad
+        text = words["next"] if words["next"] is not None else words["now"]
+        on = bool(text) and not state["rest"] and not state["confirm"]
+        say.set_visible(on)
+        if on:
+            room_ = most - (2 * pad + 28 * Z + sum(p_.get_preferred_width()[1] + pad for p_ in (clock, rec, changes_b, undo_b, stop) if p_.get_visible()) + pad + 6 * Z)
+            w_, h_ = text_size(text, room_)
+            words["w"] = max(w_, 1) if words["next"] is None else words.get("w", w_)
+            words["goal"] = w_
+            say.set_size_request(-1, max(round(32 * Z), h_ + round(8 * Z)))
+            wide += w_ + pad + 6 * Z
+        if tools.get_visible():
+            wide = max(wide, 2 * pad + 6 * Z + lay(info.get_text(), info, 12, 400, 1).get_pixel_size()[0] + 4 * 30 * Z + 8)
+        return int(max(NARROW * Z, min(most, wide)))
+
+    anim = {"id": 0, "last": 0.0}
+
+    def frame(_w, _clock):
+        """The short movements: the island's width (180 ms) and the words. It runs only as long as something moves."""
+        now = time.time()
+        dt, anim["last"] = min(0.2, now - anim["last"]), now
+        busy = False
+        k = 1.0 if still() else min(1.0, (now - state["since"]) / 0.18)
+        k = 1 - (1 - k) ** 3
+        w_ = state["from"] + (state["goal"] - state["from"]) * k
+        if drag["at"] is None and abs(w_ - state["width"]) > 0.4:       # never change size under a dragging hand: the island would slide
+            state["width"] = w_
+            island.set_size_request(int(round(w_)), -1)
+            win.resize(1, 1)
+            if free or state["pos"] is not None:
+                place()
+        busy |= k < 1.0
+        if words["next"] is not None:
+            words["alpha"] -= dt / 0.06
+            if words["alpha"] <= 0:
+                words["now"], words["next"], words["alpha"] = words["next"], None, 0.0
+                words["w"] = words.get("goal", words.get("w", 1))
+            busy = True
+            say.queue_draw()
+        elif words["alpha"] < 1.0:
+            words["alpha"] = min(1.0, words["alpha"] + dt / 0.10)
+            busy = True
+            say.queue_draw()
+        if state.get("frame", 0.0) != (want := frame_level(state["state"], state["busy"]) if not state["confirm"] else 0.0):      # the line around the screen
+            step_ = 1.0 if still() else dt / 0.2
+            was, state["frame"] = state.get("frame", 0.0), min(want, state.get("frame", 0.0) + step_) if want else max(0.0, state["frame"] - step_)
+            if was and state["frame"] and board["win"] is not None:         # only the edges: the sheet is as big as the screen
+                bw = board["win"]
+                W_, H_ = bw.get_allocated_width(), bw.get_allocated_height()
+                for r_ in ((0, 0, W_, EDGE + 1), (0, H_ - EDGE - 1, W_, EDGE + 1), (0, 0, EDGE + 1, H_), (W_ - EDGE - 1, 0, EDGE + 1, H_)):
+                    bw.queue_draw_area(*r_)
+            else:
+                show_marks(board["marks"], moved=True)
+            busy = True
+        if not busy:
+            anim["id"] = 0
+            return False
+        return True
+
+    def go():
+        if not anim["id"]:
+            anim["last"] = time.time()
+            anim["id"] = win.add_tick_callback(frame)
+
+    def reshape():
+        g = measure()
+        if g != state["goal"]:
+            state["goal"], state["from"], state["since"] = g, state["width"], time.time()
+        say.queue_draw()
+        go()
+        wake()
+
+    beats = {"on": False}
+
+    def beat():
+        """What goes on for longer: the moving eye, the clock, the ring around a target. 25 times a second at most, and nothing at rest."""
+        now = time.time()
+        going = moves() or blink(now - state["t0"]) < 1.0
+        light.queue_draw()
+        if state["timer"]:
+            show_clock()
+        aim_ = board.get("aim")
+        if aim_ is not None:
+            going = True
+            if board["win"] is not None and (now - aim_["t"] < 0.4 or not aim_["hold"] and now - aim_["t"] > AIM_LIFE - 0.4):
+                aim_area()
+            if not aim_["hold"] and now - aim_["t"] > AIM_LIFE:
+                board["aim"] = None
+                show_marks(board["marks"], moved=True)
+        beats["on"] = going
+        if state["timer"] and not going and not beats.get("clock"):       # only a clock runs (perhaps for an hour): once a second is enough
+            beats["clock"] = True
+            GLib.timeout_add(int(1000 * ((state["timer"]["until"] - now) % 1.0)) + 5, lambda: beats.update(clock=False) or wake() or False)
+        return going
+
+    def show_clock():
+        left = max(0, int(state["timer"]["until"] - time.time() + 0.999))
+        txt = clock_words(left)
+        if clock.get_text() != txt:
+            longer = len(txt) != len(clock.get_text())
+            clock.set_text(txt)
+            win.queue_draw()
+            if longer:
+                reshape()
+
+    def wake():
+        if not beats["on"]:
+            beats["on"] = True
+            GLib.timeout_add(40, beat)
+
+    def blink_next():
+        wake()
+        GLib.timeout_add(int(6100 - 1000 * ((time.time() - state["t0"]) % 6.1)) + 5, lambda: blink_next() and False)
+
+    # ---------- at rest it is only the eye ----------
+    def rest_later(after):
+        """Back to the eye alone, unless something new has come meanwhile."""
+        state["seq"] = seq = state.get("seq", 0) + 1
+
+        def later():
+            if state["seq"] == seq and not state["confirm"] and not state["shown"]:
+                state["rest"] = True
+                if state["state"] in ("done", "blocked"):
+                    state["state"] = "idle"
+                    tell("Ready", at_once=True)
+                    GLib.timeout_add(48000, lambda: state["seq"] == seq and not state["shown"] and offer(False) and False)
+                reshape()
+            elif state["seq"] == seq and state["shown"]:
+                rest_later(1.0)
+            return False
+        GLib.timeout_add(int(after * 1000), later)
+
+    def offer(on):
+        """The buttons "3 changes" and "Undo": there for a minute after a task, later only while the pointer is on the island."""
+        on = on and bool(state.get("can_undo")) and not state["busy"]
+        undo_b.set_visible(on)
+        changes_b.set_visible(on)
+        reshape()
+
+    def inform():
+        """The small line of the opened island: what OpenView sees and where it goes; otherwise how to begin."""
+        info.set_text(state["sees"] or ("Microphone off. You can type." if state["mic"] is False else "Say “OpenView, …” or type." if state["mic"] else "Type what you need."))
+
     def hover(on):
-        """Pointing at the island makes it open up a little and show the gear and close buttons (the "peek" of
-        notch apps); they take no room otherwise. Leaving hides them again after a short moment."""
+        """Pointing at the island opens it: its words, and a row with the controls. Leaving closes it again after a short moment."""
         state["hover"] = on
         state["hover_t"] = time.time()
-        if on:                              # after a short rest of the pointer, as notch apps do; never under a press
-            def soon():
-                if state["hover"] and time.time() - state["hover_t"] >= 0.2 and drag.get("at") is None:
-                    reveal(True)
-                return False
-            GLib.timeout_add(250, soon)
-        else:
-            def later():
-                if not state["hover"] and time.time() - state["hover_t"] >= 0.55:
-                    reveal(False)
-                return False
-            GLib.timeout_add(600, later)
+
+        def soon():
+            if state["hover"] == on and time.time() - state["hover_t"] >= (0.13 if on else 0.55) and drag["at"] is None:
+                reveal(on)
+            return False
+        GLib.timeout_add(150 if on else 600, soon)
 
     def reveal(on):
-        if drag.get("at") is not None:
+        if drag["at"] is not None:
             return
         on = on or (menu["w"] is not None and menu["w"].get_visible())
+        if on == state["shown"]:
+            return
         state["shown"] = on
-        if state["state"] == "idle" and not state["confirm"]:
-            line.set_visible(on and bool(line.get_text()))
-            restyle()
-        if gear.get_visible() != on:
-            gear.set_visible(on)
-            close.set_visible(on)
-        kbd.set_visible(on or bar.get_visible())
+        inform()
+        if on:
+            state["rest"] = False
+            if not (words["next"] or words["now"]):
+                tell("Ready", at_once=True)
+        elif state["state"] == "idle" or state["compact"]:
+            state["rest"] = True
+        tools.set_visible(on and not state["confirm"])
+        if on or state["rest"] and state["state"] == "idle":
+            offer(on)
         reshape()
+        win.resize(1, 1)
 
     win.add_events(Gdk.EventMask.ENTER_NOTIFY_MASK | Gdk.EventMask.LEAVE_NOTIFY_MASK)
     win.connect("enter-notify-event", lambda w, e: hover(True))
     win.connect("leave-notify-event", lambda w, e: e.detail == Gdk.NotifyType.INFERIOR or hover(False))
-
-    def measure():
-        """How wide the island wants to be for what it shows now."""
-        if state["confirm"] or bar.get_visible() or shot_box.get_visible():
-            return WIDE
-        if state["compact"]:
-            return NARROW
-        # the row's own natural width: every part as wide as its content, the line of text unshortened
-        want = 12 + 8 + 2
-        parts = [light, clock, rec, undo_b, stop, kbd, gear, close]
-        shown = [p_ for p_ in parts if p_.get_visible()]
-        for p_ in shown:
-            want += p_.get_preferred_width()[1]
-        tw = 0                                    # the two lines take the width of the longer one
-        for lb in (st, line, heard):
-            if lb.get_visible() and lb.get_text():
-                tw = max(tw, lb.create_pango_layout(fades.get(lb, lb.get_text())).get_pixel_size()[0])
-        want += tw + 8 * len(shown) + 6
-        if heard.get_visible():
-            lay = heard.create_pango_layout(heard.get_text())
-            want = max(want, lay.get_pixel_size()[0] + 12 + 8 + 4)
-        return int(max(NARROW, min(WIDE, want)))
-
-    def grow():
-        """Move the width to its goal on a spring (about 0.3 s, a small overshoot), as one smooth shape."""
-        if drag.get("at") is not None:        # never change size under a dragging hand: the island would slide
-            return True
-        g = state["goal"]
-        w, v = state["width"], state.get("wv", 0.0)
-        if abs(g - w) < 0.6 and abs(v) < 8:
-            state["width"], state["wv"] = g, 0.0
-            island.set_size_request(g, -1)
-            win.resize(1, 1)
-            if free or state["pos"] is not None:
-                place()
-            state["anim"] = None
-            return False
-        state["width"], state["wv"] = spring_step(w, v, g, 0.016)
-        state["width"] = max(NARROW * 0.9, state["width"])
-        island.set_size_request(int(round(state["width"])), -1)
-        win.resize(1, 1)
-        if free or state["pos"] is not None:
-            place()
-        return True
-
-    fades = {}
-
-    def fade_to(w_, text):
-        """New words replace old ones as on a phone: the old ones fade out fast, the new ones fade in."""
-        if w_.get_text() == text and w_ not in fades:
-            return
-        if not w_.get_text() or not w_.get_mapped():
-            w_.set_text(text)
-            w_.set_opacity(0.0)
-            return
-        fades[w_] = text
-
-    def restyle():
-        """One line: the state word alone. Two lines: a small coloured word over the sentence."""
-        two = line.get_visible() and bool(fades.get(line, line.get_text())) or heard.get_visible()
-        sc = st.get_style_context()
-        now_ = "waiting" if state["confirm"] else state["state"]
-        for k_ in LABEL:
-            sc.remove_class("s-" + k_)
-        sc.add_class("s-" + now_)
-        (sc.add_class if two else sc.remove_class)("over")
-        word = LABEL.get(now_, now_)
-        fade_to(st, word.upper() if two else word)
-
-    def bump(k=1.0):
-        """Something new happened: the island swells a little and springs back."""
-        state["wv"] = state.get("wv", 0.0) + 170 * k
-        if not state.get("anim"):
-            state["anim"] = GLib.timeout_add(16, grow)
-
-    def reshape():
-        state["goal"] = measure()
-        if not state.get("anim"):
-            state["anim"] = GLib.timeout_add(16, grow)
-
-    def breathe():
-        light.queue_draw()
-        for w_ in (line, st):                 # old words out in about 0.1 s, new ones in over about 0.25 s
-            o_ = w_.get_opacity()
-            if w_ in fades:
-                if o_ > 0.05:
-                    w_.set_opacity(max(0.0, o_ - 0.4))
-                else:
-                    w_.set_text(fades.pop(w_))
-                    reshape()
-            elif o_ < 1.0:
-                w_.set_opacity(min(1.0, o_ + 0.16))
-        tm = state["timer"]
-        if tm:
-            left = max(0, int(tm["until"] - time.time() + 0.999))
-            txt = f"{left // 60}:{left % 60:02d}"
-            if clock.get_text() != txt:
-                clock.set_text(txt)
-                win.queue_draw()
-        aim_ = board.get("aim")
-        if aim_ is not None and board["win"] is not None:
-            bw = board["win"]
-            W_, H_ = bw.get_allocated_width(), bw.get_allocated_height()
-            x_, y_, w2, h2 = aim_["box"]
-            lx, ly, lw, lh = aim_rect(W_, H_)
-            x0_, y0_ = int(min(x_, lx) - 24), int(min(y_, ly) - 24)
-            bw.queue_draw_area(x0_, y0_, int(max(x_ + w2, lx + lw) + 24 - x0_), int(max(y_ + h2, ly + lh) + 30 - y0_))
-            if time.time() - aim_["t"] > AIM_LIFE:
-                board["aim"] = None
-                show_marks(board["marks"], moved=True)
-        state["tick"] = state.get("tick", 0) + 1
-        if state["state"] in PULSE or state["confirm"] or state["tick"] % 2 == 0:   # calm states: 12 frames a second
-            win.queue_draw()
-        want = glow_level(state["state"], state.get("busy", False)) if not state["confirm"] else 0.0
-        g = state.get("glow", 0.0)
-        g += (want - g) * 0.12
-        if abs(want - g) < 0.01:
-            g = want
-        was = state.get("glow", 0.0)
-        state["glow"] = g
-        if (g > 0.01) != (was > 0.01):
-            show_marks(board["marks"], moved=True)     # shows or hides the edge light
-        elif g > 0.01 and board["win"] is not None and (state["tick"] % 2 == 0 or abs(want - g) > 0.01):   # only the edges, 12 times a second
-            bw = board["win"]
-            W_, H_ = bw.get_allocated_width(), bw.get_allocated_height()
-            for r_ in ((0, 0, W_, GLOW), (0, H_ - GLOW, W_, GLOW), (0, 0, GLOW, H_), (W_ - GLOW, 0, GLOW, H_)):
-                bw.queue_draw_area(*r_)
-        return True
-
-    GLib.timeout_add(40, breathe)
 
     def report(*_):
         """Where the buttons are on the screen, for tests that press them like a hand would."""
@@ -793,18 +849,17 @@ def main():
             al = w.get_allocation()
             return [x, y, al.width, al.height]
         sw, sh = win.get_size()
-        out({"layout": {"size": [sw, sh], "stop": box(stop), "close": box(close), "yes": box(yes), "no": box(no),
-                        "clock": box(clock), "clock_text": clock.get_text(), "gear": box(gear),
-                        "type": box(kbd), "bar": box(bar), "undo": box(undo_b), "preview": box(shot_box),
+        out({"layout": {"size": [sw, sh], "stop": box(stop), "close": box(close), "yes": box(yes), "no": box(no), "yes_text": yes.get_label(), "no_text": no.get_label(),
+                        "clock": box(clock), "clock_text": clock.get_text(), "gear": box(gear), "mic": box(mic_b), "mic_on": state["mic"], "eye": box(light), "info": info.get_text(),
+                        "text": "" if state["rest"] else words["next"] or words["now"], "question": question.get_text(), "reason": reason.get_text(), "state": sign_state(),
+                        "type": box(kbd), "bar": box(bar), "undo": box(undo_b), "changes": box(changes_b), "changes_text": changes_b.get_label(), "preview": box(shot_box),
                         "preview_big": bool(state.get("preview_big")),
-                        "menu_open": bool(menu["w"] is not None and menu["w"].get_visible()), "theme": state["theme"],
-                        "blur": bool(blur is not None and blur.ok)}})
+                        "menu_open": bool(menu["w"] is not None and menu["w"].get_visible()), "theme": state["theme"], "still": still()}})
 
     island.connect("size-allocate", lambda *_: GLib.idle_add(lambda: report() and False))
 
     def shape(*_):
         """Only the island itself catches clicks: the room around it for the shadow lets them through to the app below."""
-        import cairo
         gw = win.get_window()
         if gw is None:
             return False
@@ -814,29 +869,14 @@ def main():
 
     island.connect("size-allocate", lambda *_: GLib.idle_add(shape))
 
-    def blur_now(*_):
-        """Blur behind the island's rounded body only (not its shadow room)."""
-        if blur is None or not blur.ok:
-            return False
-        from .blur import rounded_rects
-        al = island.get_allocation()
-        if al.width > 1 and blur.set(win.get_window(), rounded_rects(al.x, al.y, al.width, al.height, island_radius(al.height, state["confirm"] is not None))):
-            win.queue_draw()          # the blur region takes effect with the next frame
-        return False
-
-    island.connect("size-allocate", lambda *_: GLib.idle_add(blur_now))
-    win.connect("map-event", lambda *_: GLib.idle_add(blur_now) and False)
-    win.connect("unmap", lambda *_: blur.forget() if blur is not None else None)
-
-    def set_theme(t):
-        t = "dark" if t == "dark" else "light"
-        if t == state["theme"]:
-            return
-        state["theme"] = t
-        sc = win.get_style_context()
-        (sc.add_class if t == "light" else sc.remove_class)("light")
+    # ---------- its look ----------
+    def dress(choice=None):
+        """Light or dark, as chosen or as the desktop has it; with more contrast when the desktop asks for it."""
+        state["choice"] = choice or state["choice"]
+        state["theme"] = state["choice"] if state["choice"] in LOOK else "light" if desk["color-scheme"] == 2 else "dark"
+        look["c"] = colours(state["theme"], bool(desk["contrast"]))
+        prov.load_from_data(css(look["c"], Z))
         win.queue_draw()
-        wave.queue_draw()
         report()
 
     def save_theme(t):
@@ -847,7 +887,7 @@ def main():
             save(s_)
         except Exception:   # noqa: BLE001
             pass
-        set_theme(t)
+        dress(t)
 
     seen_mtime = {"t": None}
 
@@ -859,14 +899,40 @@ def main():
         except (OSError, ImportError):
             return True
         if m != seen_mtime["t"]:
-            if seen_mtime["t"] is not None:
-                set_theme(theme_now())
+            if seen_mtime["t"] is not None and theme_now() != state["choice"]:
+                dress(theme_now())
             seen_mtime["t"] = m
         return True
 
     GLib.timeout_add(2000, watch_settings)
 
-    # the menu: gear button or right click on the island
+    def ask_desktop():
+        """The desktop's own wishes, and every later change of them (the settings portal, the same on KDE and GNOME)."""
+        name = "org.freedesktop.appearance"
+
+        def heard(_p, _s, sig, args):
+            if sig == "SettingChanged" and args[0] == name and args[1] in desk:
+                desk[args[1]] = int(args[2])
+                dress()
+
+        def got(p_, res):
+            try:
+                desk.update({k_: int(v) for k_, v in p_.call_finish(res).unpack()[0].get(name, {}).items() if k_ in desk})
+            except (GLib.Error, TypeError, ValueError):
+                return
+            dress()
+
+        def ready(_o, res):
+            try:
+                state["portal"] = p_ = Gio.DBusProxy.new_for_bus_finish(res)
+            except GLib.Error:
+                return
+            p_.connect("g-signal", heard)
+            p_.call("ReadAll", GLib.Variant("(as)", ([name],)), Gio.DBusCallFlags.NONE, 3000, None, got)
+        Gio.DBusProxy.new_for_bus(Gio.BusType.SESSION, Gio.DBusProxyFlags.DO_NOT_LOAD_PROPERTIES, None, "org.freedesktop.portal.Desktop",
+                                  "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Settings", None, ready)
+
+    # ---------- the menu: gear button or right click on the island ----------
     menu = {"w": None}
 
     def launch(sub):
@@ -879,38 +945,22 @@ def main():
     def open_log():
         try:
             from .app import LOG
-            Gio = __import__("gi.repository.Gio", fromlist=["Gio"])
             Gio.AppInfo.launch_default_for_uri(LOG.as_uri(), None)
         except Exception:   # noqa: BLE001
             pass
 
     def pick(key):
         out({"menu_pick": key})
-        if key == "type":
-            open_bar(True)
-        elif key == "undo":
-            undo_b.hide()
-            out({"undo": True})
-        elif key == "settings":
-            launch("settings")
-        elif key == "phone":
-            launch("phone")
-        elif key == "log":
-            open_log()
-        elif key == "top":
-            move_to(None)
-        elif key == "corner":
-            next_place()
-        elif key in ("light", "dark"):
-            save_theme(key)
-        elif key == "quit":
-            close_now()
+        {"type": lambda: open_bar(True), "mic": switch_mic, "undo": undo_b.clicked, "changes": lambda: out({"changes": True}),
+         "settings": lambda: launch("settings"), "phone": lambda: launch("phone"), "log": open_log, "top": lambda: move_to(None), "corner": next_place,
+         "light": lambda: save_theme("light"), "dark": lambda: save_theme("dark"), "quit": close_now}[key]()
 
     def build_menu():
         m = Gtk.Menu()
-        for key, text in (("type", "Type a task…"), *((("undo", "Undo last task"),) if undo_b.get_visible() else ()), (None, None),
+        for key, text in (("type", "Type a task…"), *((("mic", "Turn the microphone off" if state["mic"] else "Turn the microphone on"),) if state["mic"] is not None else ()),
+                          ("changes", "What changed…"), *((("undo", "Undo last task"),) if state.get("can_undo") and not state["busy"] else ()), (None, None),
                           ("settings", "Settings…"), ("phone", "Phone…"), ("log", "Open the log"), (None, None),
-                          ("top", "Back to the top middle"), ("corner", "Next corner   (Meta+Shift+M)"), (None, None),
+                          ("top", "Back to the top middle"), ("corner", "Next corner   (Meta+Shift+M)"),
                           ("light" if state["theme"] == "dark" else "dark", "Light look" if state["theme"] == "dark" else "Dark look"),
                           (None, None), ("quit", "Quit OpenView")):
             if key is None:
@@ -935,11 +985,8 @@ def main():
         out({"menu_shown": True})
         GLib.timeout_add(80, lambda: report() and False)
 
-    gear.connect("clicked", lambda *_: show_menu())
-
-    # dragging the island by its body (not its buttons); a double click puts it back at the top middle
+    # ---------- dragging the island by its body (not its buttons); a double click puts it back at the top middle ----------
     drag = {"at": None, "moved": False}
-    island.set_tooltip_text("Drag to move. Double-click: back to the top middle.")
 
     def presets():
         g = screen()
@@ -947,12 +994,12 @@ def main():
         return [None, {"cx": g.width - w // 2, "top": 0}, {"cx": g.width - w // 2, "top": g.height - h},
                 {"cx": g.width // 2, "top": g.height - h}, {"cx": w // 2, "top": g.height - h}, {"cx": w // 2, "top": 0}]
 
-    def move_to(pos, tell=True):
+    def move_to(pos, tell_=True):
         state["pos"] = clamp(pos) if pos is not None else None
         state["edge"], state["away"] = "top", False
         place()
         save_pos(state["pos"])
-        if tell:
+        if tell_:
             out({"island": state["pos"]})
 
     def next_place():
@@ -1005,6 +1052,7 @@ def main():
             save_pos(state["pos"])
             out({"island": state["pos"]})
         drag["at"] = None
+        reshape()
         return False
 
     win.add_events(Gdk.EventMask.BUTTON_PRESS_MASK | Gdk.EventMask.BUTTON_RELEASE_MASK | Gdk.EventMask.BUTTON_MOTION_MASK)
@@ -1012,23 +1060,58 @@ def main():
     win.connect("motion-notify-event", motion)
     win.connect("button-release-event", release)
 
-    def small():
-        btns.hide()
-        question.hide()
+    # ---------- a question ----------
+    def ask(c):
+        open_bar(False)                  # typed words never answer a question; the buttons and keys do
+        state["confirm"] = {"id": c["id"], "until": time.time() + c.get("seconds", 15), "spoken": "say “yes”" in c["text"]}
+        state["state"], state["rest"], state["compact"] = "waiting", False, False
+        head, rest_ = question_parts(c["text"])     # the question says what goes out: all of it must be readable
+        question.set_text(head)
+        reason.set_text(rest_)
+        yes.set_label(c.get("yes") or "Do it")
+        no.set_label(c.get("no") or "Don't")
+        for w in (question, btns):
+            w.show()
+        reason.set_visible(bool(rest_))
+        tools.hide()
+        tick()
         win.queue_draw()
-        line.set_visible(not state["compact"])
+        GLib.timeout_add(250, tick)
+
+    def asked():
+        """The question is over."""
+        state["confirm"] = None
+        for w in (question, reason, btns):
+            w.hide()
+        tools.set_visible(state["shown"])
+        if state["state"] == "waiting":
+            state["state"] = "thinking" if state["busy"] else "idle"
+        if board.get("aim") and board["aim"]["hold"]:
+            board["aim"] = None
+            show_marks(board["marks"], moved=True)
+        win.queue_draw()
         reshape()
 
     def answer(ok, why):
         c = state["confirm"]
         if c:
-            state["confirm"] = None
+            asked()
             out({"confirm": {"id": c["id"], "ok": ok, "why": why}})
-            small()
 
-    yes.connect("clicked", lambda *_: answer(True, "button"))
-    no.connect("clicked", lambda *_: answer(False, "button"))
+    def tick():
+        c = state["confirm"]
+        if not c:
+            return False
+        left = c["until"] - time.time()
+        if left <= 0:
+            answer(False, "timeout")  # no answer means no
+            return False
+        t, k = left_text(int(left) + 1), state["keys"]
+        first = f"{t if ':' in t else t + ' s'} left." + (" You can also say yes or no." if c["spoken"] else "")
+        hint.set_text(f"{first}\n{k['yes']}: yes, {k['no']}: no" if k.get("yes") and k.get("no") else first)
+        return True
 
+    # ---------- typing ----------
     grab = {"seat": None}
 
     def keyboard(on):
@@ -1057,11 +1140,13 @@ def main():
                 bar.grab_focus()
             return
         if on and state["confirm"]:
-            return                       # a question is open: Do it / Cancel, its keys or the voice answer it
+            return                       # a question is open: its buttons, its keys or the voice answer it
         if on:
             bar.set_text("")
             bar.show()
-            kbd.show()
+            if state["state"] == "idle":     # GTK hides an entry's own hint as soon as it has the keyboard
+                state["rest"] = False
+                tell("Type a task, then Enter. Esc closes.")
             keyboard(True)
             bar.grab_focus()
             state["bar_t"] = time.time()
@@ -1069,8 +1154,12 @@ def main():
         else:
             bar.hide()
             keyboard(False)
+            if state["state"] == "idle":
+                tell("Ready")
+                rest_later(1.0)
         out({"typing": bool(on)})
         reshape()
+        win.resize(1, 1)
         GLib.idle_add(lambda: report() and False)
 
     def bar_idle():
@@ -1112,7 +1201,7 @@ def main():
             loader.write(base64.b64decode(p["jpeg"]))
             loader.close()
             pb = loader.get_pixbuf()
-            wide = WIDE - 48 if state.get("preview_big") else p.get("w", 240)
+            wide = round(WIDE * Z) - 2 * pad if state.get("preview_big") else p.get("w", 240)
             shot.set_from_pixbuf(pb.scale_simple(wide, max(1, round(pb.get_height() * wide / pb.get_width())), GdkPixbuf.InterpType.BILINEAR))
         except Exception:   # noqa: BLE001  a picture that does not decode is skipped
             return
@@ -1125,35 +1214,23 @@ def main():
         state["preview_big"] = not state.get("preview_big")
         show_preview()
         reshape()
+        win.resize(1, 1)
         GLib.timeout_add(120, lambda: report() and False)
         return True
 
     shot_box.connect("button-press-event", toggle_preview)
-    kbd.connect("clicked", lambda *_: open_bar(not bar.get_visible()))
 
-    def tick():
-        c = state["confirm"]
-        if not c:
-            return False
-        left = c["until"] - time.time()
-        if left <= 0:
-            answer(False, "timeout")  # no answer means no
-            return False
-        from .island_art import left_text
-        no.set_label(f"Cancel ({left_text(int(left) + 1)})")
-        return True
-
-    # drawings over the whole screen; every click goes through them
+    # ---------- drawings over the whole screen; every click goes through them ----------
     board = {"win": None, "marks": [], "t0": 0.0}
+    AIM_LIFE, EDGE = 2.2, 4         # seconds the ring stays after a step; pixels of the line around the screen
 
     def draw_board(w, cr):
-        cr.set_operator(1)  # clear, then draw
-        cr.set_source_rgba(0, 0, 0, 0)
+        cr.set_operator(cairo.OPERATOR_CLEAR)
         cr.paint()
-        cr.set_operator(2)
+        cr.set_operator(cairo.OPERATOR_OVER)
         al = w.get_allocation()
-        if state.get("glow", 0) > 0.01:
-            paint_glow(cr, al.width, al.height, state["glow"])
+        if state.get("frame", 0) > 0:
+            paint_frame(cr, al.width, al.height, state["frame"])
         if board.get("aim"):
             paint_aim(cr, al.width, al.height)
         if not board["marks"]:
@@ -1163,103 +1240,67 @@ def main():
         high = cr.font_extents()[2] + 3
         top = state["edge"] == "top"
         shapes = draw.layout(board["marks"], al.width, al.height, lambda t: (cr.text_extents(t)[4], high),
-                             avoid=[((al.width - WIDE) // 2, 0 if top else al.height - 260, WIDE, 260)])
+                             avoid=[((al.width - WIDE) // 2, 0 if top else al.height - 220, WIDE, 220)])
         draw.paint(cr, shapes, min(1.0, (time.time() - board["t0"]) / 0.35))
         return False
 
-    AIM_LIFE = 2.2         # seconds the label at OpenView's pointer stays after the step
+    def paint_frame(cr, W_, H_, level):
+        """The still line around the screen, dark and light side by side, so that it is seen on every background."""
+        for inset, wide, colour in ((EDGE - 0.5, 1, (0, 0, 0)), ((EDGE - 1) / 2, EDGE - 1, rgb(LOOK["dark"]["act"]))):
+            cr.rectangle(inset, inset, W_ - 2 * inset, H_ - 2 * inset)
+            cr.set_source_rgba(*colour, (0.35 if wide == 1 else 0.9) * level)
+            cr.set_line_width(wide)
+            cr.stroke()
 
     def aim_rect(W_, H_):
         """Where the label goes: right of the thing, or left of it near the right edge; never over the thing itself."""
         a_ = board["aim"]
         x, y, w_, h_ = a_["box"]
         lw, lh = a_.get("size", (160, 30))
-        gx = x + w_ + 10 if x + w_ + 10 + lw < W_ - 8 else x - 10 - lw
+        gx = x + w_ + 12 if x + w_ + 12 + lw < W_ - 8 else x - 12 - lw
         gy = y + h_ / 2 - lh / 2
         return max(8, min(W_ - lw - 8, gx)), max(8, min(H_ - lh - 8, gy)), lw, lh
 
+    def aim_area():
+        bw = board["win"]
+        W_, H_ = bw.get_allocated_width(), bw.get_allocated_height()
+        x_, y_, w2, h2 = board["aim"]["box"]
+        lx, ly, lw, lh = aim_rect(W_, H_)
+        x0_, y0_ = int(min(x_, lx) - 24), int(min(y_, ly) - 24)
+        bw.queue_draw_area(x0_, y0_, int(max(x_ + w2, lx + lw) + 24 - x0_), int(max(y_ + h2, ly + lh) + 24 - y0_))
+
     def paint_aim(cr, W_, H_):
-        """A soft ring around the thing OpenView acts on and a small label beside it: "Click · Save"."""
-        gi.require_version("PangoCairo", "1.0")
-        from gi.repository import PangoCairo
+        """A ring around the thing OpenView acts on, or asks about, and beside it what it does there: "Click Save"."""
         a_ = board["aim"]
         age = time.time() - a_["t"]
-        if age > AIM_LIFE:
+        if age > AIM_LIFE and not a_["hold"]:
             return
-        k_in = min(1.0, age / 0.22)
-        k_in = 1 - (1 - k_in) ** 3                     # ease out
-        k_out = min(1.0, max(0.0, (AIM_LIFE - age) / 0.45))
-        al_ = k_in * k_out
-        r_, g_, b_ = COLOR["acting"] if state["state"] != "waiting" else COLOR["waiting"]
+        k_in = 1.0 if still() else min(1.0, age / 0.16)
+        k_in = 1 - (1 - k_in) ** 3
+        al_ = k_in * (1.0 if a_["hold"] or still() else min(1.0, max(0.0, (AIM_LIFE - age) / 0.3)))
+        colour, c = rgb(LOOK["dark"]["ask" if a_["hold"] else "act"]), look["c"]
         x, y, w_, h_ = a_["box"]
-        pad = 4 + 8 * (1 - k_in)                        # the ring settles onto the thing
-        rounded(cr, x - pad, y - pad, w_ + 2 * pad, h_ + 2 * pad, min(10, (h_ + 2 * pad) / 2))
-        cr.set_source_rgba(r_, g_, b_, 0.18 * al_)
-        cr.set_line_width(6)
-        cr.stroke_preserve()
-        cr.set_source_rgba(r_, g_, b_, 0.95 * al_)
-        cr.set_line_width(2)
-        cr.stroke()
-        lay = PangoCairo.create_layout(cr)
-        lay.set_font_description(Pango.FontDescription.from_string("Inter, SF Pro Text, Cantarell, Sans 600 10.5"))
-        lay.set_text(a_["label"], -1)
-        tw, th = lay.get_pixel_size()
-        a_["size"] = (tw + 34, th + 14)
+        pad_ = 5 + 7 * (1 - k_in)                        # the ring settles onto the thing
+        for wide, col in ((5.5, (0.05, 0.06, 0.08)), (2.5, colour)):      # dark on both sides of the bright line: seen on every background
+            rounded(cr, x - pad_, y - pad_, w_ + 2 * pad_, h_ + 2 * pad_, min(10, (h_ + 2 * pad_) / 2))
+            cr.set_source_rgba(*col, (0.75 if wide > 3 else 1.0) * al_)
+            cr.set_line_width(wide)
+            cr.stroke()
+        lay_ = lay(a_["label"], win, 13, 600, 1)
+        tw, th = lay_.get_pixel_size()
+        a_["size"] = (tw + 24, th + 12)
         lx, ly, lw, lh = aim_rect(W_, H_)
-        ly += 6 * (1 - k_in)
-        for i in range(6, 0, -1):                       # its shadow
-            rounded(cr, lx - i * 0.5, ly - i * 0.3 + 3, lw + i, lh + i * 0.8, lh / 2 + i)
-            cr.set_source_rgba(0, 0, 0, 0.05 * al_ * (1 - i / 7))
-            cr.fill()
-        rounded(cr, lx, ly, lw, lh, lh / 2)
-        light_ = state["theme"] == "light"
-        cr.set_source_rgba(*((1, 1, 1) if light_ else (0.043, 0.047, 0.055)), 0.96 * al_)
-        cr.fill()
-        rounded(cr, lx + 0.5, ly + 0.5, lw - 1, lh - 1, lh / 2 - 0.5)
-        cr.set_source_rgba(*((0, 0, 0) if light_ else (1, 1, 1)), 0.10 * al_)
+        rounded(cr, lx, ly, lw, lh, 8)
+        cr.set_source_rgba(*rgb(c["body"]), al_)
+        cr.fill_preserve()
+        cr.set_source_rgba(*rgb(c["line"]), al_)
         cr.set_line_width(1)
         cr.stroke()
-        cr.set_source_rgba(r_, g_, b_, al_)
-        cr.arc(lx + 14, ly + lh / 2, 3.5, 0, 2 * math.pi)
-        cr.fill()
-        cr.move_to(lx + 24, ly + (lh - th) / 2)
-        cr.set_source_rgba(*((0.07, 0.08, 0.09) if light_ else (1, 1, 1)), al_)
-        PangoCairo.show_layout(cr, lay)
-
-    def paint_glow(cr, W_, H_, level):
-        """A soft light along all four screen edges, its colours flowing slowly around: OpenView has the computer."""
-        import cairo
-        t = time.time() - state["t0"]
-        base = COLOR.get(state["state"], COLOR["acting"])
-        lift = tuple(min(1.0, c_ * 0.55 + 0.45) for c_ in base)     # a lighter shade of the same colour
-        cols = [base, lift, base, lift]
-        n = len(cols)
-
-        def along(x0, y0, x1, y1):
-            g = cairo.LinearGradient(x0, y0, x1, y1)
-            for i in range(n + 1):
-                k = (i / n + t * 0.05) % 1.0
-                g.add_color_stop_rgba(k, *cols[i % n], 1.0)
-            return g
-
-        for (x, y, w_, h_, ax, ay, bx, by, src) in (
-                (0, 0, W_, GLOW, 0, 0, 0, GLOW, (0, 0, W_, 0)),
-                (0, H_ - GLOW, W_, GLOW, 0, H_, 0, H_ - GLOW, (W_, 0, 0, 0)),
-                (0, 0, GLOW, H_, 0, 0, GLOW, 0, (0, H_, 0, 0)),
-                (W_ - GLOW, 0, GLOW, H_, W_, 0, W_ - GLOW, 0, (0, 0, 0, H_))):
-            cr.save()
-            cr.rectangle(x, y, w_, h_)
-            cr.clip()
-            cr.set_source(along(*src))
-            fade = cairo.LinearGradient(ax, ay, bx, by)
-            fade.add_color_stop_rgba(0, 0, 0, 0, 0.55 * level)
-            fade.add_color_stop_rgba(0.35, 0, 0, 0, 0.18 * level)
-            fade.add_color_stop_rgba(1, 0, 0, 0, 0)
-            cr.mask(fade)
-            cr.restore()
+        cr.move_to(lx + 12, ly + (lh - th) / 2)
+        cr.set_source_rgba(*rgb(c["text"]), al_)
+        PangoCairo.show_layout(cr, lay_)
 
     def board_window():
-        import cairo
         rw = Gtk.Window(title="OpenView board") if layer is not None else Gtk.Window(type=Gtk.WindowType.POPUP, title="OpenView board")
         rw.set_visual(win.get_screen().get_rgba_visual())
         rw.set_app_paintable(True)
@@ -1270,6 +1311,8 @@ def main():
             layer.set_layer(rw, layer.Layer.OVERLAY)
             layer.set_keyboard_mode(rw, layer.KeyboardMode.NONE)
             layer.set_exclusive_zone(rw, -1)
+            if board.get("monitor") is not None:
+                layer.set_monitor(rw, board["monitor"])
             for e in (layer.Edge.TOP, layer.Edge.BOTTOM, layer.Edge.LEFT, layer.Edge.RIGHT):
                 layer.set_anchor(rw, e, True)
         else:   # X11, also through XWayland on desktops without layer-shell
@@ -1283,41 +1326,91 @@ def main():
         rw.show_all()
         return rw
 
+    def on_sheet(things: list[dict]) -> list[dict]:
+        """The sheet covers one monitor. With several, it goes to the one with the first of these things; their places, given
+        on the whole screen, are told as places on it."""
+        d = Gdk.Display.get_default()
+        if layer is None or d.get_n_monitors() < 2:
+            return things
+        x, y, w_, h_ = next(([*(t.get("box") or [*t["at"], 0, 0])] for t in things if t.get("box") or t.get("at")), (0, 0, 0, 0))
+        m = d.get_monitor_at_point(int(x + w_ / 2), int(y + h_ / 2)) if w_ or x or y else board.get("monitor")
+        if m is not None and m is not board.get("monitor"):
+            board["monitor"], board["marks"], board["aim"] = m, [], None      # what was drawn belongs to the other monitor
+            if board["win"] is not None:
+                layer.set_monitor(board["win"], m)
+        if m is None:
+            return things
+        g = m.get_geometry()
+        return [{**t, **{k: [t[k][0] - g.x, t[k][1] - g.y, *t[k][2:]] for k in ("box", "to", "at") if t.get(k)}} for t in things]
+
     def show_marks(marks, moved=False):
         """moved: the same marks at a new place, so they are not drawn stroke by stroke again."""
         board["marks"] = marks or []
-        glowing = state.get("glow", 0.0) > 0.01 or bool(board.get("aim"))
+        more = state.get("frame", 0.0) > 0 or bool(board.get("aim"))
         if board["win"] is None:
-            if not marks and not glowing:
+            if not marks and not more:
                 return
             if win.get_screen().get_rgba_visual() is None:
                 return
             board["win"] = board_window()
-        board["win"].set_visible(bool(marks) or glowing)
+        board["win"].set_visible(bool(marks) or more)
         if marks and not moved:
-            board["t0"] = time.time()
+            board["t0"] = time.time() - (1 if still() else 0)
             GLib.timeout_add(16, lambda: (board["win"].queue_draw(), time.time() - board["t0"] < 0.5)[1])
         board["win"].queue_draw()
 
     def show_ring(box):
-        show_marks([{"shape": "box", "box": box}] if box else [])
+        show_marks(on_sheet([{"shape": "box", "box": box}]) if box else [])
+
+    # ---------- messages ----------
+    def turn(d):
+        """A new state and its words."""
+        st_, text = d["state"], d.get("text") or ""
+        was, state["state"] = state["state"], "waiting" if state["confirm"] else st_
+        state["seq"] = state.get("seq", 0) + 1
+        # the user has the mouse or keyboard: a short word, then only the eye and Stop, out of their way
+        state["compact"] = st_ == "paused" and HOLDING in text
+        if state["compact"]:
+            text = "You have the mouse. I go on when you let go."
+        elif st_ == "acting":
+            text = human(text)
+        if text:
+            tell(text)
+        elif st_ == "listening":
+            tell("Listening")
+        elif st_ == "idle" or st_ != was and not (words["next"] or words["now"]):
+            tell(LABEL.get(st_, st_))
+        elif st_ == "thinking":              # the words of the step stay until there is something new; after a while it says what it waits for
+            seq = state["seq"]
+            GLib.timeout_add(2500, lambda: state["seq"] == seq and tell("Thinking") and False)
+        state["rest"] = st_ == "idle" and not text and not state["shown"]
+        if st_ == "idle" and text or st_ in ("done", "blocked") and not state["busy"]:
+            rest_later(max(REST if st_ == "idle" else STAYS, len(text) / 14))        # long enough to read it
+        elif state["compact"]:
+            rest_later(2.5)
+        win.resize(1, 1)
 
     def handle(d):
         if "target" in d:
             show_ring(d["target"])
         if "aim" in d:
-            a_ = d["aim"]
-            board["aim"] = {"box": a_["box"], "label": a_["label"], "t": time.time()} if a_ else None
+            a_ = on_sheet([d["aim"]])[0] if d["aim"] else None
+            board["aim"] = {"box": a_["box"], "label": a_["label"].replace(" · ", " "), "t": time.time(), "hold": bool(a_.get("hold"))} if a_ else None
             show_marks(board["marks"], moved=True)
         if "marks" in d:
-            show_marks(d["marks"], d.get("moved", False))
+            show_marks(on_sheet(d["marks"] or []), d.get("moved", False))
         if "quit" in d:
             Gtk.main_quit()
             return False
         if d.get("show"):        # the app was started again while it ran: bring the island back
             win.show()
+            turn({"state": state["state"], "text": words["now"] or "Ready"})
         if "theme" in d:
-            set_theme(d["theme"])
+            dress(d["theme"])
+        for k in ("contrast", "reduced-motion", "color-scheme"):        # tests: as if the desktop had said so
+            if k in d:
+                desk[k] = d[k]
+                dress()
         if d.get("menu") == "open":          # tests: the gear's menu
             show_menu()
         elif d.get("menu") == "close" and menu["w"] is not None:
@@ -1326,39 +1419,19 @@ def main():
             pick(d["pick"])
         if "hover" in d:                    # tests: the pointer on the island
             hover(bool(d["hover"]))
-        if "state" in d:
-            if d["state"] != state["state"] and d["state"] != "paused":
-                bump(1.3 if d["state"] in ("done", "blocked") else 1.0)
-            state["state"] = d["state"]
-            state["seq"] = state.get("seq", 0) + 1
-            if d["state"] == "done":       # a finished task settles back to "Ready" by itself: nothing runs any more
-                seq_ = state["seq"]
-
-                def settle():
-                    if state.get("seq") == seq_ and state["state"] == "done" and not state["confirm"]:
-                        handle({"state": "idle", "text": 'Ready for the next task. Say "OpenView, ..." or type it.'})
-                    return False
-                GLib.timeout_add(10000, settle)
-            if d.get("text") is not None and "text" in d:
-                fade_to(line, (human(d["text"]) if d["state"] == "acting" else d["text"]).replace("\n", "  "))
-            # the user has the mouse or keyboard: only a small pill, out of their way; the words stay in the tooltip
-            state["compact"] = d["state"] == "paused" and HOLDING in (d.get("text") or "")
-            # at rest the island is one short word; its sentence shows when the pointer rests on it
-            line.set_visible(not state["compact"] and not state["confirm"] and bool(fades.get(line, line.get_text()))
-                             and (d["state"] != "idle" or bool(state.get("shown"))))
-            restyle()
-            island.set_tooltip_text((d.get("text") + "\n" if state["compact"] else "") + "Drag to move. Double-click: back to the top middle.")
-            if d["state"] == "idle" and not d.get("text"):
-                line.set_text("")
-            light.queue_draw()
         if "busy" in d:
             state["busy"] = bool(d["busy"])
-            stop.set_visible(bool(d["busy"]))
+            stop.set_visible(state["busy"])
             if not state["busy"] and state["away"]:      # not sooner: it could come back under a click of the agent
                 state["edge"], state["away"] = "top", False
                 place()
+        if "state" in d:
+            turn(d)
         if "can_undo" in d:
-            undo_b.set_visible(bool(d["can_undo"]) and not state["busy"])
+            state["can_undo"] = bool(d["can_undo"])
+            n = int(d.get("changes") or 0)
+            changes_b.set_label(f"{n:,} change{'s' * (n != 1)}" if n else "Changes")
+            offer(True)
         if "preview" in d:
             state["preview"] = d["preview"]
             show_preview()
@@ -1367,56 +1440,50 @@ def main():
                 toggle_preview()
         if d.get("type") is not None:      # tests and the menu: open or close the text bar
             open_bar(bool(d["type"]))
-        if "level" in d:              # the voice shows in the state icon; no separate meter
+        if "level" in d:              # the voice shows in the eye; no separate meter
             state["levels"] = state["levels"][1:] + [min(1.0, max(0.0, float(d["level"])))]
             light.queue_draw()
-        if "heard" in d:
-            heard.set_text("“" + d["heard"] + "”" if d["heard"] else "")
-            heard.set_visible(bool(d["heard"]))
-            restyle()
-        if "say" in d:
-            line.set_text(d["say"].replace("\n", "  "))
-            restyle()
+        if "mic" in d:
+            state["mic"] = d["mic"]
+            mic_shown()
+        if "sees" in d:
+            state["sees"] = d["sees"] or ""
+            inform()
+        if d.get("heard"):            # the user's only check that they were understood: the main words, in full contrast
+            state["rest"] = False
+            tell("“" + d["heard"] + "”", at_once=True)
+            if state["state"] == "idle":
+                rest_later(REST)
+        if d.get("say"):
+            state["rest"] = False
+            tell(d["say"])
+            if state["state"] == "idle":
+                rest_later(max(REST, len(d["say"]) / 14))
         if "timer" in d:
             state["timer"] = d["timer"]
             clock.set_visible(bool(d["timer"]))
-            if not d["timer"]:
+            if d["timer"]:
+                show_clock()
+            else:
                 clock.set_text("")
             win.queue_draw()
+            reshape()
         if "keys" in d:
-            k = d["keys"] or {}
-            hint.set_text(f"{k['yes']}: Do it   {k['no']}: Cancel" if k.get("yes") and k.get("no") else "")
-            hint.set_visible(bool(hint.get_text()))
+            state["keys"] = d["keys"] or {}
         if "key" in d:
             if d["key"] in ("yes", "no") and state["confirm"]:
                 answer(d["key"] == "yes", "key")
             elif d["key"] == "move":
                 next_place()
         if "recording" in d:
-            state["rec"] = bool(d["recording"])
-            rec.set_visible(state["rec"])
-        if "corner" in d:     # the old corner panel's message: the island goes to the top or the bottom middle
-            state["edge"] = "bottom" if str(d["corner"]).startswith("bottom") else "top"
-            place()
+            rec.set_visible(bool(d["recording"]))
         if "edge" in d:
             state["edge"], state["away"] = "bottom" if d["edge"] == "bottom" else "top", True
             place()
         if "confirm" in d:
-            c = d["confirm"]
-            open_bar(False)                  # typed words never answer a question; the buttons and keys do
-            state["confirm"] = {"id": c["id"], "until": time.time() + c.get("seconds", 15)}
-            question.set_text(c["text"])     # the question says what goes out: all of it must be readable
-            question.show()
-            btns.show()
-            line.hide()
-            win.queue_draw()
-            state["state"] = "waiting"
-            restyle()
-            GLib.timeout_add(250, tick)
+            ask(d["confirm"])
         if "confirm_done" in d and state["confirm"] and state["confirm"]["id"] == d["confirm_done"]:
-            state["confirm"] = None
-            small()
-            restyle()
+            asked()
         reshape()
         return False
 
@@ -1429,7 +1496,13 @@ def main():
             GLib.idle_add(handle, d)
         GLib.idle_add(Gtk.main_quit)
 
+    state["shown"] = False
+    dress()
+    ask_desktop()
     win.show_all()
+    row.show()
+    blink_next()
+    reshape()
     threading.Thread(target=reader, daemon=True).start()
     out({"ready": True, "layer": layer is not None})
     Gtk.main()
@@ -1444,6 +1517,8 @@ class Overlay:
         self.on_typed = lambda text: None      # the island's text bar
         self.on_typing = lambda on: None
         self.on_undo = lambda: None            # its Undo button
+        self.on_changes = lambda: None         # its button that shows what the last task changed
+        self.on_mic = lambda on: None          # its microphone switch
         self._on_close = lambda: None
         self.close_asked = False       # X pressed; kept, because it can come before anyone listens (while starting)
         self.lock = threading.Lock()   # several threads write to the panel
@@ -1478,6 +1553,10 @@ class Overlay:
                 self.on_typing(bool(d["typing"]))
             if d.get("undo"):
                 self.on_undo()
+            if d.get("changes"):
+                self.on_changes()
+            if isinstance(d.get("mic"), bool):
+                self.on_mic(d["mic"])
             if d.get("close"):
                 self.close_asked = True
                 self._on_close()
@@ -1486,7 +1565,7 @@ class Overlay:
             if "island" in d:
                 self.island = d["island"]       # where the user dragged it (None: the top middle)
             if "confirm" in d:
-                self.answers[d["confirm"]["id"]] = d["confirm"]
+                self.answers.setdefault(d["confirm"]["id"], d["confirm"])      # the first answer counts, also against the phone's
 
     @property
     def on_close(self):
@@ -1511,16 +1590,18 @@ class Overlay:
         except (OSError, ValueError):   # the panel is closed (Windows says "invalid argument" for that)
             pass
 
-    def confirm(self, text: str, seconds: int = 15, also=None, stop=None) -> bool:
-        """Ask and wait. `also()` may return True/False from another channel (voice).
+    def confirm(self, text: str, seconds: int = 15, also=None, stop=None, **buttons) -> bool:
+        """Ask and wait. `also()` may return True/False from another channel (voice). buttons: yes="Send it", no="Don't send".
         No answer in time = None: nothing is done, but it is not told as a no."""
         self.n += 1
         cid = self.n
-        self.send(confirm={"id": cid, "text": text, "seconds": seconds})
+        self.send(confirm={"id": cid, "text": text, "seconds": seconds, **buttons})
         t0 = time.time()
         while time.time() - t0 < seconds + 2:
             if cid in self.answers:
                 a = self.answers[cid]
+                if a.get("elsewhere"):
+                    self.send(confirm_done=cid)
                 return None if a.get("why") == "timeout" and not a.get("ok") else bool(a["ok"])
             if stop is not None and stop.is_set():
                 break
@@ -1531,6 +1612,10 @@ class Overlay:
             time.sleep(0.05)
         self.send(confirm_done=cid)
         return False if stop is not None and stop.is_set() else None
+
+    def answered_elsewhere(self, cid: int, ok: bool) -> bool:
+        """The phone has answered the question the island shows. False: somebody was faster."""
+        return self.answers.setdefault(cid, mine := {"ok": ok, "elsewhere": True}) is mine
 
     def close(self):
         self.send(quit=True)

@@ -1,6 +1,9 @@
 """Backend interface shared by the real desktop (Wayland portals) and the sandbox (X11)."""
 from __future__ import annotations
 
+import time
+from statistics import median
+
 # Linux evdev key codes (input-event-codes.h); layout-dependent for symbols, so text goes
 # through keysyms or the US map below only for plain ASCII.
 KEYCODES = {
@@ -14,6 +17,7 @@ KEYCODES = {
     "f9": 67, "f10": 68, "f11": 87, "f12": 88, "home": 102, "up": 103, "pageup": 104,
     "page_up": 104, "left": 105, "right": 106, "end": 107, "down": 108, "pagedown": 109,
     "page_down": 109, "insert": 110, "delete": 111, "super": 125, "meta": 125, "menu": 127,
+    "volumemute": 113, "volumedown": 114, "volumeup": 115, "medianext": 163, "playpause": 164, "mediaprevious": 165,
 }
 SHIFTED = {"!": "1", "@": "2", "#": "3", "$": "4", "%": "5", "^": "6", "&": "7", "*": "8",
            "(": "9", ")": "0", "_": "-", "+": "=", "{": "[", "}": "]", ":": ";", '"': "'",
@@ -25,7 +29,8 @@ XNAMES = {"esc": "Escape", "escape": "Escape", "return": "Return", "enter": "Ret
           "shift": "shift", "alt": "alt", "super": "super", "meta": "super", "space": "space",
           "home": "Home", "end": "End", "pageup": "Prior", "page_up": "Prior", "pagedown": "Next",
           "page_down": "Next", "up": "Up", "down": "Down", "left": "Left", "right": "Right",
-          "insert": "Insert", "menu": "Menu", **{f"f{i}": f"F{i}" for i in range(1, 13)}}
+          "insert": "Insert", "menu": "Menu", "volumemute": "XF86AudioMute", "volumedown": "XF86AudioLowerVolume", "volumeup": "XF86AudioRaiseVolume",
+          "medianext": "XF86AudioNext", "playpause": "XF86AudioPlay", "mediaprevious": "XF86AudioPrev", **{f"f{i}": f"F{i}" for i in range(1, 13)}}
 
 
 def keysym_for(ch: str) -> int:
@@ -58,15 +63,72 @@ def normalize_combo(combo: str) -> list[str]:
 MOUSE_SPEEDS = {"fast": (1, 0.0), "balanced": (12, 0.18), "deliberate": (30, 0.6)}
 
 
+class Late(ValueError):
+    """The click was for something that moves, and by now it is somewhere else."""
+
+
+class Film:
+    """with b.film() as f: f.next() is the next picture of the screen (aim.Still), or None if none came in time."""
+
+    def __init__(self, b):
+        self.b = b
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        pass
+
+    def next(self, timeout: float):
+        return self.b.still(True)
+
+    def waiting(self) -> bool:
+        """Is there a newer one already?"""
+        return False
+
+    def alive(self) -> bool:
+        """No new picture: does nothing move, or does the desktop hang?"""
+        return True
+
+
+LONGEST = 90.0             # what the screen shows while the model thinks is kept for so long at most, in seconds: a question may stay open for half an hour
+
+
+def _common(a, b) -> float:
+    """The area that two boxes have in common."""
+    return max(0, min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])) * max(0, min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1]))
+
+
 class Backend:
     name = "base"
+    hurry = 0.0            # the next move goes there at once, and a click there is made by then (time.monotonic) or not at all: what it is meant for does not stand still
+    way = None             # and that is how it goes on (lead.Way)
+    memory = None          # lead.Memory: what the screen showed since remember(), if this backend can tell
+    echoes: dict = {}      # program: how long its last clicks took to show, in seconds
     frame_size = (1280, 800)
     glide = MOUSE_SPEEDS["fast"]
+    on_ask = staticmethod(lambda text: None)       # start() waits for the user: the desktop asks them which screen to share
+    give_up = staticmethod(lambda: False)          # and start() need not go on: the user has closed OpenView
 
     def set_mouse_speed(self, speed: str | None):
         """deliberate, balanced or fast; anything else is fast."""
         self.glide = MOUSE_SPEEDS.get((speed or "fast").lower(), MOUSE_SPEEDS["fast"])
         return self
+
+    def lag(self) -> float:
+        """How long it takes from telling the mouse to click until a picture shows it, in seconds. So far ahead has to be aimed at something
+        that moves: a picture is just as old as a click is late. The last clicks in this program tell, on whatever they were."""
+        from ..lead import LEAD
+        e = self.echoes and self.echoes.get((self.active_window() or {}).get("cls") or "")
+        return float(median(e)) if e else LEAD
+
+    def aim(self, x, y) -> tuple:
+        """Right before the mouse goes to (x, y). What moves has gone a bit further since that was worked out: a slow disk under the
+        log is enough to be late."""
+        return self.hurry and self.way and self.way.at(time.monotonic() + self.lag()) or (x, y)
+
+    def remember(self, on: bool = True):
+        """From now on keep small copies of what the screen shows (self.memory), if this backend gets every picture of it."""
 
     def share_lost(self) -> str:
         """Does the picture of the screen no longer come? "stopped" (the user ended the share), "broken" or ""."""
@@ -77,6 +139,9 @@ class Backend:
 
     def glide_for(self, steps: int, duration: float) -> tuple[int, float]:
         """A move asked for without a path of its own glides at the chosen mouse speed."""
+        if self.hurry:
+            self.hurry = 0.0
+            return 1, 0.0
         return (steps, duration) if steps != 1 or duration else self.glide
 
     def start(self):
@@ -88,9 +153,52 @@ class Backend:
     def screen_size(self) -> tuple[int, int]:
         raise NotImplementedError
 
+    def monitors(self) -> list[tuple]:
+        """Every monitor as a box (x, y, w, h) on the screen."""
+        return [(0, 0, *self.screen_size())]
+
+    def monitor_of(self, box) -> tuple:
+        """The monitor that shows the largest part of this box."""
+        return max(self.monitors(), key=lambda m: _common(m, box))
+
+    def view(self) -> tuple:
+        """The part of the screen the model gets as a picture. With several monitors: those the window in front is on."""
+        ms = self.monitors()
+        if len(ms) < 2:
+            return (0, 0, *self.screen_size())
+        boxes = [b for b in self.focus_boxes() if b[2] > 0 and b[3] > 0]
+        on = [m for m in ms if any(_common(m, b) >= 0.1 * b[2] * b[3] for b in boxes)]
+        if not on:
+            at = self.pointer() or self.cursor()
+            on = [self.monitor_of((*at, 1, 1)) if at else ms[0]]
+        x, y = min(m[0] for m in on), min(m[1] for m in on)
+        return x, y, max(m[0] + m[2] for m in on) - x, max(m[1] + m[3] for m in on) - y
+
     def frame(self):
         """(numpy RGB frame at frame_size, timestamp)"""
         raise NotImplementedError
+
+    def still(self, fresh: bool = False):
+        """The screen in its full size (aim.Still): what frame() gave last was made from it, or (fresh) the newest one.
+        The check right before a click by position compares two of them."""
+        from ..aim import Still
+        return Still(self.frame()[0])
+
+    def film(self):
+        """The pictures as they come, one by one, for something that keeps moving (lead.py)."""
+        return Film(self)
+
+    def pointer_box(self) -> tuple | None:
+        """Where the mouse pointer covers the picture of the screen; None if it is not in the picture."""
+        return None
+
+    def cursor(self) -> tuple | None:
+        """Where the mouse points."""
+        return None
+
+    def pointer(self) -> tuple | None:
+        """Where to draw a pointer for the model, if the picture has none."""
+        return None
 
     def windows(self) -> list[dict]:
         return []
@@ -128,6 +236,10 @@ class Backend:
         fw, fh = self.frame_size
         W, H = self.screen_size()
         return fx * W / fw, fy * H / fh
+
+    def window_op(self, op: str, wid=None):
+        """close, minimize, maximize, restore or fullscreen (on, then off) for one window; desktop: all of them out of the way, then back."""
+        raise NotImplementedError
 
     def move(self, x, y, steps=1, duration=0.0): raise NotImplementedError
     def click(self, x, y, button="left", count=1, steps=1, duration=0.0): raise NotImplementedError

@@ -232,6 +232,23 @@ class RewindTest(unittest.TestCase):
         self.assertEqual(len(d.overlay.asked), asked + 1)
         self.assertFalse((d.docs / "new.txt").exists())
 
+    def test_a_client_changes_a_text_file_by_its_path_whatever_window_is_in_front(self):
+        d = desk(answer=True)                     # OpenView's own model is a small one here: the client knows about "path" all the same
+        f = d.docs / "list.txt"
+        f.write_text("milk\nbread\n")
+        self.c = Client(d)
+        r = self.c.call("execute_action", action={"action": "edit_text", "path": "~/Documents/list.txt", "old": "milk", "new": "oat milk"})
+        self.assertFalse(r["isError"], text(r))
+        self.assertEqual((f.read_text(), d.backend.did, len(d.overlay.asked)), ("oat milk\nbread\n", [], 1))        # the client's words are not the user's: asked
+        d.overlay.answer = False
+        r = self.c.call("execute_action", action={"action": "append_text", "path": "~/Documents/list.txt", "text": "eggs"})
+        self.assertTrue(r["isError"])
+        self.assertEqual(f.read_text(), "oat milk\nbread\n")
+        d.overlay.answer = True
+        sid = self.c.call("list_snapshots")["structuredContent"]["snapshots"][0]["session"]
+        self.c.call("rewind_task", session=sid)
+        self.assertEqual(f.read_text(), "milk\nbread\n")
+
     def test_a_task_started_by_a_client_can_be_undone(self):
         d = desk(script=[{"action": "write_file", "path": "~/Documents/plan.txt", "text": "the plan"}, {"action": "done", "summary": "written"}],
                  answer=True)

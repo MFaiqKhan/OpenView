@@ -50,7 +50,7 @@ def caption_of(d: dict) -> str | None:
         return "OpenView asks: " + " ".join(str(d["confirm"].get("text", "")).split())
     if d.get("say"):
         return "OpenView: " + " ".join(d["say"].split())
-    if d.get("state") in ("acting", "thinking", "done", "blocked", "paused") and d.get("text"):
+    if d.get("state") in ("acting", "thinking", "checking", "done", "blocked", "paused") and d.get("text"):
         return "OpenView: " + " ".join(str(d["text"]).split())
     return None
 

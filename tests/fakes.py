@@ -20,7 +20,7 @@ from tandem.backends.base import Backend  # noqa: E402
 
 if osp.WINDOWS:
     files._trash_windows = files._trash_xdg
-agent_mod.a11y.file_dialog = lambda pids=None: None  # no accessibility bus in these tests
+agent_mod.a11y.file_dialog = lambda pids=None, fresh=False: None  # no accessibility bus in these tests
 agent_mod.a11y.read_value = lambda el: el.value if el is not None else None
 
 
@@ -91,12 +91,13 @@ class FakeOverlay:
         self.release = threading.Event()
         if not hold:
             self.release.set()
-        self.on_stop = self.on_close = self.on_typed = self.on_typing = self.on_undo = None
+        self.on_stop = self.on_close = self.on_typed = self.on_typing = self.on_undo = self.on_changes = None
 
     def send(self, **d): self.sent.append(d)
 
-    def confirm(self, text, seconds=15, also=None, stop=None):
+    def confirm(self, text, seconds=15, also=None, stop=None, **buttons):
         self.asked.append(text)
+        self.buttons = buttons
         t0 = time.time()
         while time.time() - t0 < seconds:
             if also is not None and also() is not None:

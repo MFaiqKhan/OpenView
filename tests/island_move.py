@@ -1,5 +1,5 @@
 """Live test, inside a private headless KWin: the island can be dragged and keeps its place, lets clicks through
-around itself, goes round the screen with the move key, shrinks while the user has the mouse, and its question
+around itself, goes round the screen with the move key, is only the eye and Stop while the user has the mouse, and its question
 card answers to the keyboard (Meta+Shift+Enter / Meta+Shift+Backspace through KWin's own shortcuts).
 Run: scripts/contained.sh -- .venv/bin/python tests/island_move.py"""
 import os
@@ -67,7 +67,7 @@ try:
     ov.ready.wait(5)
     ov.send(state="acting", text="working on it", busy=True)
     box = wait_for(lambda: b.overlay_boxes() and ov.layout.get("stop") and b.overlay_boxes()[0])
-    time.sleep(0.8)                                  # a new state makes it swell a little: let it settle
+    time.sleep(0.8)                                  # let it settle
     box = b.overlay_boxes()[0]
     x, y, w, h = box
     check("the island starts at the top middle", y < 40 and abs(x + w / 2 - W / 2) < 4, box)
@@ -125,14 +125,22 @@ try:
     check("a double click puts it back at the top middle", db[1] < 40 and abs(db[0] + db[2] / 2 - W / 2) < 4
           and not pos_file().exists(), f"{db} {pos_file().exists()}")
 
+    b.move(W // 2, H - 60)                            # the hand leaves the island
+    time.sleep(0.9)
     ov.send(state="thinking", text="Reading the page with the order form and the delivery dates for next week")
     time.sleep(1.0)
     wide = b.overlay_boxes()[0]
     ov.send(state="paused", text="You are using the mouse or keyboard, so I am holding still. I go on 2 s after you stop. To end the task: Stop.")
     time.sleep(1.0)
+    check("it says who has the mouse", "You have the mouse" in ov.layout.get("text", ""), ov.layout.get("text"))
+    only_eye = NARROW * ov.layout["eye"][2] / 28 + 2 * SHADOW + 4      # it grows with the desktop's font: the eye is 28 px at the usual size
+    wait_for(lambda: b.overlay_boxes()[0][2] <= only_eye, 12)      # (a busy computer draws the closing slowly)
     small = b.overlay_boxes()[0]
-    check("while the user has the mouse it is a small pill", small[2] <= NARROW + 2 * SHADOW + 4 and small[2] < wide[2],
-          f"{wide} -> {small}")
+    check("and is only the eye then", small[2] <= only_eye and small[2] < wide[2], f"{wide} -> {small}")
+    ov.send(busy=True)
+    time.sleep(0.6)
+    check("with Stop beside it while a task runs", ov.layout.get("stop") and b.overlay_boxes()[0][2] <= 160, f"{b.overlay_boxes()[0]} {ov.layout.get('stop')}")
+    ov.send(busy=False)
     ov.send(state="thinking", text="You let go. Waiting for the model's answer.")
     time.sleep(1.0)
     check("and grows again when OpenView goes on", b.overlay_boxes()[0][2] > small[2], b.overlay_boxes()[0])
@@ -154,7 +162,9 @@ try:
     time.sleep(1.2)
     q = b.overlay_boxes()[0]
     b.drag(q[0] + SHADOW + 40, q[1] + q[3] // 2, q[0] + SHADOW + 40 + 200, q[1] + q[3] // 2 + 60)
-    time.sleep(1.5)
+    time.sleep(0.5)
+    b.move(W // 2, H - 60)
+    time.sleep(1.2)
     home = middle()
     ov.send(state="acting", text="typing the address", busy=True)
     time.sleep(0.8)
@@ -204,7 +214,37 @@ try:
         time.sleep(1.0)
         b.key(keys)
         th.join(5)
-        check(f"{keys} answers the question ({'Do it' if want else 'Cancel'})", res.get("ok") is want, res)
+        check(f"{keys} answers the question ({'yes' if want else 'no'})", res.get("ok") is want, res)
+
+    # a question: the buttons say what they do, and the ring stays on what it is about
+    ov.send(aim={"box": [300, 400, 160, 48], "label": "Click Send?", "hold": True})
+    res = {}
+    th = threading.Thread(target=lambda: res.update(ok=ov.confirm("click button 'Send'\nThis sends the letter to anna@example.com. Should I?", 10, yes="Send it", no="Don't send")))
+    th.start()
+    wait_for(lambda: ov.layout.get("yes"), 3)
+    time.sleep(0.6)
+    vision.save_png(b.frame()[0], sb.dir / "question.png")
+    lay = ov.layout
+    check("the question and its buttons in plain words", (lay.get("question"), lay.get("yes_text"), lay.get("no_text")) == ("Click “Send”?", "Send it", "Don't send"), lay)
+    bx, nb_ = b.overlay_boxes()[0], lay["no"]
+    b.click(bx[0] + nb_[0] + nb_[2] // 2, bx[1] + nb_[1] + nb_[3] // 2)
+    th.join(5)
+    check("its No button says no", res.get("ok") is False, res)
+    b.move(W // 2, H - 60)
+    time.sleep(1.2)
+
+    # the microphone switch, and the eye that closes with it
+    heard = []
+    ov.on_mic = heard.append
+    ov.send(state="idle", text="", mic=True)
+    time.sleep(0.5)
+    bx = b.overlay_boxes()[0]
+    b.move(bx[0] + bx[2] // 2, bx[1] + bx[3] // 2)
+    mb = wait_for(lambda: ov.layout.get("mic"), 3)
+    time.sleep(0.7)
+    bx, mb = b.overlay_boxes()[0], ov.layout.get("mic")
+    b.click(bx[0] + mb[0] + mb[2] // 2, bx[1] + mb[1] + mb[3] // 2)
+    check("the microphone switch works", wait_for(lambda: heard, 3) == [False] and wait_for(lambda: ov.layout.get("mic_on") is False, 3), f"{heard} {ov.layout.get('info')}")
 
     # the gear and the right-click menu
     ov.send(state="idle", text="")
@@ -228,15 +268,22 @@ try:
         check("a right click on the island opens the menu", bool(opened), ov.layout)
         b.click(W // 2, H - 60)
         wait_for(lambda: ov.layout.get("menu_open") is False, 3)
-    ov.send(pick="dark")
+    ov.send(**{"color-scheme": 1})                    # (the test desktop says "light" itself, 23 December 2026)
+    check("without a choice it looks like the desktop", wait_for(lambda: ov.layout.get("theme") == "dark", 3), ov.layout.get("theme"))
+    ov.send(**{"color-scheme": 2})
+    check("and follows it", wait_for(lambda: ov.layout.get("theme") == "light", 3), ov.layout.get("theme"))
+    ov.send(**{"color-scheme": 1})
+    ov.send(pick="light")
     time.sleep(0.6)
-    check("the menu's Dark look switches the theme and saves it", ov.layout.get("theme") == "dark"
-          and '"island_theme": "dark"' in (Path(os.environ["XDG_CONFIG_HOME"]) / "tandem/settings.json").read_text(), ov.layout.get("theme"))
+    check("the menu's Light look switches the theme and saves it", ov.layout.get("theme") == "light"
+          and '"island_theme": "light"' in (Path(os.environ["XDG_CONFIG_HOME"]) / "tandem/settings.json").read_text(), ov.layout.get("theme"))
     ov.close()
     b.stop()
 finally:
     sb.stop()
 import shutil  # noqa: E402
-shutil.copy(sb.dir / "timer.png", Path(__file__).resolve().parent.parent / "eval/results/scratch/island-timer.png") if (sb.dir / "timer.png").exists() else None
+for name in ("timer", "question", "done-long"):
+    if (sb.dir / f"{name}.png").exists():
+        shutil.copy(sb.dir / f"{name}.png", Path(__file__).resolve().parent.parent / f"eval/results/scratch/island-{name}.png")
 print(f"{sum(ok)}/{len(ok)} passed", flush=True)
 sys.exit(0 if all(ok) else 1)

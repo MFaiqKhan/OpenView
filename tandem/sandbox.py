@@ -36,7 +36,12 @@ ALIASES = {
 CHROME_FLAGS = ["--no-first-run", "--no-default-browser-check", "--force-renderer-accessibility", "--password-store=basic",
                 "--disable-sync", "--ozone-platform=wayland", "--new-window", "--hide-crash-restore-bubble",
                 "--start-maximized"]   # a page laid out for a big screen (a game board, a form) is seen whole
+# Programs in a test desktop draw without the graphics card. On 22 December 2026 three desktops with a browser each, next to a game,
+# used up the card's address space, and the whole computer froze.
+SOFTWARE = {"LIBGL_ALWAYS_SOFTWARE": "1", "__GLX_VENDOR_LIBRARY_NAME": "mesa", "__EGL_VENDOR_LIBRARY_FILENAMES": "/usr/share/glvnd/egl_vendor.d/50_mesa.json",
+            "MOZ_WEBRENDER_SOFTWARE": "1"}
 FIREFOX_PREFS = """
+user_pref("gfx.webrender.software", true);
 user_pref("browser.aboutwelcome.enabled", false);
 user_pref("browser.shell.checkDefaultBrowser", false);
 user_pref("browser.startup.homepage_override.mstone", "ignore");
@@ -90,13 +95,15 @@ def wall_gap() -> str:
 
 class Sandbox:
     def __init__(self, name: str = "s47", display: int = 47, base: Path | None = None, kind: str = "x11",
-                 size: tuple[int, int] = (1280, 800)):
+                 size: tuple[int, int] = (1280, 800), screens: int = 1):
         self.kind = kind          # x11: fast, used for the evaluation; wayland: tests the real-desktop backend
         self.size = size
+        self.screens = screens    # wayland only: that many monitors side by side
         self.name = name
         self.display = display
         self.dir = Path(base or DATA / "sbx" / name)
         self.proc: subprocess.Popen | None = None
+        self.apps: list[subprocess.Popen] = []
         self.env: dict[str, str] = {}
 
     @property
@@ -119,10 +126,10 @@ class Sandbox:
             raise RuntimeError(f"display :{self.display} already in use")
         self._prepare_home()
         clean = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY",
-                                                                   "DBUS_SESSION_BUS_ADDRESS")}
+                                                                   "DBUS_SESSION_BUS_ADDRESS") and SOFTWARE.get(k) != v}     # the window manager itself needs the card to share its screen
         script = "scripts/sandbox.sh" if self.kind == "x11" else "scripts/wayland_sandbox.sh"
         self.proc = subprocess.Popen(["dbus-run-session", "--", str(ROOT / script), str(self.dir),
-                                      str(self.display), *map(str, self.size)],
+                                      str(self.display), *map(str, self.size), *([str(self.screens)] if self.kind == "wayland" else [])],
                                      env=clean, stdout=open(self.dir / "sandbox.out", "w"),
                                      stderr=subprocess.STDOUT, start_new_session=True)
         (self.dir / "pid").write_text(str(self.proc.pid))
@@ -171,6 +178,7 @@ class Sandbox:
     def app_env(self, toolkit: str) -> dict[str, str]:
         env = {k: v for k, v in os.environ.items() if k not in ("WAYLAND_DISPLAY", "NO_AT_BRIDGE")}
         env.update(self.env)
+        env.update(SOFTWARE)
         env.update({"XDG_CONFIG_HOME": str(self.home / ".config"), "XDG_DATA_HOME": str(self.home / ".local/share"),
                     "XDG_CACHE_HOME": str(self.home / ".cache"), "XDG_SESSION_TYPE": "x11"})
         if self.kind == "wayland":
@@ -193,18 +201,26 @@ class Sandbox:
         argv, tk = APPS[key]
         argv = list(argv)
         if key == "firefox":
-            argv += ["--profile", str(self.home / ".tandem-firefox"), "--new-window"]
+            argv += ["--profile", str(self.home / ".tandem-firefox"), *(["--new-window"] if len(args) < 2 else [])]
             args = args or ("about:blank",)
         elif key == "chrome":
-            argv += [f"--user-data-dir={self.home / '.tandem-chrome'}", *CHROME_FLAGS]
+            argv += [f"--user-data-dir={self.home / '.tandem-chrome'}", *CHROME_FLAGS, "--disable-gpu"]
         log = open(self.dir / f"{key}.log", "a")
-        return subprocess.Popen(argv + list(args), env=self.app_env(tk), cwd=self.home,
-                                stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        self.apps.append(subprocess.Popen(argv + list(args), env=self.app_env(tk), cwd=self.home,
+                                          stdout=log, stderr=subprocess.STDOUT, start_new_session=True))
+        return self.apps[-1]
 
     def run(self, argv: list[str], toolkit="plain", **kw):
         return subprocess.run(argv, env=self.app_env(toolkit), cwd=self.home, **kw)
 
     def stop(self):
+        for p in self.apps:             # the programs first: a browser that loses its screen crashes, and the user gets a notice about it
+            if p.poll() is None:
+                p.terminate()
+        t0 = time.time()
+        while time.time() - t0 < 2 and any(p.poll() is None for p in self.apps):
+            time.sleep(0.02)
+        self.apps.clear()
         pidf = self.dir / "pid"
         if pidf.exists():
             try:

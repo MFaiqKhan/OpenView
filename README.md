@@ -73,6 +73,8 @@ Rather type? Point at the island and press ⌨. No model yet? Choose **Skip for 
 | <img src="docs/media/undo.gif" width="420"> | **Undo the whole task.** "Undo that" puts every changed file back from a snapshot. |
 | <img src="docs/media/phone.gif" width="420"> | **From your phone.** Talk or type a task, watch the screen, answer its questions, undo, and lock or unlock your PC with a PIN, over your own Wi-Fi. [Full video](docs/media/openview-phone.mp4) (phone simulated with Chrome at phone size; the unlock was also tested on a real KDE lock screen). |
 
+Also by voice or typed, without a model: timers and reminders ("remind me at five to call the bank"), "tell me when it says finished", and "what did you change?", which shows every changed line and puts back one file or all.
+
 ## OpenView vs Skydive and the open-source alternatives
 
 Skydive showed what voice computer use can feel like. It runs on macOS and Windows with OpenAI's models only. DeskDive, Freefall and Opensky are open-source alternatives, each with its own strengths. OpenView's focus is safety you can check: published accuracy and attack scores, undo of a whole task, and windows the model never sees.
@@ -86,6 +88,7 @@ Skydive showed what voice computer use can feel like. It runs on macOS and Windo
 | Hide apps and windows | Any app or window; password fields always | No: it sees what you see | Not in its README | `--exclude-app` (macOS) | Not in its README |
 | Kept by the provider | Nothing with a local model. Cloud: what your model service keeps | No pictures or audio. Transcript, screen summary and action record if a safety check flags a concern | Your model service's terms | Your model service's terms | Your model service's terms |
 | Tools beyond mouse and keyboard | Moves, copies, renames and writes files directly; spreadsheet cells by name; terminal commands (file-changing ones need a yes) | On-screen drawings and notes; no shell or file tools documented | MCP tools; local ACP | MCP server | Saved workflows of local commands |
+| If the screen moves while the model thinks | Looks again right before the click: finds the thing in the new picture, follows it while it moves and aims ahead. On a test page where every button moves, a real model hit 48 of 48 with it and 4 of 48 without ([how it works, and what failed](docs/research/click-check.md)) | Nothing found in its launch post or help page. It sees live video, so it reacts sooner | Not in its README | A fast model says whether the plan is out of date | "Checks the same spot again before clicking" on supported connections |
 | Asks before risky steps | Paying, sending, deleting for good, passwords, file-changing commands, private text to a web page. Answer by voice, keys, button or phone | Pauses a few seconds before e.g. sending a message or deleting files for good | A local Confirm click that MCP clients cannot give; refuses on native Wayland, where it cannot tell a real click | Sends, deletes, purchases, payments, credentials | Sends, purchases, deletes, moves, recordings |
 | Undo a whole task | ✅ from a snapshot of the folders you protect | Not announced | Not in its README | Not in its README | Not in its README |
 | Published task accuracy | OSWorld-Verified 0.74 mean, 175 of 250 fully right (second run, after fixes; first run 0.66) | OSWorld 2.1: accuracy "similar" to its older computer use, no score | Latency numbers; no OSWorld score in its README | Latency numbers; no OSWorld score in its README | Latency numbers; no OSWorld score in its README |
@@ -96,13 +99,13 @@ Skydive showed what voice computer use can feel like. It runs on macOS and Windo
 | Installers | `scripts/install.sh` (Linux), `start-windows.bat` (Windows); none signed | In the ChatGPT desktop app | Release archives with SHA256SUMS; Windows not signed | DMG and MSI (not signed), AppImage | Signed Mac (notarised) and Windows installers, AppImage |
 | Phone remote | ✅ over your own Wi-Fi, nothing to install; unlocks a locked Linux PC with a PIN (tested with a simulated phone) | ❌ | Not in its README | Not in its README | Not in its README |
 
-Checked on 20 December 2026 against OpenAI's [launch post](https://openai.com/index/meet-skydive/) and [help page](https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows), and the READMEs of [DeskDive](https://github.com/lymvista/DeskDive) (v0.4.1), [Freefall](https://github.com/walidboulanouar/freefall) (v0.3.0) and [Opensky](https://github.com/saadkamal/opensky) (v0.9.6). "Not in its README" means we did not find it there, not that the project lacks it. Corrections are welcome as issues.
+Checked on 20 December 2026 against OpenAI's [launch post](https://openai.com/index/meet-skydive/) and [help page](https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows), and the READMEs of [DeskDive](https://github.com/lymvista/DeskDive) (v0.4.1), [Freefall](https://github.com/walidboulanouar/freefall) (v0.3.0) and [Opensky](https://github.com/saadkamal/opensky) (v0.9.6). The row about a moving screen was checked on 22 December 2026 (DeskDive v0.4.2, Opensky v0.9.9). "Not in its README" means we did not find it there, not that the project lacks it. Corrections are welcome as issues. [DiveMakeup](https://github.com/web-casa/divemakeup), another open-source alternative, also lists an undo journal and spending limits in its README (read on 23 December 2026).
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    A["🎙️ You speak<br>(Whisper, on your computer)"] --> B["Agent loop"]
+    A["🎙️ You speak<br>(turned into text<br>on your computer)"] --> B["Agent loop"]
     B --> C["Model<br>local or cloud"]
     C --> B
     B --> D{"Safety gate<br>did you ask for this?<br>can it be undone?"}
@@ -140,6 +143,17 @@ The first four tests ran each task once, on code frozen before the run, on tasks
 | OSWorld-Verified, the 251 tasks that need no internet (250 could be graded) | **175 of 250** fully right, mean score **0.74** (second run, after fixing what the first run showed; first run 0.66) |
 
 **These scores are a floor, not a ceiling.** Every number above came from a free model (DeepSeek V4.1 Flash) that gets one still screenshot plus the screen-reader text per step. Skydive streams live video to OpenAI's GPT-6.1 Terra. OpenView is not tied to one model: plug in a stronger one and it can only see more.
+
+### Clicking things that move
+
+A model needs seconds to answer, and meanwhile the page can move. OpenView follows the thing in the pictures it kept, and aims at where it will be. Tests registered in advance, on [a page of moving buttons](bench/moving_test.html) that any agent can play:
+
+| Same model, same page | clicks go where the model pointed | with OpenView's aiming |
+|---|---|---|
+| DeepSeek V4.1 Flash, still pictures | 4 of 48 | **48 of 48** |
+| Gemini Live, watches video | 0 of 24 | **23 of 24** |
+
+On 33 real websites that changed between two looks, none of its 607 clicks landed on something else; without the check it was 690 of 1,098. When it is not sure it does not click, and the model looks again. We could not run Skydive on this page. [How it works, every test and the failed ones](docs/research/click-check.md).
 
 ### Live mode: the model watches the screen as video
 

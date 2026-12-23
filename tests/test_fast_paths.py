@@ -17,6 +17,7 @@ from fakes import TMP, FakeBackend, FakeBrain, FakeOverlay, NoCalls, el, home_wi
 from tandem import background, echo, router, voice  # noqa: E402
 from tandem.agent import Agent, Options  # noqa: E402
 from tandem.session import Session  # noqa: E402
+from tandem.speech import Heard, Word  # noqa: E402
 from tandem.voice import CHUNK, Listener, Mic, Speech  # noqa: E402
 
 
@@ -67,8 +68,8 @@ class FakeVAD:
 class FakeSTT:
     def __init__(self, text): self.text = text
 
-    def transcribe(self, audio, **kw):
-        return [types.SimpleNamespace(text=self.text, no_speech_prob=0.0)], None
+    def hear(self, audio, name=True):
+        return Heard(self.text, words=[Word(w, 0.9, 0.0) for w in self.text.split()])
 
 
 class ListMic(Mic):

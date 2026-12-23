@@ -2,7 +2,7 @@
 
 It opens its own windows on the desktop you are looking at, uses the mouse and the keyboard for about two
 minutes, and works only in a new folder of its own. Do not touch the mouse meanwhile.
-Run: .venv\\Scripts\\python tests\\windows_desktop.py [folder for pictures] [--only editor,panel,web,files]"""
+Run: .venv\\Scripts\\python tests\\windows_desktop.py [folder for pictures] [--only editor,panel,web,files,moving]"""
 import ctypes
 import http.server
 import os
@@ -29,12 +29,14 @@ from tandem.agent import Agent, Options  # noqa: E402
 from tandem.backends.windows import WindowsDesktop  # noqa: E402
 from tandem.launcher import DATA, DesktopLauncher, find_program  # noqa: E402
 
-args = [a for a in sys.argv[1:] if not a.startswith("--")]
+args, only = sys.argv[1:], ["editor", "panel", "web", "files", "moving"]
+if "--only" in args:
+    at = args.index("--only")
+    only = args[at + 1].split(",")
+    del args[at:at + 2]
 shots = Path(args[0]) if args else None
 if shots:
     shots.mkdir(parents=True, exist_ok=True)
-only = sys.argv[sys.argv.index("--only") + 1].split(",") if "--only" in sys.argv else ["editor", "panel", "web", "files"]
-args = [a for a in args if a not in ",".join(only)]
 HOME = osp.slashes(str(BASE / "home"))
 for d in ("Documents", "Downloads"):
     os.makedirs(f"{HOME}/{d}")
@@ -185,7 +187,7 @@ def panel():
         win32.user32.SetWindowDisplayAffinity(next(h for h in win32.top_windows() if win32.pid_of(h) == o.p.pid and win32.user32.IsWindowVisible(h)), 0)
         ImageGrab.grab((x - 10, y - 10, x + w + 10, y + h + 10)).save(shots / "win-panel.png")
     def press(name):
-        if name in ("gear", "close"):                      # these show only while the pointer is on the island
+        if name in ("gear", "close", "mic", "type"):       # these show only while the pointer is on the island
             bx, by, bw, bh = b.overlay_boxes()[0]
             b.move(bx + bw // 2, by + bh // 2)
             until(lambda: o.layout.get(name), 4)
@@ -204,9 +206,10 @@ def panel():
     press("yes")
     check("a click on Do it answers yes", until(lambda: answer, 4) == [True], str(answer))
     check("the question did not take the keyboard", front() == before, front())
-    time.sleep(0.5)
+    b.move(100, 700)                       # the pointer leaves the island: its row with the small controls goes
+    time.sleep(1.2)
     x, y, w, h = b.overlay_boxes()[0]
-    long = "click button 'Place order'\nSpends money or makes a binding order.\nFilled in: Product: Wall paint, matt; Colour: Forest green; Tin: 5 litres; Number of tins: 2; Delivery: Saturday 19 December; Name: Ann Lee; Street: Sea Road 5, Bergen. Should I?"
+    long = "click button 'Place order'\nSpends money or makes a binding order.\nThe order: Product: Wall paint, matt; Colour: Forest green; Tin: 5 litres; Number of tins: 2; Delivery: Saturday 19 December; Name: Ann Lee; Street: Sea Road 5, Bergen. Should I?"
     t = threading.Thread(target=lambda: o.confirm(long, 3), daemon=True)
     t.start()
     time.sleep(0.8)
@@ -216,6 +219,19 @@ def panel():
     time.sleep(1.0)
     back = b.overlay_boxes()[0]
     check("a long question gets the room it needs, and gives it back", tall[3] > h + 30 and tall[1] == y and back[3] == h, f"{h} {tall} {back}")
+    o.send(aim={"box": [300, 300, 120, 40], "label": "Click Save"})
+    time.sleep(0.5)
+    shot("aim")
+    boards = lambda: [h for h in win32.top_windows() if win32.title_of(h) == "OpenView board" and win32.user32.IsWindowVisible(h)]      # noqa: E731
+    check("the ring around a target shows", len(boards()) == 1 and front() == before)
+    o.send(aim=None, state="done", text="Done", busy=False)
+    check("and goes with the line around the screen", until(lambda: not boards(), 3), str(boards()))
+    heard = []
+    o.on_mic = heard.append
+    o.send(mic=True)
+    press("mic")
+    check("the microphone switch turns it off", until(lambda: heard, 4) == [False] and until(lambda: o.layout.get("mic_on") is False, 3), f"{heard} {o.layout}")
+    shot("open")
     press("gear")
     check("the gear opens the menu", until(lambda: o.layout.get("menu_open"), 4) is True, str(o.layout))
     b.key("Escape")
@@ -336,12 +352,52 @@ def files():
     check("undo puts files back", (docs / "keep.txt").read_text() == "one" and (docs / "gone.txt").read_text() == "two" and not (docs / "new.txt").exists() and not (docs / "sub/gone.txt").exists(), str(said))
 
 
+def moving():
+    """Cards that slide by, all with the same button. The model points at one and thinks for a second: that one is hit, wherever it is by then."""
+    import shopwindow as shop
+    log, speed = BASE / "shop.txt", 120.0
+    p = subprocess.Popen([sys.executable, shop.__file__, str(log), str(speed)])
+    try:
+        until(lambda: log.exists() and log.read_text() and any("Shop window" in w["title"] for w in b.windows()), 20)
+        time.sleep(1.0)
+        until(lambda: b.focus_window("Shop window") and "Shop window" in front(), 10)       # what was open before may have come back to the front
+        t0, a, W, H = float(log.read_text().split()[0]), agent("buy the right one"), *b.screen_size()
+        a._blind_guess = lambda *k: False
+        w = next(w for w in b.windows() if "Shop window" in w["title"])["box"]
+        ox, oy = w[0] + (w[2] - shop.W) // 2, w[1] + w[3] - shop.H - (w[2] - shop.W) // 2          # the frame is as wide at the sides as below
+        got, i = [], 0
+        for i in range(8):
+            b.click(ox + 100, oy + 28)                     # an ordinary click on something that stands still: from it OpenView learns how long a click takes
+            time.sleep(0.6)
+            b.frame()
+            a._front, a._still = a._front_id(), a._take_still()
+            b.remember()
+            t = time.time() - t0
+            k = next(k for k in range(3 * i, 3 * i + 10) if 80 < shop.button(k % 10, t, speed)[0] < shop.W - 130 - 1.8 * speed)
+            l, u, r, d = shop.button(k % 10, t, speed)
+            time.sleep(1.0)
+            before = len(log.read_text().split())
+            try:
+                said = a.execute({"action": "click", "thought": "", "x": (ox + (l + r) / 2) / W * 1000, "y": (oy + (u + d) / 2) / H * 1000})
+            except ValueError as e:
+                said = str(e)
+            time.sleep(0.4)
+            new = log.read_text().split()[before:]
+            got.append("right" if new == [shop.NAMES[k % 10]] else f"{shop.NAMES[k % 10]}: hit {new}, {said[:120]}")
+        b.remember(False)
+        shot("moving")
+        print("   front", front(), "| lag", {k: [round(q, 3) for q in v] for k, v in b.echoes.items()})
+        check("the button that was pointed at is hit although it slides away", got.count("right") >= 7 and not any("hit [" in g and "hit []" not in g for g in got), str(got))
+    finally:
+        p.kill()
+
+
 b = WindowsDesktop(stop_shortcut="Meta+Shift+Esc").start()
 launch = DesktopLauncher(log=BASE / "apps.log")
 try:
     W, H = b.screen_size()
     f, _ = b.frame()
-    check("screen and picture", f.shape == (b.frame_size[1], b.frame_size[0], 3) and f.std() > 0, f"{W}x{H} -> {f.shape}")
+    check("the picture has the size of the screen", f.shape == (b.frame_size[1], b.frame_size[0], 3), f"{W}x{H} -> {f.shape}")
     check("not locked", not b.locked())
     check("the stop key is registered", bool(b.stop_key), b.stop_key)
     t0 = time.time()
@@ -352,7 +408,9 @@ try:
     check("its own moves do not look like the user's", not b.user_moved_since(t0))
     for part in only:
         try:
-            {"editor": editor, "panel": panel, "web": web, "files": files}[part]()
+            {"editor": editor, "panel": panel, "web": web, "files": files, "moving": moving}[part]()
+            if part in ("editor", "web", "moving"):
+                check(f"the picture shows what is open ({part})", b.frame()[0].std() > 0)          # an empty desktop can be all black
         except Exception:  # noqa: BLE001
             check(f"{part} runs to the end", False, traceback.format_exc()[-700:].replace("\n", " | "))
             traceback.print_exc(file=sys.stdout)

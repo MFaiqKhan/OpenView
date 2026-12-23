@@ -156,9 +156,6 @@ class X11Sandbox(Backend):
             moved += (nw, nh, nx, ny) != (w, h, x, y)
         return moved
 
-    def focus_window_at(self, x, y):
-        self._xdo("mousemove", x, y, "click", 1)
-
     def raise_window(self, name_substring: str) -> bool:
         out = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", name_substring],
                              env=self.env, capture_output=True, text=True).stdout.split()

@@ -15,6 +15,12 @@ def slashes(p):
     return p.replace("\\", "/") if isinstance(p, str) else p
 
 
+def shown(name: str) -> str:
+    """A file name as it can be shown and written down. An old zip can hold names that are not UTF-8, and a name can hold signs that
+    steer a terminal or turn the reading direction."""
+    return re.sub("[\x00-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069\ud800-\udfff]", "\ufffd", name)
+
+
 class _Path:
     def __getattr__(self, name):
         f = getattr(_os.path, name)
@@ -67,6 +73,24 @@ def known_folders() -> dict[str, str]:
             if real.lower() != f"{slashes(_os.path.expanduser('~'))}/{name}".lower():
                 out[name] = real
         ctypes.windll.ole32.CoTaskMemFree(buf)
+    return out
+
+
+def user_dirs(home: str) -> list[str]:
+    """The user's own folders under Linux, as the desktop calls them: "Téléchargements", "Dokumente". Not the home folder itself, which stands there for a folder that was switched off."""
+    if WINDOWS:
+        return []
+    out = []
+    for conf in dict.fromkeys((_os.path.join(_os.environ.get("XDG_CONFIG_HOME") or _os.path.join(home, ".config"), "user-dirs.dirs"), _os.path.join(home, ".config", "user-dirs.dirs"))):
+        try:
+            with open(conf, encoding="utf-8", errors="surrogateescape") as f:
+                text = f.read(20_000)
+        except OSError:
+            continue
+        for m in re.finditer(r'^\s*XDG_\w+_DIR\s*=\s*"([^"\n]+)"', text, re.M):
+            p = _os.path.normpath(m.group(1).replace("${HOME}", home).replace("$HOME", home))
+            if _os.path.isabs(p) and p != _os.path.normpath(home) and p != "/" and p not in out:
+                out.append(p)
     return out
 
 

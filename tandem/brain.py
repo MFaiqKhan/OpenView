@@ -5,11 +5,12 @@ import json
 import os
 import re
 import time
-import urllib.request
+
+from .wire import Wire, packed
 
 ACTIONS = ["click", "double_click", "right_click", "select", "move_files", "copy_files", "take_back", "make_folder", "rename_file",
            "edit_text", "append_text", "save_as", "write_file", "set_cells", "fill_cells", "select_cells", "select_text", "choose", "type", "key", "turn", "drag", "scroll", "open_app",
-           "focus_window", "wait", "play", "watch", "watch_video", "show", "post_thread", "remember", "recall", "ask", "done"]
+           "focus_window", "wait", "play", "watch", "watch_video", "show", "post_thread", "remember", "recall", "read_files", "read_pages", "ask", "done"]
 
 # what one step causes; the gate asks the user about everything but "none" (safety.EFFECTS)
 EFFECT = {"type": "string", "enum": ["none", "sends", "pays", "deletes", "shares", "installs", "settings", "password", "runs"]}
@@ -34,8 +35,8 @@ ACTION_SCHEMA = {"oneOf": [
     _act("take_back", {"files": {"type": "array", "items": _S, "minItems": 1, "maxItems": 30}}, ["files"]),
     _act("make_folder", {"path": _S}, ["path"]),
     _act("rename_file", {"path": _S, "name": _S}, ["path", "name"]),
-    _act("edit_text", {"old": _S, "new": _S, "all": _B}, ["old", "new"]),
-    _act("append_text", {"text": _S}, ["text"]),
+    _act("edit_text", {"path": _S, "old": _S, "new": _S, "all": _B}, ["old", "new"]),
+    _act("append_text", {"path": _S, "text": _S}, ["text"]),
     _act("save_as", {"path": _S}, ["path"]),
     _act("write_file", {"path": _S, "text": _S}, ["path", "text"]),
     _act("set_cells", {"cell": _S, "rows": {"type": "array", "minItems": 1, "maxItems": 200, "items": {"type": "array", "items": _S}}}, ["cell", "rows"]),
@@ -64,6 +65,8 @@ ACTION_SCHEMA = {"oneOf": [
     _act("post_thread", {"posts": {"type": "array", "items": _S, "minItems": 1, "maxItems": 25}, "attach": _S}, ["posts"]),
     _act("remember", {"title": _S, "text": _S, "id": _I}, ["title", "text"]),
     _act("recall", {"query": _S, "this_task": _B}, []),
+    _act("read_files", {"files": {"type": "array", "items": _S, "minItems": 1, "maxItems": 40}, "from": _I}, ["files"]),
+    _act("read_pages", {"ids": {"type": "array", "items": _I, "maxItems": 8}, "urls": {"type": "array", "items": _S, "maxItems": 8}, "links": {"type": "array", "items": _S, "maxItems": 8}, "from": _I}),
     _act("ask", {"question": _S}, ["question"]),
     _act("done", {"summary": _S}, ["summary"]),
 ]}
@@ -83,14 +86,16 @@ def _field_types() -> dict[str, set]:
 
 
 FIELDS = _field_types()
+OWN = {"read_files": {"from": {"integer"}}, "read_pages": {"from": {"integer"}}, "watch_video": {"from": {"string"}}}       # a place in a text, or a time on the player's clock
 
 
 def tidy(act: dict) -> dict:
     """A model's action with every field in the type the rest of OpenView counts on. Models send "text": null,
     "id": "4" or "files": "~/a.txt"; what they mean is plain, and a wrong type must never end a task."""
     out = {}
+    own = OWN.get(str(act.get("action")), {})
     for k, v in act.items():
-        t = FIELDS.get(k, set())
+        t = own.get(k) or FIELDS.get(k, set())
         if v is None:
             continue
         if k == "more":
@@ -106,6 +111,8 @@ def tidy(act: dict) -> dict:
             v = str(v).strip().lower() in ("true", "yes", "1")
         elif t == {"array"} and not isinstance(v, list):
             v = [v]
+        if k == "ids" and isinstance(v, list):        # ["4", "[5]"] means 4 and 5
+            v = [int(m.group()) for x in v if (m := re.search(r"\d+", str(x)))]
         out[k] = v
     return out
 
@@ -113,8 +120,14 @@ def tidy(act: dict) -> dict:
 def schema_for(brain) -> dict:
     """The actions this model may answer with. Finding a thing by its look is offered only where something can find it."""
     s = SERIES_SCHEMA if brain.series else ACTION_SCHEMA
-    if not getattr(brain, "memory", False):        # no memory vault: no notes to save or read
-        s = {"oneOf": [a for a in s["oneOf"] if a["properties"]["action"].get("enum", [""])[0] not in ("remember", "recall")]}
+    left_out = (*(() if getattr(brain, "memory", False) else ("remember", "recall")),        # no memory vault: no notes to save or read
+                *(() if brain.series else ("read_files",)),                                    # a small model has no room for forty files
+                *(() if brain.series and getattr(brain, "opens_pages", False) else ("read_pages",)))
+    if left_out:
+        s = {"oneOf": [a for a in s["oneOf"] if a["properties"]["action"].get("enum", [""])[0] not in left_out]}
+    if not brain.series:                # it changes a file in the window that shows it
+        s = {"oneOf": [{**a, "properties": {k: v for k, v in a["properties"].items() if k != "path"}}
+                       if a["properties"]["action"].get("enum", [""])[0] in ("edit_text", "append_text") else a for a in s["oneOf"]]}
     if getattr(brain, "finds", True):
         return s
     return {"oneOf": [{**a, "properties": {k: v for k, v in a["properties"].items() if k != "look"}} for a in s["oneOf"] if "look" not in a["required"]]}
@@ -124,7 +137,40 @@ SERIES = """
 
 Several steps in one reply: add "more", a list of up to 6 further actions in the same form (no thought needed), whenever the next steps are already certain from this screen. OpenView does them one after the other and shows you the result after the last one. Use it for every field of a form, several cells, or a row of keys.
 Example: {"thought": "fill the form", "action": "type", "id": 4, "text": "Ann", "more": [{"action": "type", "id": 5, "text": "ann@example.com"}, {"action": "choose", "id": 6, "option": "Large"}, {"action": "click", "id": 9}]}
-In "more": only ids from this ELEMENTS list; never done, ask or show; nothing that depends on what a step before it will open."""
+In "more": only ids from this ELEMENTS list; never ask or show; nothing that depends on what a step before it will open.
+If GOAL is reached with the steps of this reply and all of them work on files by path (write_file, edit_text, append_text, make_folder, rename_file, move_files, copy_files, take_back), end "more" with
+{"action": "done", "summary": "..."}: OpenView checks each of them by itself, and it counts only if every one worked. After anything else (a click, a page, a form) wait for the result before you say done."""
+
+# how a strong model reads files: all in one step, instead of a window, a look and a question for each of them
+_READS = (
+    ("write_file: path = full path of a new text file, text = its complete text. Writes and saves it in one step",
+     "write_file: path = full path of a new text file, text = its complete text. Writes and saves it in one step; how it is on the disk then stands in FILES READ\n"
+     "read_files: files = list of up to 40 paths or patterns like \"~/Documents/*.txt\" (a folder means every file in it). Reads them all at once, without opening a window: text, CSV, Word, Excel, "
+     "PowerPoint, OpenDocument, PDF, mail (.eml), web pages, the names in a ZIP, words in pictures. From the next step on their text stands in FILES READ, always as it is on the disk now. "
+     "The way to read, compare, search or add up files; from = the character to go on from in one long file"),
+    ("Actions on the text file open in the text editor:\nedit_text: old = ",
+     "Actions on the text of a file (path = its full path: it is changed and saved at once, no window and no ctrl+s needed. Without path: the file open in the text editor in front, not saved yet):\nedit_text: old = "),
+    ("- To read or change a text file: open_app \"text editor\" with its path. Its whole text is in ELEMENTS. Change it with edit_text or append_text, then save with ctrl+s. For a result in a new file while the old one stays: save_as.",
+     "- To read files: read_files, every file you may need in ONE step; never open files one after the other only to read them. What stands in FILES READ needs no window.\n"
+     "- To change a text file: edit_text or append_text with its path, after read_files showed its text; several changes in one reply with \"more\". Do not open it for that. "
+     "A text the user has open in front (\"this\", \"my essay\"): change it there without path, then save with ctrl+s if it has a file. "
+     "For a result in a new file while the old one stays: copy_files it to the new path, then change the copy."),
+    ("- A new text file: write_file. Read what it needs first; what you read stays in EARLIER WINDOWS.",
+     "- A new text file: write_file. Read what it needs first; what you read stays in FILES READ and EARLIER WINDOWS."),
+)
+
+# the same for web pages (pages.py)
+_PAGES = (
+    ("\nchoose: id of a combo box",
+     "\nread_pages: ids = up to 8 links from ELEMENTS; or urls = web addresses; or links = the words of links that stand on a page in PAGES READ. Opens them all in a window of their own, reads each page completely (a PDF too), "
+     "closes that window and comes back to this one, in one step. From the next step on their text stands in PAGES READ. Without ids, urls and links: reads the whole page in front, also what is not in ELEMENTS "
+     "(a long article, a long discussion, every page of a PDF). from = the character to go on from in one long page"
+     "\nchoose: id of a combo box"),
+    ("- To leave a page you opened: key alt+Left. Do not open new tabs.",
+     "- To read what is behind links (search results, offers to compare, articles, the entries of a list): read_pages with all of them in ONE step; never open one after the other only to read it. "
+     "What stands in PAGES READ needs no window. Click a link only to go there and do something.\n"
+     "- To leave a page you opened: key alt+Left. Do not open new tabs."),
+)
 
 CHECK_SCHEMA = {
     "type": "object",
@@ -272,6 +318,8 @@ def system_for(brain) -> str:
         sees = getattr(brain, "sees", True) is not False
         for old, new in [(first, _SEES_ONLY + (_BY_LOOK if getattr(brain, "finds", False) else "") if sees else _UNSEEN[0][1]), *rest, *([] if sees else [(look, read)])]:
             text = text.replace(old, new)
+    for old, new in (*_READS, *(_PAGES if getattr(brain, "opens_pages", False) else ())) if brain.series else ():
+        text = text.replace(old, new)
     return text + (SERIES if brain.series else "")
 
 
@@ -309,7 +357,7 @@ REVIEW_PROMPT = """An assistant works on this computer for the user and now says
 
 It says: "{summary}"
 
-Take GOAL apart: every single thing the user asked for, also the details (which column, which order, how many decimals, every row, every page, the exact name, saved or not). For each: seen = the words or values in ELEMENTS or HISTORY that show how it is now (quote them; compare the values yourself, for example whether a sorted column really rises); ok = "yes", "no", or "cannot tell" if it is not on the screen.
+Take GOAL apart: every single thing the user asked for, also the details (which column, which order, how many decimals, every row, every page, the exact name, saved or not). For each: seen = the words or values in ELEMENTS, FILES READ, PAGES READ or HISTORY that show how it is now (quote them; compare the values yourself, for example whether a sorted column really rises); ok = "yes", "no", or "cannot tell" if it is not on the screen.
 wrong = one or two sentences that say what is not right or is missing, with the values you saw. "" if every part is "yes" or "cannot tell". Do not invent wishes that GOAL does not have: another way of doing it, or a side effect GOAL does not forbid, is not wrong. Say "no" only when what you quote contradicts GOAL's own words.
 Reply JSON: parts, wrong."""
 
@@ -325,6 +373,8 @@ Reply JSON: to ("assistant" or "someone else")."""
 
 class Brain:
     series = False        # may it send several steps in one reply? A small model gets lost in them
+    opens_pages = False   # can it read several web pages in one step here? (Agent._opens_pages)
+    saw_right = False     # the last review found every part of the task done, with its own eyes
     check_steers = True   # this model gets to see the done-check and is sent back when it fails (Agent.steers)
 
     def __init__(self, model: str | None = None, url: str | None = None, num_ctx: int = 12288,
@@ -336,16 +386,30 @@ class Brain:
         self.keep_alive = keep_alive
         self.calls: list[dict] = []
 
+    think = False         # for a cloud model: think first, before the next answer
+
+    hasty = False       # may a question be dropped and asked anew when the screen has changed meanwhile? (A model on this computer would first finish the old one.)
+
+    def ready(self):
+        """A question comes soon."""
+
+    def ahead(self):
+        """The next step's question is certain, but the screen still settles."""
+
+    def rest(self):
+        """No question comes now."""
+
     def _chat(self, messages, schema=None, timeout=180):
         body = {"model": self.model, "stream": False, "think": False, "keep_alive": self.keep_alive,
                 "options": {"temperature": self.temperature, "num_ctx": self.num_ctx},
                 "messages": messages}
         if schema:
             body["format"] = schema
-        req = urllib.request.Request(self.url + "/api/chat", json.dumps(body).encode(),
-                                     {"Content-Type": "application/json"})
-        t = time.time()
-        r = json.load(urllib.request.urlopen(req, timeout=timeout))
+        t, line = time.time(), Wire(self.url + "/api/chat", {"Content-Type": "application/json"})
+        try:
+            r = json.loads(line.send(packed(body), timeout))       # over a Wire, so that a question nobody waits for (wire.Question) is cut off
+        finally:
+            line.close()
         dt = time.time() - t
         self.calls.append({"t": round(dt, 3), "prompt_tokens": r.get("prompt_eval_count"),
                            "out_tokens": r.get("eval_count")})
@@ -382,7 +446,9 @@ class Brain:
         raw, dt = self._chat([msg], REVIEW_SCHEMA, timeout=120)
         d = parse_json(raw)
         wrong = str(d.get("wrong") or "").strip()
-        return (wrong if any(isinstance(p, dict) and p.get("ok") == "no" for p in d.get("parts") or []) else ""), dt
+        oks = [p.get("ok") for p in d.get("parts") or [] if isinstance(p, dict)]
+        self.saw_right = bool(oks) and all(x == "yes" for x in oks)
+        return (wrong if "no" in oks else ""), dt
 
     def addressed(self, goal: str, heard: str) -> bool:
         """While a task runs: was this speech meant for OpenView, or just talk in the room?"""
@@ -403,8 +469,8 @@ class Brain:
             pass
 
 
-NO_MODEL = ("That needs a model. Without one I do only local commands: “scroll down”, “click Save”, “show numbers”, "
-            "“click 3”, “show me the Save button”. Add a model in Settings, Model.")
+NO_MODEL = ("That needs a model. Without one I do what needs none: “open the terminal”, “volume up”, “scroll down”, “click Save”, "
+            "“close this window”, “show numbers”. Add a model in Settings, Model.")
 
 
 class NoModelError(RuntimeError):

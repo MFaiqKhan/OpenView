@@ -9,6 +9,7 @@ import importlib.util
 import json
 import math
 import os
+import time
 import urllib.request
 from pathlib import Path
 
@@ -31,12 +32,23 @@ def folder() -> Path:
     return Path(os.environ.get("TANDEM_MODELS") or Path(osp.data_dir()) / "models")
 
 
+_ready: dict = {}         # folder -> (when it was looked at, was everything there)
+
+
 def ready() -> bool:
-    return importlib.util.find_spec("onnxruntime") is not None and all((folder() / n).is_file() for n in FILES)
+    """Can words be read from pictures? Asked before every step, so the answer is kept: on a slow, busy disk the look took a
+    third of a second each time (measured, 22 December 2026)."""
+    where = str(folder())
+    when, yes = _ready.get(where, (0.0, False))
+    if not yes and time.time() - when > 5:
+        yes = importlib.util.find_spec("onnxruntime") is not None and all((folder() / n).is_file() for n in FILES)
+        _ready[where] = time.time(), yes
+    return yes
 
 
 def fetch(log=print):
     """Get the models. Only files with the expected hash are kept."""
+    _ready.clear()
     folder().mkdir(parents=True, exist_ok=True)
     for name, (part, rev, there, sha) in FILES.items():
         to = folder() / name

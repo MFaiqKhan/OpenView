@@ -34,8 +34,8 @@ header{padding:calc(10px + var(--safe-t)) 16px 6px;display:flex;align-items:cent
 .st{min-width:0;flex:1}
 .label{font-weight:650;font-size:15px}
 .line{color:#c3c6d2;font-size:14px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
-.rec{color:var(--blocked);font-size:12px;font-weight:700;display:none}
-.rec.on{display:inline}
+#rec{color:var(--blocked);font-size:12px;font-weight:700;display:none}
+#rec.on{display:inline}
 
 main{flex:1;overflow-y:auto;padding:0 14px 12px;-webkit-overflow-scrolling:touch}
 .screen{position:relative;border-radius:16px;overflow:hidden;background:var(--card);border:1px solid var(--line);margin-bottom:12px}
@@ -69,6 +69,7 @@ main{flex:1;overflow-y:auto;padding:0 14px 12px;-webkit-overflow-scrolling:touch
 .sheet{position:fixed;left:0;right:0;bottom:0;z-index:30;padding:18px 16px calc(18px + var(--safe-b));background:#17181f;
   border-top:2px solid var(--waiting);border-radius:22px 22px 0 0;box-shadow:0 -10px 40px #000a;transform:translateY(110%);transition:transform .25s}
 .sheet.on{transform:none}
+.sheet.new button{opacity:.45}
 .sheet h2{margin:0 0 6px;font-size:13px;color:var(--waiting);text-transform:uppercase;letter-spacing:.8px}
 .sheet p strong{font-size:18px}
 .sheet p{margin:0 0 12px;white-space:pre-wrap;font-size:16px;max-height:40vh;overflow:auto}
@@ -106,6 +107,23 @@ body.unpaired main,body.unpaired .dock,body.unpaired .island{display:none}
 .pcrow button{flex:1;background:#2a2b35;color:var(--ink)}
 .pcrow button.on{background:#2c4fb0;color:#fff}
 .pc .close{position:absolute;right:12px;top:10px;background:none;border:0;color:var(--dim);font-size:22px}
+.seech{display:none;align-self:flex-start;margin:8px 0 2px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:14px;padding:10px 14px;font-size:15px;font-weight:600}
+.seech.on{display:block}
+.wc{max-height:78vh;display:flex;flex-direction:column}
+.wc .now{font-size:17px;padding-right:26px}
+.wclist{overflow:auto;margin:0 -4px;padding:0 4px}
+.wci{border:1px solid var(--line);border-radius:14px;margin:0 0 10px;overflow:hidden;background:var(--card)}
+.wci .top{display:flex;align-items:center;gap:10px;padding:11px 12px}
+.wci .top div{flex:1;min-width:0}
+.wci b{display:block;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wci small{color:var(--dim);font-size:13px;display:block;overflow-wrap:anywhere}
+.wci button{border:0;border-radius:12px;padding:10px 12px;background:#2a2b35;color:var(--ink);font-weight:600;font-size:14px;flex:none}
+.wci button[disabled]{opacity:.5}
+.wcl{border-top:1px solid var(--line);padding:8px 12px;font:13px/1.5 ui-monospace,"Roboto Mono",Menlo,monospace;max-height:36vh;overflow:auto}
+.wcl p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.wcl i{font-style:normal;color:var(--dim);margin-right:8px;font-size:12px}
+.wcl del{background:#ff453a2e;color:#ffa19b}
+.wcl ins{background:#30d1582b;color:#8ff0a8;text-decoration:none}
 </style>
 </head>
 <body>
@@ -123,6 +141,7 @@ body.unpaired main,body.unpaired .dock,body.unpaired .island{display:none}
 <main id="main">
   <div class="screen" id="screen"><img id="shot" alt="Your computer's screen"><span class="cap">Live screen · tap to enlarge</span></div>
   <div class="log" id="log"><div class="empty" id="empty">Hold the blue button and say what you need, or type it below.</div></div>
+  <button class="seech" id="seech"></button>
   <div class="heard" id="heard"></div>
 </main>
 <div class="dock">
@@ -140,7 +159,7 @@ body.unpaired main,body.unpaired .dock,body.unpaired .island{display:none}
 <div class="shade" id="shade"></div>
 <div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="qh">
   <h2 id="qh">OpenView asks</h2><p id="qtext"></p><div class="bar"><i id="qbar"></i></div>
-  <div class="choice"><button class="no" id="no">Cancel</button><button class="yes" id="yes">Do it</button></div>
+  <div class="choice"><button class="no" id="no">Don't</button><button class="yes" id="yes">Do it</button></div>
 </div>
 <div class="pc" id="pc" role="dialog" aria-modal="true" aria-labelledby="pch">
   <button class="close" id="pcclose" aria-label="Close">×</button>
@@ -153,14 +172,20 @@ body.unpaired main,body.unpaired .dock,body.unpaired .island{display:none}
   </form>
   <div class="pcrow"><button id="lockpc">Lock now</button><button id="awake" aria-pressed="false">Keep awake</button></div>
 </div>
+<div class="pc wc" id="wc" role="dialog" aria-modal="true" aria-labelledby="wch">
+  <button class="close" id="wcclose" aria-label="Close">×</button>
+  <h2 id="wch">What changed</h2>
+  <div class="now" id="wcsaid"></div>
+  <div class="wclist" id="wclist"></div>
+</div>
 <div class="toast" id="toast"></div>
 <script>
 "use strict";
 const $ = id => document.getElementById(id);
 const cap = t => t ? t[0].toUpperCase() + t.slice(1) : t;
 const LABEL = {listening:"Listening",thinking:"Thinking",acting:"Working",waiting:"Waiting for you",paused:"Paused",
-  blocked:"Blocked",idle:"Ready",guide:"Your turn",done:"Done"};
-const PULSE = new Set(["listening","thinking","acting","waiting"]);
+  blocked:"Blocked",idle:"Ready",guide:"Your turn",done:"Done",checking:"Checking"};
+const PULSE = new Set(["listening","thinking","acting","waiting","checking"]);
 let key = null;
 const m = location.hash.match(/k=([A-Za-z0-9_-]{20,})/);
 if (m) { key = m[1]; localStorage.setItem("openview-key", key); history.replaceState(null, "", location.pathname); }
@@ -178,16 +203,19 @@ async function post(path, obj){ const r = await api(path,{method:"POST",headers:
   const j = await r.json().catch(()=>({})); if (!r.ok) throw new Error(j.error||("error "+r.status)); return j; }
 
 // ---- state ----
-let v = -1, S = {}, qShown = null, qTimer;
+let v = -1, S = {}, qShown = null, qTimer, qAt = 0;
+const FRESH = 600;      // ms: a tap that was on its way to the question before must not answer the one that has just opened
 function render(s){
   S = s;
   const st = s.state || "idle";
-  document.documentElement.style.setProperty("--accent", LABEL[st] ? `var(--${st==="done"?"acting":st==="guide"?"listening":st})` : "var(--idle)");
+  document.documentElement.style.setProperty("--accent", LABEL[st] ? `var(--${st==="done"||st==="checking"?"acting":st==="guide"?"listening":st})` : "var(--idle)");
   $("island").classList.toggle("pulse", PULSE.has(st));
   $("label").textContent = LABEL[st] || st;
   $("line").textContent = cap(s.text) || (st==="idle" ? "Ready for a task." : "");
   $("rec").classList.toggle("on", !!s.recording);
-  $("stop").hidden = !s.busy; $("undo").hidden = !!s.busy; $("pause").hidden = !s.busy;
+  $("stop").hidden = !s.busy; $("undo").hidden = !!s.busy || !s.can_undo; $("pause").hidden = !s.busy;
+  $("seech").classList.toggle("on", !s.busy && s.changes > 0);
+  $("seech").textContent = `${s.changes} change${s.changes===1?"":"s"} in your files · See ${s.changes===1?"it":"them"}`;
   $("pause").textContent = st==="paused" && /^Paused/.test(s.text||"") ? "Continue" : "Pause";
   $("heard").textContent = st==="listening" && s.heard ? "“"+s.heard+"”" : "";
   const log = $("log"); const items = s.log || [];
@@ -199,15 +227,17 @@ function render(s){
 }
 function question(q){
   if (q && (!qShown || qShown.id !== q.id)){
-    qShown = q; const [what, ...why] = q.text.split("\n"); $("qtext").textContent = "";
+    wcOpen(false);
+    qShown = q; qAt = Date.now(); $("sheet").classList.add("new"); setTimeout(()=>$("sheet").classList.remove("new"), FRESH); const [what, ...why] = q.text.split("\n"); $("qtext").textContent = "";
     const b = document.createElement("strong"); b.textContent = cap(what); $("qtext").append(b, why.length ? "\n" + why.join("\n") : ""); $("sheet").classList.add("on"); $("shade").classList.add("on");
+    $("yes").textContent = q.yes || "Do it"; $("no").textContent = q.no || "Don't";
     if (navigator.vibrate) navigator.vibrate([120,80,120]);
     clearInterval(qTimer);
     qTimer = setInterval(()=>{ const left=Math.max(0,q.until-Date.now()/1000); $("qbar").style.width=(100*left/q.seconds)+"%"; if(!left) clearInterval(qTimer); },200);
   } else if (!q && qShown){ qShown=null; $("sheet").classList.remove("on"); $("shade").classList.remove("on"); clearInterval(qTimer); }
 }
 async function answer(ok){
-  if (!qShown) return; const id = qShown.id;
+  if (!qShown || Date.now() - qAt < FRESH) return; const id = qShown.id;
   question(null);
   try { const j = await post("/api/answer",{id,ok}); if (!j.ok) toast("That question was already answered."); } catch(e){ toast(e.message); }
 }
@@ -221,7 +251,7 @@ async function loop(){
       const r = await api("/api/state?since="+v);
       if (!r.ok) throw new Error("error "+r.status);
       const s = await r.json(); v = s.v; render(s); $("net").classList.add("on"); wait = 500;
-    } catch(e){ $("net").classList.remove("on"); $("label").textContent="Not connected"; $("line").textContent="Is OpenView running on the computer, and this phone on the same Wi-Fi?";
+    } catch(e){ v = -1; $("net").classList.remove("on"); $("label").textContent="Not connected"; $("line").textContent="Is OpenView running on the computer, and this phone on the same Wi-Fi?";
       document.documentElement.style.setProperty("--accent","var(--blocked)"); await new Promise(r=>setTimeout(r,wait)); wait=Math.min(wait*2,8000); }
   }
 }
@@ -254,20 +284,53 @@ $("pause").onclick = async ()=>{ try{ await post("/api/pause"); }catch(e){ toast
 $("stop").onclick = async ()=>{ try{ await post("/api/stop"); }catch(e){ toast(e.message); } };
 $("undo").onclick = async ()=>{ try{ await post("/api/undo"); }catch(e){ toast(e.message); } };
 
+// ---- what the last task changed. Names and lines come from files: only ever set as text, never as HTML ----
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
+function wcOpen(on){ $("wc").classList.toggle("on", on); $("shade").classList.toggle("on", on || !!qShown); }
+$("wcclose").onclick = ()=>wcOpen(false);
+$("seech").onclick = async ()=>{
+  try {
+    const r = await api("/api/changes"); const d = await r.json(); if (!r.ok) throw new Error(d.error||("error "+r.status));
+    $("wcsaid").textContent = d.said; const list = $("wclist"); list.textContent = "";
+    for (const it of d.items){
+      const box = el("div","wci"), top = el("div","top"), what = el("div"), back = el("button","", "Put back");
+      what.append(el("b","",it.name), el("small","", it.what + (it.later ? " · changed again since" : "")));
+      back.disabled = it.later || it.lost; back.setAttribute("aria-label","Put back "+it.name);
+      back.onclick = async ()=>{ back.disabled = true; try { const j = await post("/api/changes/back",{path:it.path}); if (!j.ok) throw new Error(j.error); toast(j.said); if (j.done) back.textContent = "Put back ✓"; else back.disabled = false; }
+        catch(e){ toast(e.message); back.disabled = false; } };
+      top.append(what, back); box.append(top);
+      if (it.lines.length || it.note){
+        const lines = el("div","wcl");
+        if (it.note) lines.append(el("p","",it.note));
+        for (const l of it.lines){ const p = el("p"); if (l.at) p.append(el("i","",l.at));
+          for (const [t,mark] of l.parts) p.append(mark==="-" ? el("del","",t) : mark==="+" ? el("ins","",t) : document.createTextNode(t)); lines.append(p); }
+        if (it.more) lines.append(el("p","","and "+it.more+" more"));
+        box.append(lines);
+      }
+      list.append(box);
+    }
+    if (d.more) list.append(el("small","","and "+d.more+" more on the computer"));
+    wcOpen(true);
+  } catch(e){ toast(e.message); }
+};
+
 // ---- talking: hold to talk; a short tap starts, a second tap ends ----
-let rec = null, chunks = [], downAt = 0, tapMode = false, stream = null, meter = null;
+let rec = null, chunks = [], downAt = 0, tapMode = false, stream = null, meter = null, opening = false, called = false;      // called off before the microphone was open
 const canTalk = !!(navigator.mediaDevices && window.MediaRecorder);
 if (!canTalk){ $("talkl").textContent = "Keyboard"; }
 function kind(){ for (const t of ["audio/webm;codecs=opus","audio/ogg;codecs=opus","audio/mp4","audio/webm"]) if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(t)) return t; return ""; }
 async function begin(){
-  if (rec) return;
+  if (rec || opening) return;
+  opening = true; called = false;
   try { stream = stream && stream.active ? stream : await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}}); }
   catch(e){ toast("The microphone is not allowed. Use your keyboard's microphone key instead."); return; }
+  finally { opening = false; }
+  if (called) return;
   post("/api/talking").catch(()=>{});
   chunks = []; const t = kind(); rec = new MediaRecorder(stream, t ? {mimeType:t} : undefined);
   rec.ondataavailable = e=>{ if (e.data.size) chunks.push(e.data); };
   rec.onstop = send; rec.start(250);
-  $("talk").classList.add("rec"); $("talkl").textContent = "Listening";
+  $("talk").classList.add("rec"); $("talkl").textContent = tapMode ? "Tap to send" : "Listening";
   try { const ctx = new (window.AudioContext||window.webkitAudioContext)(); const a = ctx.createAnalyser(); a.fftSize=512;
     ctx.createMediaStreamSource(stream).connect(a); const d=new Uint8Array(a.fftSize);
     meter = setInterval(()=>{ a.getByteTimeDomainData(d); let p=0; for(const x of d) p=Math.max(p,Math.abs(x-128)); $("talk").style.setProperty("--ring",(4+p/3)+"px"); },60);
@@ -288,9 +351,9 @@ async function send(){
 }
 const T = $("talk");
 T.addEventListener("pointerdown", e=>{ e.preventDefault(); if (!canTalk){ $("text").focus(); return; }
-  if (rec && tapMode){ end(); return; } downAt = Date.now(); begin(); });
-T.addEventListener("pointerup", e=>{ if (!rec || tapMode) return; if (Date.now()-downAt < 350){ tapMode = true; $("talkl").textContent="Tap to send"; } else end(); });
-T.addEventListener("pointercancel", ()=>{ if (rec && !tapMode) end(); });
+  if (rec && tapMode){ end(); return; } if (opening){ called = true; return; } downAt = Date.now(); tapMode = false; begin(); });
+T.addEventListener("pointerup", e=>{ if (opening && !tapMode){ if (Date.now()-downAt < 350) tapMode = true; else called = true; return; } if (!rec || tapMode) return; if (Date.now()-downAt < 350){ tapMode = true; $("talkl").textContent="Tap to send"; } else end(); });
+T.addEventListener("pointercancel", ()=>{ if (opening) called = true; if (rec && !tapMode) end(); });
 T.addEventListener("contextmenu", e=>e.preventDefault());
 
 if (key) api("/api/hello").then(r=>r.json()).then(j=>{ $("host").textContent = j.name ? "· "+j.name : ""; if (!j.screen) $("screen").classList.add("off"); }).catch(()=>{});
@@ -320,7 +383,7 @@ async function pcPoll(){
 }
 function pcOpen(on){ $("pc").classList.toggle("on", on); $("shade").classList.toggle("on", on); if (on && L.locked && !L.windows && L.unlock) setTimeout(()=>$("pin").focus(),250); }
 $("pcbtn").onclick = ()=>pcOpen(true); $("lockopen").onclick = ()=>pcOpen(true); $("pcclose").onclick = ()=>pcOpen(false);
-$("shade").addEventListener("click", ()=>{ if ($("pc").classList.contains("on")) pcOpen(false); });
+$("shade").addEventListener("click", ()=>{ if ($("pc").classList.contains("on")) pcOpen(false); if ($("wc").classList.contains("on")) wcOpen(false); });
 $("pinform").onsubmit = async ev=>{ ev.preventDefault(); const pin = $("pin").value; $("pin").value = "";
   pcSeq++;
   try { const j = await post("/api/unlock",{pin}); pcSeq++; if (j.ok){ toast(j.already ? "It was not locked." : "Unlocked."); L.locked = false; pcRender(); setTimeout(()=>pcOpen(false),700); }

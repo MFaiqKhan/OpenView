@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import contextlib
 import getpass
-import http.client
 import json
 import os
 import re
@@ -21,8 +20,9 @@ import urllib.request
 from pathlib import Path
 
 from . import vision
-from .brain import Brain, parse_json
+from .brain import Brain, parse_json, schema_for, system_for
 from .osp import config_dir
+from .wire import NoRedirect as _NoRedirect, Question, Wire, packed, pause, still_wanted      # noqa: F401  used from here: providers.py, agent.py
 
 URL = "https://api.deepseek.com/chat/completions"
 KEY_FILE = config_dir() / "deepseek-key"
@@ -36,16 +36,26 @@ PROBLEMS = {401: "{who} refused the API key. Set it again: openview key", 402: "
             413: "one step is larger than what {who} allows per minute on this key (free tiers are small; a paid tier or another service is needed)"}
 
 
+# "Answer at once, do not think first": every service has another word for it, and most take a word they do not know without a
+# complaint. The bill tells whether it worked (it counts the tokens of hidden thinking), and what works for a model is remembered.
+CALM = ({"thinking": {"type": "disabled"}}, {"reasoning_effort": "none"},
+        {"chat_template_kwargs": {"thinking": False, "enable_thinking": False}}, {"reasoning": {"enabled": False}})
+HIDDEN = 16              # tokens of thinking that are still none: some services count the empty pair of tags
+SETTING = re.compile(r"param|field|propert|argument|setting|support(ed|s)\b|not support\b|permitted|unrecogni", re.I)    # a refusal that is about one
+UNCLEAR = 3              # a refusal that says nothing is put down to the setting left out only after so many in a row: some gateways refuse now and then
+FORGET = 14 * 24 * 3600  # what a service could not do is tried again after two weeks
+
 _ENV: dict[str, str] = {}
 
 
 class CloudError(RuntimeError):
-    pass
+    final = busy = False     # final: this service does not answer, the next saved one may. busy: this one may, too, in half a minute
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *a, **k):
-        return None  # the key must never follow a redirect to another address
+def failed(text: str, final: bool = True, busy: bool = False) -> CloudError:
+    e = CloudError(text)
+    e.final, e.busy = final, busy
+    return e
 
 
 def settings_file() -> Path:
@@ -170,6 +180,30 @@ def extra_services() -> list[dict]:
         if key_file.exists() and key_file.read_text().strip() or s["kind"] == "anthropic" and s["auth"] == "profile":
             out.append({**s, "key_file": key_file})
     return sorted(out, key=lambda s: (s["added"], s["name"]))
+
+
+def known(who: str, model: str) -> dict:
+    """What was learned about a model at a service: "calm" (which of CALM it listens to), "less" (settings it refuses), "webp"."""
+    try:
+        d = json.loads((services_dir() / "known").read_text())[f"{who} {model}"]
+        return d if isinstance(d, dict) and time.time() - float(d.get("when", 0)) < FORGET else {}
+    except (OSError, ValueError, KeyError, TypeError):
+        return {}
+
+
+def learn(who: str, model: str, facts: dict):
+    f = services_dir() / "known"
+    try:
+        d = json.loads(f.read_text())
+    except (OSError, ValueError):
+        d = {}
+    d = d if isinstance(d, dict) else {}
+    d[f"{who} {model}"] = {**facts, "when": round(facts.get("when") or time.time())}
+    with contextlib.suppress(OSError):         # read-only settings: then it holds until OpenView is closed
+        f.parent.mkdir(parents=True, exist_ok=True)
+        new = f.with_name(f"known.{os.getpid()}")
+        new.write_text(json.dumps(d, indent=1) + "\n")
+        os.replace(new, f)
 
 
 def main_name() -> str:
@@ -318,61 +352,57 @@ class DeepSeek(Brain):
     series = True
     on_busy = None            # set by the session: tell the user why nothing happens for a while
     aims = False              # OSWorld-G, deepseek-v4.1-flash: 20 to 130 pixels beside the target
-    picture = (60, 1280)      # services make a picture smaller anyway; at full size it took up to 40 s to send over a slow line
-    groq, max_out = False, 8000
+
+    @property
+    def hasty(self) -> bool:
+        """Asking a little too early costs a few tokens, never time; but not where there is hardly room for one question."""
+        return not self.local and time.monotonic() - self._full > 60
+
+    PICTURE = (60, 1280)          # services make a picture smaller anyway; at full size it took up to 40 s to send over a slow line
+    SMALLER = (60, 1280, True)    # as WebP: half the bytes of that JPEG and closer to the screen (ten screens: SSIM 0.993 against 0.987)
 
     def __init__(self, model: str = "deepseek", key: str | None = None, temperature: float = 0.0, first: str | None = None):
-        self.routes, self.switches = [], []
-        names = [] if key else order(first)
-        extras = {e["name"]: e for e in extra_services()}
-        if names and names[0] in extras:
-            # the first service is a saved extra: start there, the main key (if any) comes later in the list
-            e = extras[names[0]]
-            super().__init__(model=e["model"], temperature=temperature)
-            self._use(e)
-            self._route, self._busy = e, []
-            self.routes = [self._route_of(n, extras, model) for n in names[1:]]
-            return
-        s = service()
-        if s and model not in ("deepseek", "cloud"):
-            raise CloudError(f"your key is set up for {host(s['url'])} with the model {s['model']}: use --model deepseek")
-        name, self.sees = (os.environ.get("TANDEM_API_MODEL") or s["model"], s.get("pictures") is True) if s else MODELS[model]
+        super().__init__(model=model, temperature=temperature)
+        self.switches, self._busy = [], []
+        names, extras = [] if key else order(first), {e["name"]: e for e in extra_services()}
+        routes = [extras.get(n) or {"name": n, "main": True, "model_arg": model} for n in names]       # a saved extra, or the main key in its own settings
+        self._use(routes[0] if routes else {"name": "given" if key else main_name(), "main": True, "model_arg": model}, key)
+        self.routes = routes[1:]
+
+    def _use(self, r: dict, key: str | None = None):
+        """Every request from now on goes to this service. All that is known about it is set here and nowhere else, or a second
+        way to save or reach a service leaves something out (a server on this computer saved with "openview key" counted as cloud)."""
+        if r.get("main"):
+            s, arg = service(), r["model_arg"]
+            if s and arg not in ("deepseek", "cloud"):
+                raise CloudError(f"your key is set up for {host(s['url'])} with the model {s['model']}: use --model deepseek")
+            model, sees = (os.environ.get("TANDEM_API_MODEL") or s["model"], s.get("pictures") is True) if s else MODELS[arg]
+            url, who = (s["url"] + "/chat/completions", host(s["url"])) if s else (URL, "DeepSeek")
+            key, kind, maker = key or read_key(), "openai", ""
+            if not key:
+                raise CloudError(f"no API key for {who}. Set it with: openview key   (or the variable {'TANDEM_API_KEY' if s else 'DEEPSEEK_API_KEY'})")
+        else:
+            model, sees, kind, maker = r["model"], r["pictures"], r.get("kind", "openai"), r.get("provider")
+            url, who = r["url"] + ("" if kind == "anthropic" else "/chat/completions"), host(r["url"])
+            key = r["key_file"].read_text().strip() if r["key_file"].exists() else ""
         if os.environ.get("TANDEM_API_PICTURES") in ("0", "1"):      # for one run; the saved answer (openview key --pictures) stays as it is
-            self.sees = os.environ["TANDEM_API_PICTURES"] == "1"
-        super().__init__(model=name, temperature=temperature)
-        self.url = s["url"] + "/chat/completions" if s else URL
-        self.who = host(self.url) if s else "DeepSeek"
-        self.other = bool(s)
-        self.plain = False  # True once another service refused DeepSeek's extra settings
-        self._key = key or read_key()
-        if not self._key:
-            raise CloudError(f"no API key for {self.who}. Set it with: openview key   (or the variable {'TANDEM_API_KEY' if s else 'DEEPSEEK_API_KEY'})")
-        self.name = main_name() if not key else "given"
-        self._route, self._busy = {"name": self.name, "main": True, "model_arg": model}, []
-        self.routes = [self._route_of(n, extras, model) for n in names[1:]]
-
-    def _route_of(self, name, extras, model):
-        """What to switch to: a saved extra, or the main key (always in its own settings)."""
-        if name in extras:
-            return extras[name]
-        return {"name": name, "main": True, "model_arg": model}
-
-    def _use(self, e: dict):
-        """Switch every request from now on to the saved extra service e."""
-        self.name, self.model, self.sees = e["name"], e["model"], e["pictures"]
-        if os.environ.get("TANDEM_API_PICTURES") in ("0", "1"):
-            self.sees = os.environ["TANDEM_API_PICTURES"] == "1"
-        self.kind, self.local = e.get("kind", "openai"), host(e["url"]) in ("localhost", "127.0.0.1")
-        self.url = e["url"] if self.kind == "anthropic" else e["url"] + "/chat/completions"
-        self.who, self.other, self.plain = host(self.url), True, False
-        self._key = e["key_file"].read_text().strip() if e["key_file"].exists() else ""
-        self._claude = None
-        self.gemini = e.get("provider") == "gemini" or self.who == "generativelanguage.googleapis.com"
-        self.groq = e.get("provider") == "groq" or self.who == "api.groq.com"
-        self.openrouter = e.get("provider") == "openrouter" or self.who == "openrouter.ai"
+            sees = os.environ["TANDEM_API_PICTURES"] == "1"
+        self._hang_up()
+        self._route, self.name, self.model, self.sees, self.kind = r, r["name"], model, sees, kind
+        self.url, self.who, self.other, self._key, self._claude, self._full, self.effort = url, who, who != "DeepSeek", key, None, 0.0, "low"
+        at = host(url)
+        self.local = at in ("localhost", "127.0.0.1")
+        self.gemini = maker == "gemini" or at == "generativelanguage.googleapis.com"
+        self.groq = maker == "groq" or at == "api.groq.com"
+        self.openrouter = maker == "openrouter" or at == "openrouter.ai"
         # Groq's free tier refuses any request that could pass 1,000 output tokens a minute; a step's reply is a few hundred
         self.max_out = 900 if self.groq else 8000
         self._load_sdk()
+
+    kind, local, gemini, groq, openrouter, max_out, _full = "openai", False, False, False, False, 8000, 0.0
+    # Several questions may be under way at the same time (the step, and "was this said to me?"), and a refusal of one of them changes the
+    # service for all. Who reads or changes which service is in use holds this, so that nothing is put together from two of them.
+    _one_service = threading.RLock()
 
     def _load_sdk(self):
         """Reading Anthropic's package takes from one second to minutes (4,000 files on a slow disk): start now, not at the first step."""
@@ -382,41 +412,44 @@ class DeepSeek(Brain):
                     import anthropic  # noqa: F401
             threading.Thread(target=load, daemon=True).start()
 
-    def _next(self, why: str, busy: bool = False) -> bool:
-        """The service refused: go on with the next saved one. False if there is none.
+    _second_round = _noted = False
+
+    def _next(self, e: CloudError, asked: int) -> bool:
+        """The service refused: go on with the next saved one. False if there is none. asked: how many switches there had been when the
+        question was asked. More now: another question was refused as well and has moved on already, so this one only follows.
         One that was only full (busy) is tried once more at the end, after a longer wait, because free models
         often have room again within a minute, while one without balance or with a refused key will not."""
-        if busy and self._route not in self._busy:
-            self._busy.append(self._route)
-        if not self.routes and self._busy and not getattr(self, "_second_round", False):
-            self._second_round = True
-            self.routes = [r for r in self._busy if r is not self._route] + ([self._route] if busy else [])
-            print(f"openview: every saved service refused or is full; trying {', '.join(r['name'] for r in self.routes)} again in {BUSY_PAUSE} s",
+        still_wanted()
+        with self._one_service:
+            if len(self.switches) != asked or not e.final:
+                return len(self.switches) != asked
+            if self._route in self._busy:
+                self._busy.remove(self._route)
+            if e.busy and self.name != "given":                  # a key that was only handed over (tests) is for this one service
+                self._busy.append(self._route)
+            again = [] if self.routes or self._second_round else list(self._busy)
+        if again:
+            print(f"openview: every saved service refused or is full; trying {', '.join(r['name'] for r in again)} again in {BUSY_PAUSE} s",
                   file=sys.stderr, flush=True)
-            if self.on_busy:
-                self.on_busy(f"The free model is full. Waiting {BUSY_PAUSE} s and trying again.")
-            time.sleep(BUSY_PAUSE)
-        while self.routes:
-            r, was = self.routes.pop(0), self.who
-            try:
-                if r.get("main"):
-                    fresh = DeepSeek(r["model_arg"], first=r["name"], temperature=self.temperature)
-                    self.name, self.model, self.sees, self.url, self.who, self.other, self.plain, self._key = (
-                        fresh.name, fresh.model, fresh.sees, fresh.url, fresh.who, fresh.other, False, fresh._key)
-                    self.kind, self.local, self.gemini, self.openrouter = "openai", False, False, False
-                    self.groq, self.max_out = fresh.groq, fresh.max_out       # not the limits of the service before
-                else:
-                    self._use(r)
-                self._route = r
-            except (CloudError, OSError):
-                continue
-            self.switches.append({"t": time.time(), "from": was, "to": self.who, "why": why})
-            print(f"openview: {why}; going on with {self.model} at {self.who}", file=sys.stderr, flush=True)
-            self._noted = False
-            return True
-        return False
-
-    kind, local, gemini = "openai", False, False
+            self._tell_busy(f"The free model is full. Waiting {BUSY_PAUSE} s and trying again.")
+            pause(BUSY_PAUSE)                # nothing has changed yet: one that is dropped here leaves no trace
+        with self._one_service:
+            if len(self.switches) != asked:
+                return True
+            if again:
+                self._second_round, self.routes = True, again
+            while self.routes:
+                r, was = self.routes.pop(0), self.who
+                try:
+                    if r is not self._route:         # else it was only full, and there is no other
+                        self._use(r)
+                except (CloudError, OSError):
+                    continue
+                self.switches.append({"t": time.time(), "from": was, "to": self.who, "why": str(e)})
+                print(f"openview: {e}; going on with {self.model} at {self.who}", file=sys.stderr, flush=True)
+                self._noted = False
+                return True
+            return False
 
     def notice(self) -> str:
         if self.local:
@@ -434,130 +467,256 @@ class DeepSeek(Brain):
             except Exception:  # noqa: BLE001  a status line never stops the request
                 pass
 
-    def _post(self, body: dict, timeout: float, busy=None) -> dict:
-        if self.plain:
-            body = {k: v for k, v in body.items() if k not in ("thinking", "response_format")}
-        req = urllib.request.Request(self.url, json.dumps(body).encode(), {
-            "Content-Type": "application/json", "Authorization": "Bearer " + self._key, "User-Agent": "api-client/1.0"})
-        busy = busy or iter((2, 4, 8, 15))       # a free model that is full often has room again within half a minute
-        for wait in (1, 3, None):
+    # ---------- the line to the service ----------
+    _wire = None
+
+    def _line(self) -> Wire:
+        """The open lines to the service that is in use now. A request remembers its line: while self._wire is that one, the service is the same."""
+        with self._one_service:
+            w, auth = self._wire, "Bearer " + self._key
+            if w is None or (w.url, w.headers["Authorization"]) != (self.url, auth):
+                self._hang_up()
+                w = self._wire = Wire(self.url, {"Content-Type": "application/json", "Authorization": auth, "User-Agent": "api-client/1.0"})
+                w.who, w.own_words = self.who, self._own_words()
+            return w
+
+    def _hang_up(self):
+        w, self._wire = self._wire, None
+        if w is not None:
+            w.close()
+
+    def ready(self):
+        """A task begins, or the user begins to speak: open the line now, so that the first question does not wait for it."""
+        if self.kind != "anthropic":
+            self._line().ready()
+
+    def ahead(self):
+        """A step was done and the next question is certain: its beginning, the rules, is always the same. Send it while the screen settles."""
+        with self._one_service:
+            if self.kind == "anthropic":
+                return
+            line, body = self._line(), self._request([{"role": "system", "content": system_for(self)}], schema_for(self))
+        keys = list(body)
+        line.ahead(packed({k: body[k] for k in keys[:keys.index("messages") + 1]})[:-2] + b", ")
+
+    def rest(self):
+        """The task is over: no question comes."""
+        if (w := self._wire) is not None:
+            w.rest()
+
+    def _post(self, line: Wire, body: dict, timeout: float) -> dict:
+        """The answer of the service that this line goes to, after as many tries as it takes. A setting that it refuses is taken out of
+        body itself: who asks once more with the same body asks without it."""
+        full, broken = iter((2, 4, 8, 15)), iter((1, 3))        # a free model that is full often has room again within half a minute
+        word, named, guess, plain = self._word(line, body), set(), [], False
+        while True:
+            code, said, told = 0, "", 0.0
             try:
-                with urllib.request.build_opener(_NoRedirect).open(req, timeout=timeout) as r:
-                    return json.load(r)
+                r = json.loads(line.send(packed(body), timeout))
             except urllib.error.HTTPError as e:
-                if e.code == 429:
-                    said = e.read(600).decode("utf-8", "replace")
-                    cap = re.search(r"Request too large.*?output tokens.*?Limit (\d+)", said, re.S)
-                    if cap and body.get("max_tokens", 0) > int(cap.group(1)) // 2:
-                        # the service caps output per minute below what we asked for: ask for less, at once
-                        self.max_out = body["max_tokens"] = max(200, int(cap.group(1)) - 100)
-                        return self._post(body, timeout, busy)
-                    try:
-                        told = float(e.headers.get("retry-after") or 0)
-                    except ValueError:
-                        told = 0
-                    if 0 < told <= 30:            # the service says when it has room again
-                        print(f"openview: {self.who} has room again in {told:.0f} s", file=sys.stderr, flush=True)
-                        self._tell_busy(f"The model service is busy. Trying again in {told:.0f} s.")
-                        time.sleep(told)
-                        if next(busy, None):
-                            return self._post(body, timeout, busy)
-                    w = next(busy, None)
-                    if w:
-                        print(f"openview: {self.who} is busy, trying again in {w} s", file=sys.stderr, flush=True)
-                        self._tell_busy(f"The model service is busy. Trying again in {w} s.")
-                        time.sleep(w)
-                        return self._post(body, timeout, busy)
-                if e.code >= 500 and wait:
-                    time.sleep(wait)
+                code, said = e.code, e.read(3000).decode("utf-8", "replace")
+                with contextlib.suppress(ValueError):
+                    told = float(e.headers.get("retry-after") or 0)
+                why = PROBLEMS.get(code, "{who} answered with error " + str(code)).format(who=line.who)
+                why += ": " + said[:300] if said and code in (400, 422) else ""
+            except (urllib.error.URLError, TimeoutError, ConnectionError, ValueError) as e:
+                why = f"could not reach {line.who} ({getattr(e, 'reason', e)})"
+            else:
+                self._works(line, body, word, named, guess, plain)
+                return r
+            still_wanted()
+            if code in (400, 422) and line.who != "DeepSeek":
+                out, sure = self._at_fault(body, said)
+                for k in out:
+                    v = body.pop(k)
+                    if k == "max_tokens":                       # OpenAI's newer models have another name for it
+                        body["max_completion_tokens"] = v
+                named, guess, plain = named | set(out if sure else ()), [] if sure else out, bool(SETTING.search(said))
+                if out:
                     continue
-                if e.code in (400, 422) and self.other and not self.plain:
-                    self.plain = True
-                    return self._post(body, timeout)
-                err = CloudError(PROBLEMS.get(e.code, "{who} answered with error " + str(e.code)).format(who=self.who) +
-                                 (": " + e.read(300).decode("utf-8", "replace") if e.code in (400, 422) else ""))
-                err.final = e.code in (401, 402, 403, 404, 413, 429) or e.code >= 500   # 413: it will not fit later either
-                err.busy = e.code == 429 or e.code >= 500
-                raise err from None
-            except (urllib.error.URLError, TimeoutError, ConnectionError, http.client.HTTPException, ValueError) as e:
-                if wait:
-                    time.sleep(wait)
+            busy, wait = code in (0, 429) or code >= 500, None
+            if code == 429:
+                most = next(k for k in body if k.startswith("max_"))
+                cap = re.search(r"Request too large.*?output tokens.*?Limit (\d+)", said, re.S)
+                if cap and (less := max(200, int(cap.group(1)) - 100)) < body[most]:
+                    body[most] = less                           # it allows less per minute than was asked for: ask for that, at once
+                    if self._wire is line:
+                        self.max_out = less
                     continue
-                err = CloudError(f"could not reach {self.who} ({getattr(e, 'reason', e)})")
-                err.final = err.busy = True
-                raise err from None
-        err = CloudError(f"could not reach {self.who}")
-        err.final = err.busy = True
-        raise err
+                if self._wire is line:
+                    self._full = time.monotonic()
+                if told <= 30 and (wait := next(full, None)) and told > 0:
+                    wait = told                                 # it says when it has room again; later than that, and the next service is asked at once
+            elif busy:
+                wait = next(broken, None)
+            if wait and self._wire is line:
+                if code == 429:
+                    print(f"openview: {line.who} is busy, trying again in {wait:.0f} s", file=sys.stderr, flush=True)
+                    self._tell_busy(f"The model service is busy. Trying again in {wait:.0f} s.")
+                pause(wait)
+            if not wait or self._wire is not line:              # another question was refused as well, and has gone on to the next service: follow it
+                raise failed(why, final=busy or code in (401, 402, 403, 404, 413), busy=busy)      # 413: it will not fit later either
+
+    @property
+    def picture(self) -> tuple:
+        """How a picture is packed for this model: quality, width, and as WebP if it could read one (meet)."""
+        return self.SMALLER if self.kind == "anthropic" or self._know().get("webp") else self.PICTURE      # Claude: documented, no need to try it
+
+    # ---------- what this service understands ----------
+    think = False             # the agent asks for it after a step that did not work: think first, then answer (slower)
+    _facts = _doubt = None    # (service, model) and what is known about it; what was left out on a guess, and how often that helped in a row
+
+    def _know(self, at: tuple | None = None) -> dict:
+        """What was found out in the last two weeks about the model in use, or about at = (service, model)."""
+        with self._one_service:
+            at = at or (self.who, self.model)
+            if self._facts is None or self._facts[0] != at:
+                self._facts = (at, known(*at))
+            return self._facts[1]
+
+    def _learn(self, at: tuple, **facts):
+        """at: who answered. That need not be the service in use any more when the answer comes."""
+        with self._one_service:
+            self._facts = (at, {**self._know(at), **facts})
+            learn(*at, self._facts[1])
+
+    def _own_words(self) -> bool:
+        return self.gemini or self.groq or self.openrouter
+
+    def _calm(self) -> dict:
+        """The words that tell this model to answer at once; none if it is to think first."""
+        n = self._know().get("calm", 0)
+        return dict(CALM[n]) if isinstance(n, int) and 0 <= n < len(CALM) and not self.think else {}
+
+    @staticmethod
+    def _word(line: Wire, body: dict) -> int | None:
+        """Which of those words this request has. None: it may think, or the service has its own."""
+        return None if line.own_words else next((n for n, c in enumerate(CALM) if all(body.get(k) == v for k, v in c.items())), None)
+
+    def _next_word(self, at: tuple, word: int):
+        """This one does not work: another one from now on. Two questions on their way at the same time find that out only once."""
+        self._learn(at, calm=max(self._know(at).get("calm", 0), word + 1))
+
+    def _at_fault(self, body: dict, said: str) -> tuple[list, bool]:
+        """What to leave out after this refusal, and whether that is sure. The service mostly names it; if not, the settings go one after the other."""
+        can_go = [k for k in body if k not in ("model", "messages", "stream", "max_tokens", "max_completion_tokens")]
+        if "max_completion_tokens" in said and "max_tokens" in body:
+            return ["max_tokens"], True
+        named = [k for k in can_go if re.search(rf"\b{k.replace('_', '[_ ]?')}\b", said, re.I)]        # also as reasoningEffort
+        calm = [k for k in can_go if any(k in c for c in CALM)]
+        return named or calm or [k for k in can_go if k == "response_format"], bool(named)
+
+    def _works(self, line: Wire, body: dict, word: int | None, named: set, guess: list, plain: bool):
+        """It answered this request. What it had refused by name is left out from now on. A guess has to be right first: it was the last
+        thing left out, and the refusal spoke of a setting or came UNCLEAR times in a row. A gateway that says no now and then, whatever
+        it is asked, taught OpenView for two weeks that a model cannot be kept from thinking (3 s more at every step)."""
+        at = line.who, body["model"]
+        with self._one_service:
+            if guess:
+                times = self._doubt[1] + 1 if self._doubt and self._doubt[0] == (at, guess) else 1
+                self._doubt = None if plain or times >= UNCLEAR else ((at, guess), times)
+                named = named if self._doubt else named | set(guess)
+            elif self._doubt and self._doubt[0][0] == at and all(k in body for k in self._doubt[0][1]):
+                self._doubt = None                              # it takes that after all
+            calm = {k for k in named if word is not None and k in CALM[word]}
+            if calm:
+                self._next_word(at, word)
+            if named - calm:
+                self._learn(at, less=sorted(set(self._know(at).get("less", [])) | (named - calm)))
+
+    def _bill(self, line: Wire, body: dict, r: dict, seconds: float):
+        """Note what a request cost, and whether the model kept quiet when it was asked to."""
+        use = r.get("usage") if isinstance(r.get("usage"), dict) else {}
+        def part(name, key):
+            d = use.get(name)
+            return d.get(key) if isinstance(d, dict) else None
+        thought = part("completion_tokens_details", "reasoning_tokens") or use.get("reasoning_tokens") or 0
+        self.calls.append({"t": round(seconds, 3), "prompt_tokens": use.get("prompt_tokens"), "out_tokens": use.get("completion_tokens"),
+                           "cached_tokens": use.get("prompt_cache_hit_tokens", part("prompt_tokens_details", "cached_tokens")), "thought_tokens": thought})
+        word = self._word(line, body)
+        if isinstance(thought, (int, float)) and thought > HIDDEN and word is not None:
+            self._next_word((line.who, body["model"]), word)
 
     def _chat(self, messages, schema=None, timeout=90):
-        try:
-            out = self._chat_once(messages, schema, timeout)
-        except CloudError as e:
-            if not getattr(e, "final", False) or not (self.routes or self._busy or getattr(e, "busy", False)) or \
-                    not self._next(str(e), busy=getattr(e, "busy", False)):
-                raise
-            return self._chat(messages, schema, timeout)
-        self._second_round, self._busy = False, []      # it answered: the next full spell gets its own second round
-        if self.switches and getattr(self, "name", "") not in ("", "given") and not getattr(self, "_noted", False):
-            self._noted = True
+        while True:
+            asked = len(self.switches)
             try:
-                services_dir().mkdir(parents=True, exist_ok=True)
-                (services_dir() / "last-ok").write_text(self.name + "\n")
-            except OSError:
-                pass
+                out = self._chat_once(messages, schema, timeout)
+                break
+            except CloudError as e:
+                if not self._next(e, asked):
+                    raise
+        with self._one_service:
+            if len(self.switches) != asked:             # an answer of the service before: it says nothing about this one
+                return out
+            self._second_round, self._busy = False, []      # it answered: the next full spell gets its own second round
+            if self.switches and self.name not in ("", "given") and not self._noted:
+                self._noted = True
+                with contextlib.suppress(OSError):
+                    services_dir().mkdir(parents=True, exist_ok=True)
+                    (services_dir() / "last-ok").write_text(self.name + "\n")
         return out
 
-    def _chat_once(self, messages, schema=None, timeout=90):
-        if self.kind == "anthropic":
-            return self._chat_claude(messages, schema, timeout)
-        msgs = []
+    def _request(self, messages, schema=None) -> dict:
+        msgs, less = [], self._know().get("less", [])
         for m in messages:
             pics = (m.get("images") or []) if self.sees else []
             msgs.append({"role": m["role"], "content": m["content"] if not pics else
                          [{"type": "text", "text": m["content"]}] +
-                         [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + p}} for p in pics]})
+                         [{"type": "image_url", "image_url": {"url": f"data:{vision.mime(p)};base64," + p}} for p in pics]})
         if schema:
             rule = "Reply with one JSON object and nothing else. It must fit this JSON schema:\n" + json.dumps(schema)
             if msgs[0]["role"] == "system":
                 msgs[0]["content"] += "\n\n" + rule
             else:
                 msgs.insert(0, {"role": "system", "content": rule})
-        body = {"model": self.model, "messages": msgs, "stream": False, "max_tokens": self.max_out, "temperature": self.temperature,
-                "thinking": {"type": "disabled"}}
-        if schema:
+        body = {"model": self.model, "stream": False, "max_completion_tokens" if "max_tokens" in less else "max_tokens": self.max_out,
+                "temperature": self.temperature}
+        if schema and not self.gemini:
             body["response_format"] = {"type": "json_object"}
+        body["messages"] = msgs          # everything before this and the rules it begins with are the same in every step (ahead)
         if self.gemini:
             # Google's OpenAI-style layer (aistudio.google.com/docs/openai, read 2026-12-17): thinking is set with reasoning_effort;
             # "none" exists only for 2.5 models, Gemini 3 and 4 always think. JSON mode is not documented there, so the prompt asks for it.
-            body.pop("thinking", None)
-            body.pop("response_format", None)
-            body["reasoning_effort"] = "none" if re.search(r"gemini-2\.5", self.model) else "low"
-        if self.groq:
+            body["reasoning_effort"] = "medium" if self.think else "none" if re.search(r"gemini-2\.5", self.model) else "low"
+        elif self.groq:
             # Groq (console.groq.com/docs, OpenAI-style): reasoning models take reasoning_effort; JSON mode is supported
-            body.pop("thinking", None)
             body["reasoning_effort"] = "none"
-        if getattr(self, "openrouter", False) or getattr(self, "who", "") == "openrouter.ai":
+        elif self._own_words():
             # OpenRouter takes its own "reasoning" object (openrouter.ai/docs, reasoning tokens); each step is a fresh request,
-            # so reasoning_details never need to be sent back. TANDEM_REASONING=low|medium|high switches thinking on.
-            body.pop("thinking", None)
+            # so reasoning_details never need to be sent back.
             # Thinking stays low: some free models (z-ai/glm-5.3:free) refuse "enabled": false with
             # "Reasoning is mandatory" (checked 2026-12-18). TANDEM_REASONING=off|medium|high changes it.
-            eff = os.environ.get("TANDEM_REASONING", "").strip().lower() or "low"
+            eff = os.environ.get("TANDEM_REASONING", "").strip().lower() or ("medium" if self.think else "low")
             body["reasoning"] = {"enabled": False} if eff in ("off", "none") else \
                 {"effort": eff if eff in ("minimal", "low", "medium", "high") else "low", "exclude": True}
+        else:
+            body.update(self._calm())
+        return {k: v for k, v in body.items() if k not in less}
+
+    def _chat_once(self, messages, schema=None, timeout=90):
+        if self.kind == "anthropic":
+            with contextlib.suppress(ImportError):
+                import anthropic  # noqa: F401      may take long the first time: before the others have to wait for this one
+        with self._one_service:                     # the words, the address and the key of one and the same service
+            if self.kind == "anthropic":
+                ask, to, what = self._ask_claude, self._claude_client(timeout), self._claude_request(messages, schema, timeout)
+            else:
+                ask, to, what = self._ask, self._line(), self._request(messages, schema)
+        return ask(to, what, schema, timeout)
+
+    def _ask(self, line: Wire, body: dict, schema, timeout: float):
+        msgs = body["messages"]
         t, text = time.time(), ""
         for attempt in range(2):
             t1 = time.time()
-            r = self._post(body, timeout)
+            r = self._post(line, body, timeout)
             r = r if isinstance(r, dict) else {}
-            use = r.get("usage") or {}
-            self.calls.append({"t": round(time.time() - t1, 3), "prompt_tokens": use.get("prompt_tokens"), "out_tokens": use.get("completion_tokens"),
-                               "cached_tokens": use.get("prompt_cache_hit_tokens")})
+            self._bill(line, body, r, time.time() - t1)
             text = ((r.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
             if r.get("error") and not text:      # some gateways answer 200 and put the failure into the reply
                 said = r["error"].get("message") if isinstance(r["error"], dict) else r["error"]
-                raise self._no_answer(str(said)[:200])
+                raise self._no_answer(line.who, str(said)[:200])
             if not schema:
                 break
             why = fits(json_or_none(text), schema) if text.strip() else "the reply was empty"
@@ -567,31 +726,34 @@ class DeepSeek(Brain):
                 body["messages"] = msgs + ([{"role": "assistant", "content": text}] if text.strip() else []) + \
                     [{"role": "user", "content": f"That does not fit the JSON schema: {why}. Reply again with one correct JSON object."}]
         if schema and json_or_none(text) is None or not text.strip():
-            raise self._no_answer(why if schema else "the reply was empty")
+            raise self._no_answer(line.who, why if schema else "the reply was empty")
         return text, time.time() - t
 
-    def _no_answer(self, why: str) -> CloudError:
+    @staticmethod
+    def _no_answer(who: str, why: str) -> CloudError:
         """An answer that cannot be used, twice: the next saved service gets the question, as with a refused one."""
-        err = CloudError(f"{self.who} gave no usable answer ({why})")
-        err.final = err.busy = True
-        return err
+        return failed(f"{who} gave no usable answer ({why})", busy=True)
 
     # ---------- Claude, through Anthropic's own SDK ----------
-    FALLBACK_MODELS = ("claude-opus-5-5", "claude-sonnet-5-5", "claude-fable-5")   # these may hand a refused step to another Claude model
+    # These may hand a step they decline to another Claude model (platform.claude.com, server-side fallback, read 22 December 2026).
+    # Haiku and the plain Sonnet 5 may not: they refuse the setting.
+    FALLBACK_MODELS = ("claude-opus-5", "claude-sonnet-5-5", "claude-sonnet-5-6", "claude-fable-5", "claude-mythos-5-")
     effort = "low"            # one screen step is a small decision; low keeps each step quick
 
-    def _chat_claude(self, messages, schema=None, timeout=90):
+    def _claude_client(self, timeout: float):
         from .providers import claude_client
-        import anthropic
         if self._claude is None:
             self._claude = claude_client(self._key or None, timeout)
+        return self._claude
+
+    def _claude_request(self, messages, schema, timeout: float) -> dict:
         system, msgs = [], []
-        for m in messages:
+        for m in json.loads(packed(messages)):          # half a letter becomes "?" as for the others; the SDK would fail on it
             if m["role"] == "system":
                 system.append(m["content"])
                 continue
             pics = (m.get("images") or []) if self.sees else []
-            blocks = [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": p}} for p in pics] + \
+            blocks = [{"type": "image", "source": {"type": "base64", "media_type": vision.mime(p), "data": p}} for p in pics] + \
                      [{"type": "text", "text": m["content"] or "."}]
             if msgs and msgs[-1]["role"] == m["role"]:          # Claude wants user and assistant turns in turn
                 msgs[-1]["content"] += blocks
@@ -601,34 +763,38 @@ class DeepSeek(Brain):
             msgs.insert(0, {"role": "user", "content": [{"type": "text", "text": "Go on."}]})
         if schema:
             system.append("Reply with one JSON object and nothing else. It must fit this JSON schema:\n" + json.dumps(schema))
-        kw = {"model": self.model, "max_tokens": 8000, "system": "\n\n".join(system), "messages": msgs, "timeout": timeout}
+        kw = {"model": self.model, "max_tokens": 8000, "messages": msgs, "timeout": timeout}
+        if system:        # the rules are the same in every step: read once, then taken from Anthropic's cache (faster, a tenth of the price)
+            kw["system"] = [{"type": "text", "text": "\n\n".join(system), "cache_control": {"type": "ephemeral"}}]
         if self.effort:
-            kw["output_config"] = {"effort": self.effort}
-        t, text = time.time(), ""
+            kw["output_config"] = {"effort": "medium" if self.think and self.effort == "low" else self.effort}
+        return kw
+
+    def _ask_claude(self, client, kw: dict, schema, timeout: float):
+        import anthropic
+        msgs, t, text = kw["messages"], time.time(), ""
         for attempt in range(2):
             t1 = time.time()
             try:
-                if self.model.startswith(self.FALLBACK_MODELS):
-                    r = self._claude.beta.messages.create(betas=["server-side-fallback-2026-07-01"], fallbacks="default", **kw)
+                if kw["model"].startswith(self.FALLBACK_MODELS):
+                    r = client.beta.messages.create(betas=["server-side-fallback-2026-07-01"], fallbacks="default", **kw)
                 else:
-                    r = self._claude.messages.create(**kw)
+                    r = client.messages.create(**kw)
             except anthropic.BadRequestError as e:
                 if "effort" in str(e) and "output_config" in kw:      # an older Claude without effort levels
                     kw.pop("output_config")
-                    self.effort = None
+                    if self._claude is client:
+                        self.effort = None
                     continue
                 raise CloudError(f"Anthropic did not accept the request: {str(e)[:300]}") from None
             except anthropic.APIStatusError as e:
                 code = e.status_code
-                err = CloudError(PROBLEMS.get(code, "{who} answered with error " + str(code)).format(who="Anthropic")
-                                 if code != 529 else "Anthropic is overloaded")
-                err.final = code in (401, 402, 403, 404, 429, 529) or code >= 500
-                err.busy = code in (429, 529) or code >= 500
-                raise err from None
+                busy = code == 429 or code >= 500               # 529: overloaded
+                raise failed(PROBLEMS.get(code, "{who} answered with error " + str(code)).format(who="Anthropic") if code != 529 else "Anthropic is overloaded",
+                             final=busy or code in (401, 402, 403, 404, 413), busy=busy) from None
             except (anthropic.APIConnectionError, anthropic.APITimeoutError) as e:
-                err = CloudError(f"could not reach Anthropic ({type(e).__name__})")
-                err.final = err.busy = True
-                raise err from None
+                still_wanted()                                  # nobody waits for it: the SDK was kept from trying again (providers.py)
+                raise failed(f"could not reach Anthropic ({type(e).__name__})", busy=True) from None
             except anthropic.AnthropicError as e:      # no key and no sign-in
                 raise CloudError(f"Claude has no sign-in: run `ant auth login`, or save a key with openview key --provider anthropic ({str(e)[:120]})") from None
             use = getattr(r, "usage", None)
@@ -646,11 +812,39 @@ class DeepSeek(Brain):
                 kw["messages"] = msgs + ([{"role": "assistant", "content": [{"type": "text", "text": text}]}] if text.strip() else []) + \
                     [{"role": "user", "content": [{"type": "text", "text": f"That does not fit the JSON schema: {why}. Reply again with one correct JSON object."}]}]
         if schema and json_or_none(text) is None or not text.strip():
-            raise self._no_answer(why if schema else "the reply was empty")
+            raise self._no_answer("Anthropic", why if schema else "the reply was empty")
         return text, time.time() - t
 
     def warm(self):
-        pass  # nothing to load
+        """Open the line, and get to know a model that is new here: both in the background."""
+        if self.kind == "anthropic":
+            return
+        self.ready()
+        if self._know().get("met") is not True:
+            threading.Thread(target=self.meet, daemon=True, name="openview-meet").start()
+
+    def meet(self):
+        """A few small questions, once in two weeks for each model: which word keeps it from thinking before every step (some services
+        ignore the usual one without saying so, which cost 2 to 3 s a step), and can it read a WebP picture (a third smaller)?"""
+        at = self.who, self.model
+        try:
+            for _ in range(UNCLEAR * len(CALM)) if not self._own_words() else ():
+                seen = self._know(at).get("calm", 0), self._doubt
+                self._chat_once([{"role": "user", "content": "Which number is larger, 9.11 or 9.9? Reply with that number only."}], timeout=60)
+                if (self.who, self.model) != at:
+                    return                       # a step was refused meanwhile, and another service answers now
+                if (self._know(at).get("calm", 0), self._doubt) == seen:
+                    break
+            if self.sees and "webp" not in self._know(at):
+                word = str(10000 + int.from_bytes(os.urandom(2), "big"))
+                said, _ = self._chat_once([{"role": "user", "content": "Which number is in the picture? Reply with that number only.",
+                                            "images": [vision.jpeg_b64(vision.sign(word), *self.SMALLER)]}], timeout=60)
+                if (self.who, self.model) != at:
+                    return
+                self._learn(at, webp=word in re.sub(r"\D", "", said))
+            self._learn(at, met=True)
+        except (CloudError, OSError, ValueError):       # no network, no balance: the next start asks again, and until then it works as before
+            pass
 
 
 class Pointer:
@@ -701,10 +895,6 @@ def make_brain(model: str | None = None) -> Brain:
         from .live import LiveBrain     # the screen as a live video (Gemini Live); "live:MODEL" names the live model
         return LiveBrain(name.partition(":")[2] or None)
     return DeepSeek(name) if name in MODELS else Brain(model=model)
-
-
-def cloud_names() -> str:
-    return ", ".join(order()) if (read_key() or extra_services()) else ""
 
 
 def is_cloud(brain) -> bool:

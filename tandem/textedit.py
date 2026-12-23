@@ -40,6 +40,8 @@ def line_span(full: str, a: int, b: int) -> tuple[int, int] | None:
     start = full.rfind("\n", 0, a) + 1
     end = full.find("\n", b)
     end = len(full) if end < 0 else end
+    if full[b - 1:b] == "\n" and a < b:          # its line break was named along with it: the empty line behind it is not meant
+        return None if full[start:a].strip() else (start, b)
     if full[start:a].strip() or full[b:end].strip():
         return None
     if end < len(full):

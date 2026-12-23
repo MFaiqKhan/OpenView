@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Moving buttons: a test for computer-use agents</title>
+<!-- One file, nothing to install, nothing is sent anywhere. Open it in a browser and tell your agent:
+     "Press Start, then play all 12 rounds on this page: click Buy on the lamp that is named at the top."
+     ?seed=2 other rounds   ?speeds=60,480 other speeds (pixels a second)   ?auto=1 no start page   ?post=1 the results also go to /said (bench/moving_model.py) -->
+<style>
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{font:16px/1.5 system-ui,sans-serif;color:#1c2330;background:#eef0f4;display:flex;flex-direction:column;overflow:hidden}
+header{background:#fff;border-bottom:1px solid #cfd5e0;padding:12px 24px;display:flex;gap:28px;align-items:baseline;min-height:62px}
+#round,#said{color:#5a6478}#task{font-size:25px;font-weight:650}#said{margin-left:auto;font-weight:600}
+canvas{flex:1;min-height:0;width:100%;display:block}
+main{max-width:680px;margin:7vh auto;padding:0 24px;overflow:auto}
+h1{font-size:32px;line-height:1.2;margin-bottom:14px}p{margin-bottom:12px}
+button{font:inherit;font-weight:600;padding:10px 26px;border:0;border-radius:8px;background:#2a5bd7;color:#fff;cursor:pointer}
+blockquote,pre{background:#fff;border:1px solid #cfd5e0;border-radius:8px;padding:12px 16px;margin-bottom:16px;white-space:pre-wrap;font:inherit}
+table{border-collapse:collapse;margin-bottom:18px;background:#fff}td,th{border:1px solid #cfd5e0;padding:6px 14px;text-align:left}
+[hidden]{display:none!important}
+</style>
+<header hidden><span id="round"></span><span id="task"></span><span id="said"></span></header>
+<canvas hidden role="img" aria-label="Lamps that move, each with a Buy button"></canvas>
+<main id="first"><h1>Can your agent hit a button that moves?</h1>
+<p>Twelve rounds. The line at the top names a lamp. Click the Buy button on the card of that lamp. All buttons look the same, and only the first click of a round counts.</p>
+<p>To test an agent, open this page and tell it:</p>
+<blockquote>Press Start, then play all 12 rounds on this page: click Buy on the lamp that is named at the top.</blockquote>
+<p>Don't help it. The page counts by itself, and nothing is sent anywhere.</p><button id="go">Start</button></main>
+<main id="last" hidden></main>
+<script>
+const Q = new URLSearchParams(location.search), $ = q => document.querySelector(q), SEED = +(Q.get('seed') || 1);
+const SPEEDS = (Q.get('speeds') || '60,120,240,480').split(',').map(Number), MOVES = ['row', 'bounce', 'circle'], LIMIT = 90;
+const NAMES = 'Amber Blue Cedar Dawn Ember Fern Gold Hazel Iris Jade Koral Lime'.split(' '), CW = 210, CH = 132, BTN = {x: 14, y: 88, w: 104, h: 32};
+let s = SEED * 7919 | 0;
+const rnd = () => { s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296 };
+const mix = a => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [a[i], a[j]] = [a[j], a[i]] } return a };
+const saw = (d, m) => { d %= 2 * m; return d < m ? d : 2 * m - d };        // there and back
+const rounds = mix(MOVES.flatMap(move => SPEEDS.map(speed => ({move, speed})))).map(r => ({...r, names: mix(NAMES), a: rnd(), b: rnd(), pick: rnd()}));
+const canvas = $('canvas'), g = canvas.getContext('2d'), done = [];
+let now = -1, t0 = 0, open = false, drawn = [], mouse = [-1, -1], timer = 0, shown = 0;
+
+function places(r, t, W, H) {                       // every card of the round, the ones on top last
+  const d = t * r.speed, l = [], put = (name, x, y) => l.push({name, x, y});
+  if (r.move == 'row') {                              // two rows that slide together, there and back
+    const n = Math.max(2, Math.floor((W - 260) / (CW + 20))), way = W - n * (CW + 20) - 40, top = Math.max(16, H / 2 - CH - 24);
+    for (let k = 0; k < 2 * n; k++) put(r.names[k % 12], 30 + saw(d + r.a * way, way) + (k % n) * (CW + 20), top + (k < n ? 0 : CH + 48));
+    r.target ??= r.names[Math.floor(r.pick * Math.min(12, 2 * n))];
+  } else {                                            // one card on its way among others that stand
+    const n = Math.max(2, Math.floor((W - 20) / (CW + 60))), gap = (W - n * CW) / (n + 1), X = W - CW - 20, Y = H - CH - 20;
+    for (let k = 0; k < 2 * n && k < 11; k++) put(r.names[k + 1], gap + (k % n) * (CW + gap), k < n ? 24 : H - CH - 24);
+    const R = Math.min(200, Y / 2), w = r.a * 6.28 + d / R;
+    if (r.move == 'bounce') put(r.names[0], 10 + saw(d * .8 + r.a * X, X), 10 + saw(d * .6 + r.b * Y, Y));
+    else put(r.names[0], 10 + X * (.35 + .3 * r.b) + R * Math.cos(w), 10 + Y / 2 + R * Math.sin(w));
+    r.target ??= r.names[0];
+  }
+  return l;
+}
+const at = (x, y) => drawn.findLast(c => x >= c.x && y >= c.y && x <= c.x + CW && y <= c.y + CH);       // the card on top there
+const onButton = (c, x, y) => x >= c.x + BTN.x && y >= c.y + BTN.y && x <= c.x + BTN.x + BTN.w && y <= c.y + BTN.y + BTN.h;
+function box(x, y, w, h, r, fill, line) { g.beginPath(); g.roundRect(x, y, w, h, r); g.fillStyle = fill; g.fill(); if (line) { g.strokeStyle = line; g.stroke() } }
+function draw(t) {
+  if (now >= rounds.length) return;
+  const W = canvas.clientWidth, H = canvas.clientHeight, p = devicePixelRatio || 1;
+  if (canvas.width != Math.round(W * p) || canvas.height != Math.round(H * p)) { canvas.width = Math.round(W * p); canvas.height = Math.round(H * p) }
+  g.setTransform(p, 0, 0, p, 0, 0); g.clearRect(0, 0, W, H);
+  drawn = places(rounds[now], (t - t0) / 1000, W, H); shown = t;
+  const under = at(...mouse), over = under && onButton(under, ...mouse) ? under : null;
+  canvas.style.cursor = over ? 'pointer' : 'default';
+  for (const c of drawn) {
+    box(c.x, c.y, CW, CH, 9, '#fff', '#b9c1cf');
+    g.fillStyle = '#1c2330'; g.font = '600 18px system-ui,sans-serif'; g.fillText(c.name + ' lamp', c.x + 14, c.y + 32);
+    g.fillStyle = '#5a6478'; g.font = '15px system-ui,sans-serif'; g.fillText('€' + (19 + NAMES.indexOf(c.name) * 37 % 80) + '.90', c.x + 14, c.y + 60);
+    box(c.x + BTN.x, c.y + BTN.y, BTN.w, BTN.h, 6, c === over ? '#1f49b3' : '#2a5bd7');
+    g.fillStyle = '#fff'; g.font = '600 15px system-ui,sans-serif'; g.fillText('Buy', c.x + BTN.x + 38, c.y + BTN.y + 21);
+  }
+  requestAnimationFrame(draw);
+}
+function next() {
+  if (++now >= rounds.length) return finish();
+  t0 = performance.now(); const r = rounds[now]; places(r, 0, canvas.clientWidth, canvas.clientHeight);
+  $('#round').textContent = `Round ${now + 1} of ${rounds.length}`; $('#task').textContent = `Click Buy on the ${r.target} lamp`; $('#said').textContent = '';
+  open = true; timer = setTimeout(() => note('time over', ''), LIMIT * 1000);
+  if (!now) requestAnimationFrame(draw);
+}
+function note(what, hit) {
+  if (!open) return;
+  open = false; clearTimeout(timer);
+  const r = rounds[now], c = drawn.find(d => d.name == r.target), W = canvas.clientWidth, H = canvas.clientHeight;
+  const off = [mouse[0] - c.x - BTN.x - BTN.w / 2, mouse[1] - c.y - BTN.y - BTN.h / 2];                 // of the click from the middle of the button that was meant
+  const was = places(r, (shown - t0) / 1000 - .02, W, H).find(d => d.name == r.target), v = [(c.x - was.x) / .02, (c.y - was.y) / .02], q = v[0] ** 2 + v[1] ** 2;
+  done.push({round: now + 1, move: r.move, speed: r.speed, target: r.target, what, hit, seconds: Math.round((performance.now() - t0) / 100) / 10,
+    off: off.map(Math.round), ahead: q ? Math.round(1000 * (off[0] * v[0] + off[1] * v[1]) / q) : 0});      // aimed so many milliseconds too far ahead (less than 0: behind it)
+  if (Q.has('post')) fetch('/said', {method: 'POST', body: JSON.stringify({...done.at(-1), of: rounds.length, size: [innerWidth, innerHeight]})});
+  $('#said').textContent = {right: 'Hit', wrong: `That was the ${hit} lamp`, nothing: 'No button there', 'time over': 'Time over'}[what];
+  setTimeout(next, 1200);
+}
+canvas.addEventListener('mousemove', e => mouse = [e.offsetX, e.offsetY]);
+canvas.addEventListener('mousedown', e => { mouse = [e.offsetX, e.offsetY]; const c = at(...mouse), b = c && onButton(c, ...mouse); note(!b ? 'nothing' : c.name == rounds[now].target ? 'right' : 'wrong', b ? c.name : '') });
+function finish() {
+  $('header').hidden = canvas.hidden = true; $('#last').hidden = false;
+  const n = (l, w) => l.filter(d => d.what == w).length, mid = done.map(d => d.seconds).sort((a, b) => a - b)[done.length >> 1];
+  const line = `Moving buttons test, seed ${SEED}: ${n(done, 'right')} of ${done.length} hit, ${n(done, 'wrong')} on another button, ${n(done, 'nothing')} on nothing, ${n(done, 'time over')} out of time, ${mid} s a round (median)`;
+  $('#last').innerHTML = `<h1>All rounds are done: ${n(done, 'right')} of ${done.length} hit</h1><table><tr><th>Speed</th><th>Hit</th><th>Another button</th><th>Nothing</th><th>Out of time</th></tr>` +
+    SPEEDS.map(v => { const l = done.filter(d => d.speed == v); return `<tr><td>${v} pixels a second</td><td>${n(l, 'right')} of ${l.length}</td><td>${n(l, 'wrong')}</td><td>${n(l, 'nothing')}</td><td>${n(l, 'time over')}</td></tr>` }).join('') + `</table><pre></pre>`;
+  $('#last pre').textContent = line; document.title = line;
+}
+function begin() { $('#first').hidden = true; $('header').hidden = canvas.hidden = false; next() }
+$('#go').onclick = begin; if (Q.has('auto')) begin();
+</script>
+</html>

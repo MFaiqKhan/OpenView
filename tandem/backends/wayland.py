@@ -16,6 +16,7 @@ import sys
 import tempfile
 import threading
 import time
+from collections import deque
 from pathlib import Path
 
 import numpy as np
@@ -26,7 +27,7 @@ gi.require_version("GstApp", "1.0")
 from gi.repository import Gio, GLib, Gst, GstApp  # noqa: E402,F401
 
 from .. import a11y  # noqa: E402
-from .base import Backend, keysym_for, normalize_combo, KEYCODES  # noqa: E402
+from .base import LONGEST, Backend, Film, Late, keysym_for, normalize_combo, KEYCODES  # noqa: E402
 from ..keymap import Layout  # noqa: E402
 
 PORTAL = "org.freedesktop.portal.Desktop"
@@ -90,8 +91,14 @@ def caps_lock_on() -> bool:
     return False
 
 
-CLOSE_JS = """(function(){ var t = %s; var ws = workspace.stackingOrder;
-  for (var i = 0; i < ws.length; i++) if (ws[i].internalId.toString() === t) { ws[i].closeWindow(); break; } })();"""
+OP_JS = """(function(){ var t = %s, op = %s; if (op === "desktop") { workspace.slotToggleShowDesktop(); return; }
+  var ws = workspace.stackingOrder;
+  for (var i = 0; i < ws.length; i++) if (ws[i].internalId.toString() === t) { var w = ws[i];
+    if (op === "close") w.closeWindow(); else if (op === "minimize") w.minimized = true;
+    else if (op === "maximize") { w.fullScreen = false; w.setMaximize(true, true); }
+    else if (op === "restore") { if (w.fullScreen) w.fullScreen = false; else w.setMaximize(false, false); }
+    else if (op === "fullscreen") w.fullScreen = !w.fullScreen;
+    break; } })();"""
 
 XML = """<node><interface name='org.tandem.Desk'><method name='Report'>
 <arg type='s' name='j' direction='in'/></method></interface></node>"""
@@ -112,10 +119,48 @@ class PortalError(RuntimeError):
     pass
 
 
+ECHO = (48, 20)              # so large is the place that is watched after a click, in pixels
+ECHOES = 0.04, 0.16          # and it shows within this time, in seconds: what takes longer is the program's work, not the way there and back
+
+
+class _Film(Film):
+    """Every picture the screen share sends, in full size, as it comes."""
+
+    def __enter__(self):
+        self.shots, self.came = deque(maxlen=10), threading.Event()
+        self.b._watch(self._take)
+        return self
+
+    def __exit__(self, *_):
+        self.b._watch(self._take, False)
+        self.shots.clear()
+
+    def _take(self, s):
+        self.shots.append(s)
+        self.came.set()
+
+    def next(self, timeout: float):
+        if not self.shots:
+            self.came.clear()
+            if not self.shots and not self.came.wait(timeout):
+                return None
+        return self.b._still(self.shots.popleft())
+
+    def waiting(self) -> bool:
+        return bool(self.shots)
+
+    def alive(self) -> bool:
+        try:
+            self.b.bus.call_sync("org.kde.KWin", "/", "org.freedesktop.DBus.Peer", "Ping", None, None, Gio.DBusCallFlags.NONE, 250, None)
+            return True
+        except GLib.Error as e:
+            return not e.matches(Gio.io_error_quark(), Gio.IOErrorEnum.TIMED_OUT)      # only a KWin that does not answer in time hangs
+
+
 class WaylandDesktop(Backend):
     name = "desktop"
 
-    def __init__(self, frame_width: int = 1280, fps: int = 10, cursor_embedded: bool = True,
+    def __init__(self, frame_width: int = 1280, fps: int = 10, cursor_embedded: bool | None = None,
                  stop_shortcut: str | None = None, on_stop=None, record_to: str | None = None):
         self.record_to = record_to      # demo recording: encode the screen to this file from the first frame on
         self.record_t0 = None
@@ -125,19 +170,25 @@ class WaylandDesktop(Backend):
         self.keys = {k: v[1] for k, v in KEYS.items()} if stop_shortcut else {}
         self.frame_width = frame_width
         self.fps = fps
-        self.cursor_embedded = cursor_embedded
+        # A pointer in the picture hides what is under it, from the reader of words and from the check before a click. So the
+        # pictures come without it, and the model gets one drawn (pointer). A demo video shows the real one.
+        self.cursor_embedded = bool(record_to) if cursor_embedded is None else cursor_embedded
         self.bus = Gio.bus_get_sync(Gio.BusType.SESSION)
         # own main context: the accessibility library uses the default one and is not thread-safe
         self._ctx = GLib.MainContext.new()
         self.session = None
         self.stream = None
         self.stream_size = (0, 0)
+        self._at = (0, 0)                     # where on the whole desktop the shared part begins
         self._lost = ""                       # why the picture no longer comes: "stopped" by the user, "broken"
         self._screens_then: list | None = None    # the screens when the share began
         self._remember = True
-        self._frame = None
+        self._frame = self._full = None
         self._frame_ts = 0.0
         self._frame_lock = threading.Lock()
+        self._takers, self._full_id, self._takers_lock = [], 0, threading.Lock()        # who gets the pictures in full size
+        self._memory_lock = threading.Lock()
+        self.echoes: dict[str, deque] = {}
         self._pipeline = None
         self._loop = None
         self._windows: list[dict] = []
@@ -182,7 +233,8 @@ class WaylandDesktop(Backend):
                 raise PortalError("the desktop connection does not answer")
         return box[0]
 
-    def _request(self, iface, method, args_fmt, args, options, timeout=180.0):
+    def _request(self, iface, method, args_fmt, args, options, timeout=180.0, asks=""):
+        """asks: what to tell the user if the answer does not come at once, because the desktop asks them something."""
         token = "tandem" + secrets.token_hex(4)
         options = dict(options)
         options["handle_token"] = GLib.Variant("s", token)
@@ -202,6 +254,11 @@ class WaylandDesktop(Backend):
                 if self._loop is None:
                     self._ctx.iteration(False)
                 time.sleep(0.005)
+                if asks and time.time() - t0 > 1.5:
+                    self.on_ask(asks)
+                    asks = ""
+                if self.give_up():
+                    raise PortalError("closed while starting")
                 if time.time() - t0 > timeout:
                     raise PortalError(f"{method}: no answer within {timeout:.0f}s")
         finally:
@@ -230,13 +287,17 @@ class WaylandDesktop(Backend):
         STATE_DIR.mkdir(parents=True, exist_ok=True)
         self.registered = self._register_app()
         self._remember = remember
-        self._open_share(restore)
-        self._start_kwin()
-        self._watch_share()
-        from ..typing_watch import TypingWatch
-        from ..input_watch import InputWatch
-        self.inputs = InputWatch().start()
-        self.typing = TypingWatch().start()     # after the screen share: set up before it, the share stalled
+        try:
+            self._start_kwin()
+            self._open_share(restore)
+            self._watch_share()
+            from ..typing_watch import TypingWatch
+            from ..input_watch import InputWatch
+            self.inputs = InputWatch().start()
+            self.typing = TypingWatch().start()     # after the screen share: set up before it, the share stalled
+        except BaseException:                       # the person refused, or closed OpenView: the script and the keys in KWin may not stay behind
+            self.stop()
+            raise
         return self
 
     def _open_share(self, restore=True):
@@ -252,7 +313,8 @@ class WaylandDesktop(Backend):
         self._request(SC, "SelectSources", "(oa{sv})", (self.session,),
                       {"types": GLib.Variant("u", 1), "multiple": GLib.Variant("b", False),
                        "cursor_mode": GLib.Variant("u", 2 if self.cursor_embedded else 1)})
-        r = self._request(RD, "Start", "(osa{sv})", (self.session, ""), {}, timeout=float(os.environ.get("TANDEM_PORTAL_WAIT", "300")))
+        r = self._request(RD, "Start", "(osa{sv})", (self.session, ""), {}, timeout=float(os.environ.get("TANDEM_PORTAL_WAIT", "300")),
+                          asks="KDE asks which screen to share. Choose your screen and press Approve.")
         if "restore_token" in r:
             TOKEN_FILE.write_text(r["restore_token"])
             os.chmod(TOKEN_FILE, 0o600)
@@ -262,6 +324,14 @@ class WaylandDesktop(Backend):
         node, props = streams[0]
         self.stream = node
         self.stream_size = tuple(props.get("size", (0, 0)))
+        at = tuple(props.get("position") or (0, 0))            # KDE shares all monitors as one picture and leaves this out
+        if at != self._at:
+            self._at = at
+            self._take_windows(self._all_windows)
+        t0 = time.time()
+        while not self._screens and time.time() - t0 < 1.0:
+            time.sleep(0.01)
+        self._screens_then = self._screens
         fdl_out = self.bus.call_with_unix_fd_list_sync(
             PORTAL, PPATH, SC, "OpenPipeWireRemote",
             GLib.Variant("(oa{sv})", (self.session, {})), None, Gio.DBusCallFlags.NONE, -1, None, None)
@@ -283,21 +353,35 @@ class WaylandDesktop(Backend):
             self._lost = "broken"              # PipeWire was restarted
         if not self._screens_then:
             self._screens_then = self._screens
-        if not self._lost and self._screens != self._screens_then and tuple(self.stream_size) not in [tuple(s[3:5]) for s in self._screens]:
-            self._lost = "broken"              # another resolution or scale: every place would be off
+        other = lambda: self._screens != self._screens_then and self._whole(self._screens) != self._whole(self._screens_then)  # noqa: E731
+        t0 = time.time()
+        while self._lost == "stopped" and not other() and time.time() - t0 < 0.3:
+            time.sleep(0.02)                   # was it the user, or was a monitor switched off? KDE ends the share then too, and tells about the monitor a moment later
+        if self._lost != "broken" and other():
+            self._lost = "broken"              # another resolution or scale, or one monitor more or less: every place would be off
         return self._lost
+
+    @staticmethod
+    def _whole(screens) -> tuple:
+        """The box around all monitors: left, top, right, bottom."""
+        return (min(s[1] for s in screens), min(s[2] for s in screens), max(s[1] + s[3] for s in screens), max(s[2] + s[4] for s in screens)) if screens else ()
+
+    def monitors(self) -> list[tuple]:
+        """The monitors that the shared picture shows, as boxes in it."""
+        (X, Y), (W, H) = self._at, self.stream_size
+        ms = [(s[1] - X, s[2] - Y, s[3], s[4]) for s in self._screens]
+        return [m for m in ms if m[0] >= 0 and m[1] >= 0 and m[0] + m[2] <= W + 1 and m[1] + m[3] <= H + 1] or [(0, 0, W, H)]
 
     def share_again(self):
         if self._pipeline is not None:
             self.stop_recording()
             self.record_to = None              # a new share would write over the recording
             self._pipeline.set_state(Gst.State.NULL)
-        self._screens_then = None
         self.bus.signal_unsubscribe(self._closed_sub)
         if self._lost != "stopped":
             self._close_share()
         with self._frame_lock:
-            self._frame = None
+            self._frame = self._full = None
         self._open_share()
         self._watch_share()
 
@@ -324,13 +408,17 @@ class WaylandDesktop(Backend):
     def _start_video(self, fd, node):
         Gst.init(None)
         W, H = self.stream_size
-        fw = self.frame_width
+        # Several monitors in one picture: each needs the width that a single one gets, or nobody can read the words on it
+        ms = self.monitors()
+        fw = self.frame_width if len(ms) < 2 else int(min(W, self.frame_width * min(3, W / min(m[2] for m in ms))) / 2) * 2
         fh = int(round(H * fw / W / 2) * 2) if W else 800
         self.frame_size = (fw, fh)
         desc = (f"pipewiresrc fd={fd} path={node} always-copy=true keepalive-time=500 do-timestamp=true ! tee name=split allow-not-linked=true ! "
                 f"queue leaky=downstream max-size-buffers=2 ! videoconvert ! videoscale ! videorate drop-only=true ! "
                 f"video/x-raw,format=RGB,width={fw},height={fh},framerate={self.fps}/1 ! "
-                f"appsink name=sink emit-signals=true max-buffers=1 drop=true sync=false")
+                f"appsink name=sink emit-signals=true max-buffers=1 drop=true sync=false "
+                # the same pictures as they come, in full size: only kept, never copied, until a click by position is checked
+                f"split. ! queue leaky=downstream max-size-buffers=1 ! video/x-raw ! appsink name=full max-buffers=1 drop=true sync=false async=false")
         # The demo recorder encodes from the first frame of the share on. Switching an encoding branch on later
         # (a new branch, or a valve opened) made PipeWire stop sending frames for seconds at a time, also to the
         # agent, whenever a window was open (measured in the test desktop: 27 frames/s -> 0-4).
@@ -344,6 +432,7 @@ class WaylandDesktop(Backend):
                      f"video/x-raw,framerate=30/1 ! {enc} ! h264parse ! video/x-h264,stream-format=byte-stream ! "
                      f"filesink name=recsink location={self.record_to} sync=false async=false")
         self._pipeline = Gst.parse_launch(desc)
+        self._takers, self._full_id, self.memory = [], 0, None
         if self.record_to:
             def first(pad, info):
                 self.record_t0 = time.time()
@@ -391,8 +480,11 @@ class WaylandDesktop(Backend):
             stride = len(mi.data) // h
             arr = np.frombuffer(mi.data, np.uint8).reshape(h, stride)[:, : w * 3].reshape(h, w, 3).copy()
             buf.unmap(mi)
+            full = self._pipeline.get_by_name("full") if self._pipeline is not None else None
+            full = full.get_property("last-sample") if full is not None else None
             with self._frame_lock:
                 self._frame = arr
+                self._full = full
                 self._frame_ts = time.time()
         return Gst.FlowReturn.OK
 
@@ -404,15 +496,12 @@ class WaylandDesktop(Backend):
                 d = json.loads(params.unpack()[0])
                 k = d.get("kind")
                 if k == "cursor":
-                    x, y = d["p"]
+                    x, y = d["p"][0] - self._at[0], d["p"][1] - self._at[1]
                     self._cursor = (x, y)
                     self._cursor_events.append((time.time(), x, y))
                     del self._cursor_events[:-200]
                 elif k == "windows":
-                    for w in d["ws"]:
-                        w.update(title=w["c"], app=w["cls"], box=tuple(w["g"]), active=w["act"])
-                    self._all_windows = d["ws"]
-                    self._windows = [w for w in d["ws"] if w["norm"] and not self._is_own(w) and w["here"]]
+                    self._take_windows(d["ws"])
                 elif k == "screens":
                     self._screens = d["s"]
                 elif k == "stop":
@@ -484,6 +573,128 @@ class WaylandDesktop(Backend):
         with self._frame_lock:
             return self._frame, self._frame_ts
 
+    def still(self, fresh: bool = False):
+        from ..aim import Still
+        with self._frame_lock:
+            sample, frame = self._full, self._frame
+        if fresh or sample is None:
+            sink = self._pipeline.get_by_name("full") if self._pipeline is not None else None
+            sample = (sink.get_property("last-sample") if sink is not None else None) or sample
+        return self._still(sample) or (Still(frame) if frame is not None else None)
+
+    def _on_full(self, sink):
+        s = sink.emit("pull-sample")
+        for take in tuple(self._takers) if s is not None else ():
+            take(s)
+        return Gst.FlowReturn.OK
+
+    def _watch(self, take, on: bool = True):
+        """take(sample) gets every picture in full size as it comes."""
+        sink = self._pipeline.get_by_name("full") if self._pipeline is not None else None
+        if sink is None:
+            return
+        with self._takers_lock:              # a taker may be done while another one is added
+            if on and not self._takers and not self._full_id:
+                self._full_id = sink.connect("new-sample", self._on_full)
+            self._takers = [t for t in self._takers if t != take] + ([take] if on else [])
+            sink.set_property("emit-signals", bool(self._takers))
+
+    def remember(self, on: bool = True, only=None):
+        """From now on (the model starts to think) keep small copies of what the screen shows; the ones before are forgotten.
+        remember(False, only=m): that one is over, unless a new one has begun meanwhile."""
+        from ..lead import Memory
+        with self._memory_lock:
+            if only is not None and self.memory is not only:
+                return
+            self._watch(self._to_memory, on)
+            self.memory = Memory() if on else None
+
+    def _to_memory(self, sample):
+        m = self.memory
+        if m is not None and time.monotonic() - m.begin > LONGEST:
+            self.remember(False, only=m)         # what comes after this would be missing, so the rest goes, too
+            return
+        s = self._still(sample) if m is not None else None
+        if s is not None:
+            from ..lead import shrink
+            g = s.order.index("G")
+            m.add(s.ts, lambda: self._pixels(sample, len(s.order), use=lambda p: shrink(p[..., g])))
+
+    def _echo(self, x, y, way=None):
+        """The mouse goes to (x, y) now. How long until the picture changes there? Most programs show in their next picture that the
+        pointer is over a button, so this is what it takes, on this computer and now, from telling the mouse to seeing it.
+        way: what is there moves, and it is watched where it goes."""
+        was = None if self.cursor_embedded else self.still(True)
+        if was is None:
+            return
+        s, app = was.size[0] / self.screen_size()[0], (self.active_window() or {}).get("cls") or ""
+        (W, H), (w, h) = was.size, ECHO
+        l, t = min(max(0, round(x * s) - w // 2), W - w), min(max(0, round(y * s) - h // 2), H - h)
+        spot, t0 = was.part(l, t, w, h).astype(np.int16), time.monotonic()
+
+        def take(sample):
+            p = self._still(sample)
+            if p is not None and p.ts < t0 + ECHOES[1]:
+                soon = p.ts < t0 + ECHOES[0]
+                if way and p.ts > t0 + ECHOES[0] / 2:            # not before the button is pressed: that must not wait
+                    new = way.other(p)
+                else:
+                    new = not (way or soon) and bool((np.abs(p.part(l, t, w, h) - spot) > 1).mean() >= 0.05)
+                if new is False:
+                    return
+                if new and not soon:                             # so soon it is not because of the pointer
+                    self.echoes.setdefault(app, deque(maxlen=5)).append(p.ts - t0)
+            self._watch(take, False)
+        self._watch(take)
+
+    def film(self):
+        return _Film(self) if self._pipeline is not None and self._pipeline.get_by_name("full") is not None else Film(self)
+
+    def _still(self, sample):
+        from ..aim import Still
+        c = sample.get_caps().get_structure(0) if sample is not None else None
+        order = c.get_value("format") if c is not None else ""
+        if len(order) not in (3, 4) or set("RGB") - set(order):      # 10 bit a color, or no picture yet
+            return None
+        n, ts, clock = len(order), time.monotonic(), self._pipeline.get_clock() if self._pipeline is not None else None
+        if clock is not None and sample.get_buffer().pts != Gst.CLOCK_TIME_NONE:
+            ts -= max(0, clock.get_time() - self._pipeline.get_base_time() - sample.get_buffer().pts) / 1e9
+        return Still(lambda: self._pixels(sample, n), order, ts, (c.get_value("width"), c.get_value("height")), lambda *box: self._pixels(sample, n, box))
+
+    def pointer_box(self):
+        if not self.cursor_embedded:
+            return None
+        n = int(os.environ.get("XCURSOR_SIZE") or 24)       # an arrow points with its corner, a hand with its finger: some room on the left too
+        return self._cursor[0] - n // 3, self._cursor[1] - 2, n // 3 + 3 * n // 4, n + 2
+
+    def pointer(self):
+        return None if self.cursor_embedded else self._cursor
+
+    @staticmethod
+    def _pixels(sample, n: int, part=None, use=np.copy):
+        buf, c = sample.get_buffer(), sample.get_caps().get_structure(0)
+        w, h = c.get_value("width"), c.get_value("height")
+        ok, mi = buf.map(Gst.MapFlags.READ)
+        if not ok:
+            raise PortalError("the picture of the screen cannot be read")
+        try:
+            p = np.frombuffer(mi.data, np.uint8).reshape(h, len(mi.data) // h)
+            l, t, pw, ph = part or (0, 0, w, h)
+            return use(p[t:t + ph, l * n:(l + pw) * n].reshape(-1, pw, n))
+        finally:
+            buf.unmap(mi)
+
+    def _take_windows(self, ws: list[dict]):
+        """What KWin tells about the windows; their places are made places in the shared picture."""
+        X, Y = self._at
+        for w in ws:
+            told = w.setdefault("told", {k: w[k] for k in ("g", "cl", "b")})
+            for k, g in told.items():         # whole pixels: with a scale like 150 % KWin tells thirds
+                w[k] = [round(g[0] - X), round(g[1] - Y), round(g[2]), round(g[3])]
+            w.update(title=w["c"], app=w["cls"], box=tuple(w["g"]), active=w["act"])
+        self._all_windows = ws
+        self._windows = [w for w in ws if w["norm"] and not self._is_own(w) and w["here"]]
+
     def windows(self):
         return list(self._windows)
 
@@ -515,8 +726,8 @@ class WaylandDesktop(Backend):
 
     def overlay_boxes(self) -> list[tuple]:
         """Screen boxes of OpenView's own panel: hidden from the model, and never clicked by the agent."""
-        W, H = self.stream_size
-        return [tuple(w["g"]) for w in self._all_windows if self._is_own(w) and w["g"][2] * w["g"][3] < W * H / 2]
+        most = min(m[2] * m[3] for m in self.monitors()) / 2        # the sheet with OpenView's drawings covers a whole monitor
+        return [tuple(w["g"]) for w in self._all_windows if self._is_own(w) and w["g"][2] * w["g"][3] < most]
 
     def focus_boxes(self) -> list[tuple]:
         """The active window with its dialogs and menus: the only part of the screen the model sees."""
@@ -533,10 +744,16 @@ class WaylandDesktop(Backend):
         ax, ay, aw, ah = a["g"]
         return not w["norm"] and x < ax + aw and ax < x + ww and y < ay + ah and ay < y + h
 
-    def snapshot(self, max_elems: int = 400):
-        """Elements of the active window only. Wayland apps report positions inside their own
+    def window_text(self, wid) -> str | None:
+        """What a window says, also when it is not in front ("tell me when it says done"). None: it cannot be read."""
+        w = next((w for w in self._windows if w["id"] == wid), None)
+        els = self.snapshot(max_elems=400, window=w) if w else []
+        return "\n".join(" ".join(str(x) for x in (e.name, e.value) if x) for e in els if e.name or e.value) or None
+
+    def snapshot(self, max_elems: int = 400, window: dict | None = None):
+        """Elements of the active window (or of this one) only. Wayland apps report positions inside their own
         window, so the window's place on the screen (from KWin) is added here."""
-        a = self.active_window()
+        a = window or self.active_window()
         if a is None:
             return []
         mine = [w for w in self._windows if w["pid"] == a["pid"] and not w["min"]]
@@ -552,6 +769,8 @@ class WaylandDesktop(Backend):
             if not same:
                 return None
             w = next((w for w in same if w["act"]), same[-1])
+            if window is not None and w["id"] != window["id"]:
+                return None
             g = w["b"] if tuple(w["b"][2:]) == size and tuple(w["cl"][2:]) != size else w["cl"]
             return g[0], g[1], w["c"] if role in ("frame", "window") else title   # KWin's name, as everywhere else
         return a11y.snapshot(screen=self.stream_size, max_elems=max_elems, pids={a["pid"]}, origin=origin,
@@ -582,11 +801,18 @@ class WaylandDesktop(Backend):
             time.sleep(0.02)
         return False
 
+    def clipboard(self) -> str | None:
+        from ..router import clipboard_text
+        return clipboard_text()
+
     def close_window(self, wid) -> None:
         """Ask a window to close, as its X button does: the program quits cleanly (a browser then does not report a
         crash next time)."""
-        name = "tandem-close-" + secrets.token_hex(3)
-        self._run_kwin_script(CLOSE_JS % json.dumps(wid), name)
+        self.window_op("close", wid)
+
+    def window_op(self, op: str, wid=None):
+        name = f"tandem-{op}-" + secrets.token_hex(3)
+        self._run_kwin_script(OP_JS % (json.dumps(wid), json.dumps(op)), name)
         self._unload_kwin_script(name)
 
     def cursor(self):
@@ -640,6 +866,8 @@ class WaylandDesktop(Backend):
 
     def move(self, x, y, steps: int = 1, duration: float = 0.0):
         x0, y0 = self._cursor
+        W, H = self.screen_size()
+        x, y = min(max(0, x), W - 1), min(max(0, y), H - 1)      # the portal answers a place off the screen with an error
         steps, duration = self.glide_for(steps, duration)
         for i in range(1, steps + 1):
             xi = x0 + (x - x0) * i / steps
@@ -655,8 +883,12 @@ class WaylandDesktop(Backend):
         self._rd("NotifyPointerButton", "(oa{sv}iu)", (BTN[button], 1 if down else 0))
 
     def click(self, x, y, button="left", count=1, steps=1, duration=0.0, add=False):
-        self.move(x, y, steps, duration)
+        by = self.hurry
+        self._echo(x, y, self.way if by else None)
+        self.move(*self.aim(x, y), steps, duration)
         time.sleep(0.02)
+        if by and time.monotonic() > by:
+            raise Late("NOT clicked: it moves, and this computer was too slow to hit it just now. Try again")
         if add:
             self.keycode(KEYCODES["ctrl"], True)
         for _ in range(count):

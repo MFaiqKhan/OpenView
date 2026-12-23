@@ -1,10 +1,11 @@
-"""Listening accuracy: Whisper base.en against small.en on spoken commands.
+"""Listening accuracy on spoken commands: the "quick" and the "exact" speech model, and with --whisper also the ones OpenView
+used until 22 December 2026 (Whisper base.en and small.en; needs the package faster-whisper).
 
 Kokoro speaks 36 commands in 6 voices; half get background noise (about 10 dB below the voice).
-Word error rate after lower-casing and dropping punctuation, and seconds per command on the CPU (4 threads, int8).
+Word error rate after lower-casing and dropping punctuation, and seconds per command on the CPU.
 Synthetic speech is cleaner than a real microphone, so both numbers are best cases; the comparison is what counts.
 
-    nice -n 19 .venv/bin/python bench/stt_compare.py [out.json]
+    nice -n 19 .venv/bin/python bench/stt_compare.py [out.json] [--whisper]
 """
 import json
 import os
@@ -105,10 +106,22 @@ def rescore(path: str):
     json.dump(d, open(path, "w"), indent=1)
 
 
+class Whisper:
+    """As OpenView used it, without the hint that made it write the name."""
+    def __init__(self, name):
+        from faster_whisper import WhisperModel
+        self.m = WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=4)
+
+    def hear(self, x):
+        from tandem.speech import Heard
+        return Heard(" ".join(s.text.strip() for s in self.m.transcribe(x, language="en", beam_size=1, condition_on_previous_text=False)[0]))
+
+
 def main():
     if sys.argv[1:2] == ["--rescore"]:
         return rescore(sys.argv[2])
-    out = sys.argv[1] if len(sys.argv) > 1 else "eval/results/stt-compare.json"
+    names = ["quick", "exact"] + (["base.en", "small.en"] if "--whisper" in sys.argv else [])
+    out = next((a for a in sys.argv[1:] if not a.startswith("--")), "eval/results/stt-compare.json")
     tmp = tempfile.mkdtemp(prefix="stt-")
     node = subprocess.Popen(["node", str(ROOT / "node/kokoro_server.mjs")], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.DEVNULL, text=True, cwd=ROOT / "node")
@@ -126,10 +139,10 @@ def main():
             x = x + rng.normal(0, 1, len(x)).astype(np.float32) * float(np.sqrt(np.mean(x ** 2))) * 0.32   # about 10 dB below the voice
         clips.append((line, noisy, np.concatenate([np.zeros(4000, np.float32), x, np.zeros(4000, np.float32)])))
     node.terminate()
-    from faster_whisper import WhisperModel
+    from tandem.speech import shared
     res = {}
-    for name in ("base.en", "small.en"):
-        m = WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=4)
+    for name in names:
+        m = Whisper(name) if name.endswith(".en") else shared(name)
         transcribe(m, clips[0][2])                       # warm up
         errs = n = 0
         per, rows = [], []

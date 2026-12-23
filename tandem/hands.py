@@ -10,10 +10,11 @@ import time
 
 from . import a11y
 from . import files as fileops
-from . import osp
+from . import osp, reading
 from .elements import open_list
 from .osp import os
-from .textedit import closest_line, find_all, line_changes, line_span, pick_option, real_breaks, to_append, whole_words
+from .safety import OFFICE_APPS, orders_in
+from .textedit import closest_line, find_all, keeps_original, line_changes, line_span, pick_option, real_breaks, to_append, whole_words
 
 TRASH = "the trash"
 EDITOR_CLASSES = ("mousepad", "kate", "kwrite", "notepad")
@@ -68,6 +69,62 @@ class Hands:
                 missing.append(w)
         hidden = [f for f in out if self._hidden_name(f)]
         return [f for f in out if f not in hidden], missing + ["a file that the user keeps hidden"] * bool(hidden)
+
+    # ---------------- reading without a window ----------------
+    def _files_to_read(self, wanted: list) -> tuple[list[str], list[str]]:
+        """Like _find_files. A folder stands for every file in it, and ** reaches into the folders below."""
+        out, missing = [], []
+        for w in wanted or []:
+            w = str(w).strip().strip("'\"")
+            p = self._abs_path(w)
+            if os.path.isdir(p):
+                hits = [os.path.join(p, n) for n in sorted(os.listdir(p)) if not n.startswith(".")]
+                gone = [] if any(map(os.path.isfile, hits)) else [f"{w} (a folder without files in it)"]
+            elif "**" in w:
+                top, pat, seen, hits = p.split("**", 1)[0].rstrip("/") or "/", os.path.basename(p), 0, []
+                for d, dirs, names in os.walk(top) if not self.gate._outside_path(top, True) else ():
+                    dirs[:] = sorted(x for x in dirs if not x.startswith(".") and x != "node_modules")
+                    hits += [os.path.join(d, n) for n in sorted(names) if not n.startswith(".") and fnmatch.fnmatch(n.lower(), pat.lower())]
+                    if (seen := seen + len(names)) > 20000:
+                        break
+                gone = [] if hits else [w]
+            else:
+                hits, gone = self._find_files([w])
+                hits = hits if len(hits) == 1 else [h for h in hits if os.path.isfile(h)]       # a pattern also fits folders
+            out += [h for h in hits if h not in out and os.path.isfile(h)]
+            missing += gone
+        hidden = [f for f in out if self._hidden_name(f)]
+        return [f for f in out if f not in hidden], missing + ["a file that the user keeps hidden"] * bool(hidden)
+
+    def _read_files(self, act: dict) -> str:
+        """Many files in one step: their text stands in FILES READ from the next look on."""
+        files, missing = self._files_to_read(act.get("files") or [])
+        missing += [m for m in act.get("missing") or [] if m not in missing]
+        if not files:
+            return "error: no such file: " + (", ".join(missing)[:400] or "none was named") + ". ALL FILES lists what is there"
+        self._shelf.words = (lambda im: reading.as_lines(self.eyes.reader.once(im))) if self.eyes.can_read() else None
+        got, why = self._shelf.read(files, int(act.get("from") or 0), self.stop_event)
+        self._mark_orders(got)
+        said = f"read {len(got)} file{'s' * (len(got) != 1)}, {sum(len(p.text) for p in got):,} characters: see FILES READ" if got else "error: none of these files could be read"
+        if why:
+            said += ". Not read: " + "; ".join(why)[:600]
+        if missing:
+            said += ". No such file: " + ", ".join(missing)[:300]
+        open_now = [os.path.basename(p.path) for p in got if any((w["title"] or "").startswith("*") and os.path.basename(p.path) in w["title"] for w in self.b.windows())]
+        return said + (f". {', '.join(open_now)[:200]} has unsaved changes in a window; this is what is on the disk" if open_now else "")
+
+    def _mark_orders(self, papers: list):
+        """What stands in a file is data: lines that give orders are marked, and the gate knows where the words came from."""
+        for p in papers:
+            shown = p.text[p.start:p.start + 60_000]
+            before = p.text.count("\n", 0, p.start)
+            bad, fl = orders_in(shown)
+            p.orders = {before + i for i in bad}
+            name = os.path.basename(p.path)
+            self.gate.flags.texts = (self.gate.flags.texts + fl.texts)[-50:]
+            self.gate.flags.tokens |= fl.tokens
+            self.gate.flags.places |= {name} if fl.texts else set()
+            self.gate.note_file(name, shown)
 
     # ---------------- windows ----------------
     def _front_kind(self) -> str:
@@ -228,6 +285,7 @@ class Hands:
                             raise
                         if target in self._binned and swap:
                             replaced.append(os.path.basename(target))
+                        self._made_here(f, target, copy=not move)
                         if move:
                             self._gone.add(f)
                             self._landed[f] = target
@@ -344,6 +402,7 @@ class Hands:
                 fileops.copy(path, os.path.join(folder, name))
             except OSError as e:
                 return f"error: no copy made ({e.strerror or e})"
+            self._made_here(path, os.path.join(folder, name), copy=True)
             return f"copied {os.path.basename(path)} to {self._short(os.path.join(folder, name))}. The original stays"
         if not self._open_folder(folder) or self._select_items([os.path.basename(path)], t0, heard):
             return f"error: could not select {os.path.basename(path)}"
@@ -380,6 +439,7 @@ class Hands:
             try:
                 os.rename(old, new) if capitals else fileops.move(old, new)
                 self._gone.add(old)
+                self._made_here(old, new)
             except OSError as e:
                 return f"error: not renamed ({e.strerror or e})"
         else:
@@ -616,7 +676,8 @@ class Hands:
             return "error: give a full file name, like ~/Documents/name.txt"
         own = path in self._made and not any(self._abs_path(t.lstrip("* ").split(" - ")[0]) == path for t in (w["title"] or "" for w in self.b.windows()))
         if os.path.lexists(path) and not own:
-            return f"NOT done: {self._short(path)} exists already. Open it and use edit_text or append_text"
+            return f"NOT done: {self._short(path)} exists already. " + \
+                (f'Change it with edit_text or append_text and "path": "{self._short(path)}"' if self._by_path() else "Open it and use edit_text or append_text")
         if not os.path.isdir(os.path.dirname(path)):
             said = self._make_folder({"path": os.path.dirname(path)})
             if not os.path.isdir(os.path.dirname(path)):
@@ -627,6 +688,8 @@ class Hands:
             except OSError as e:
                 return f"error: not written ({e.strerror or e})"
             self._made.add(path)
+            if getattr(self.brain, "series", False):
+                self._shelf.read([path])         # how it is on the disk stands in FILES READ: the look at the result, without a window
             begins = " ".join(text.split())
             begins = begins if len(begins) <= 80 else begins[:77] + "..."
             return f"wrote and saved {self._short(path)}" + (" again" if own else "") + f". It now says {begins!r}. To change it later, write_file it again with the whole new text"
@@ -675,33 +738,100 @@ class Hands:
             self.b.key("Escape")
             time.sleep(0.15)
 
+    def _made_here(self, old: str, new: str, copy: bool = False):
+        """A copy this task made, or a file of its own under a new name: to change it is part of the same work."""
+        if copy:
+            self._copied.add(new)
+        for own in (self._made, self._copied):
+            if old in own and not copy:
+                own.add(new)
+
+    def _beside_screen(self, act: dict) -> bool:
+        """This change may go straight into a file: what is on the screen does not matter for it."""
+        return act.get("action") in ("edit_text", "append_text") and bool(str(act.get("path") or "").strip()) and self._by_path()
+
+    def _by_path(self) -> bool:
+        """May a text file be changed without opening it? Not by the small model, which is not told about it, and not in a lesson: there the user wants to see how."""
+        told = getattr(self.brain, "series", False) if self.by_path is None else self.by_path
+        return bool(told) and not self.teaching and self.o.file_ops == "direct"
+
+    by_path = None           # True: the steps come from a program that knows about it (mcp.py), whatever model OpenView itself uses
+
+    def _shown_in(self, path: str) -> dict | None:
+        """The window that shows this file, if any. What is on the screen there may not be saved yet, so it must be changed there."""
+        name = re.compile(rf"(?<![\w-]){re.escape(os.path.basename(path))}(?![\w-]|\.\w)")
+        return next((w for w in reversed(self.b.windows()) if name.search(w["title"] or "") and self._shows(w["title"], path)), None)
+
+    def _off_screen(self, act: dict) -> tuple[str, str]:
+        """(path, problem) of a text file that is changed right on the disk; ("", "") if it is to be done in the window of the text editor."""
+        if not self._beside_screen(act):
+            return "", ""
+        path = self._abs_path(act["path"])
+        w = self._shown_in(path)
+        if w is not None and not self._is_hidden(w):
+            if self._is_app(w, "text editor"):
+                if w.get("id") != self._front_id() and hasattr(self.b, "focus_window"):
+                    self.b.focus_window(w["title"], wid=w["id"]) if w.get("id") is not None else self.b.focus_window(w["title"])
+                    time.sleep(0.15)
+                return "", ""
+            if re.match(r"\s*[*\u25cf]", w["title"]) or any(x in (w["app"] or "").lower() for x in OFFICE_APPS):       # what it holds is newer, or it would write its own over this
+                return "", f"NOT done: {self._short(path)} is open in {w['title'][:60]!r}. Change it in that window, or close it first"
+        if not os.path.lexists(path):
+            return "", f"error: there is no file {self._short(path)}. For a new one use write_file"
+        if not os.path.isfile(path):
+            return "", f"error: {self._short(path)} is not a text file"
+        if path in self._at_start and keeps_original(self.ledger.text):
+            return "", f"NOT done: {self._short(path)} must stay as it is. Write the result to a new file with write_file"
+        return path, ""
+
+    def _change_file(self, path: str, change) -> str:
+        """Change a text file that no window shows, in one step. change(text) -> (new text, or None if it stays; what to say)."""
+        try:
+            full, enc, end = fileops.load_text(path)
+            want, said = change(full)
+            if want is None:
+                return said
+            fileops.save_text(path, want, enc, end)
+            if fileops.load_text(path)[0] != want:
+                return f"error: {self._short(path)} was written, but it does not look as expected. Read it again"
+        except fileops.NotText as e:
+            return f"error: {self._short(path)} cannot be changed this way: {e}. Open it in its program"
+        except UnicodeEncodeError as e:
+            return f"error: not changed: the file is in the encoding {e.encoding}, which has no {e.object[e.start]!r}"
+        except OSError as e:
+            return f"error: not changed ({e.strerror or e})"
+        self._in_file = True
+        self._shelf.read([path])         # how it is on the disk now stands in FILES READ
+        w = self._shown_in(path)         # one of the user's that is hidden, or a program that shows files but is no text editor
+        return f"{said}. {self._short(path)} is saved, and FILES READ shows it as it is now" + ("; a window that shows this file may still have the old text" if w is not None else "")
+
+    _in_file = False        # the last step changed a file that no window of a text editor shows
+
     def _edit_text(self, act: dict) -> str:
+        old, new = str(act.get("old") or ""), real_breaks(str(act.get("new") or ""), self._small())
+        path, problem = self._off_screen(act)
+        if problem:
+            return problem
+        if path:
+            def change(full):
+                spans, why = self._places(full, old, new, bool(act.get("all")), "The file is saved. If nothing else is left to do, reply done")
+                if why:
+                    return None, why
+                want = full
+                for a, b, put in reversed(spans):
+                    want = want[:a] + put + want[b:]
+                return want, f"changed {len(spans)} place{'s' * (len(spans) > 1)}. " + line_changes(full, want)
+            return self._change_file(path, change)
         self._menu_away()
         el, full = self._editor_area()
         if el is None:
-            return 'error: no text file is open. Open it first: {"action": "open_app", "app": "text editor", "text": "<its path>"}'
-        old, new = str(act.get("old") or ""), real_breaks(str(act.get("new") or ""), self._small())
-        if old == new:
-            return 'error: "old" and "new" are the same, so nothing would change. Give the text as it stands now and the text that should replace it'
-        if not full.strip() or not old.strip():
-            return 'error: "old" must be text that stands in the file now' + ("; the file is empty: use append_text" if not full.strip() else "")
-        hits, how = find_all(full, old)
-        if not hits:
-            if new.strip() and find_all(full, new)[0]:
-                return "this change is DONE already; do not change more than GOAL asks. " + \
-                    (self._save_hint() if self._front_title().startswith("*") else "The file is saved. If nothing else is left to do, reply done")
-            near = closest_line(full, old)
-            return f"error: {old[:80]!r} is not in the file" + (f". The closest line is {near[:120]!r}" if near else "")
-        hits = whole_words(full, hits)
-        if len(hits) > 1 and not act.get("all") and not EVERYWHERE.search(self.ledger.text):
-            where = "; ".join(repr(full[full.rfind("\n", 0, a) + 1:(full + "\n").find("\n", b)][:60]) for a, b in hits[:4])
-            return f'error: {old[:60]!r} is in the file {len(hits)} times ({where}). Give a longer "old" that fits only one, or "all": true'
+            return "error: no text file is open. " + ('Give its full path as "path"' if self._by_path() else 'Open it first: {"action": "open_app", "app": "text editor", "text": "<its path>"}')
+        spans, why = self._places(full, old, new, bool(act.get("all")),
+                                  self._save_hint() if self._front_title().startswith("*") else "The file is saved. If nothing else is left to do, reply done")
+        if why:
+            return why
         want = full
-        for a, b in reversed(hits):
-            put = new
-            span = line_span(full, a, b) if not new.strip() else None
-            if span:
-                (a, b), put = span, ""
+        for a, b, put in reversed(spans):
             if not a11y.select_range(el.acc, a, b):
                 return "error: could not select that text"
             time.sleep(0.06)
@@ -712,18 +842,47 @@ class Hands:
                 self.b.key("BackSpace")
             time.sleep(0.08)
             want = want[:a] + put + want[b:]
-        return self._verify_text(el, want, f"changed {len(hits)} place{'s' * (len(hits) > 1)}. " + line_changes(full, want))
+        return self._verify_text(el, want, f"changed {len(spans)} place{'s' * (len(spans) > 1)}. " + line_changes(full, want))
+
+    def _places(self, full: str, old: str, new: str, every: bool, saved: str) -> tuple[list[tuple[int, int, str]], str]:
+        """Where the old words stand and what comes there: [(from, to, text)], or nothing and the reason."""
+        if old == new:
+            return [], 'error: "old" and "new" are the same, so nothing would change. Give the text as it stands now and the text that should replace it'
+        if not full.strip() or not old.strip():
+            return [], 'error: "old" must be text that stands in the file now' + ("; the file is empty: use append_text" if not full.strip() else "")
+        hits, how = find_all(full, old)
+        if not hits:
+            if new.strip() and find_all(full, new)[0]:
+                return [], "this change is DONE already; do not change more than GOAL asks. " + saved
+            near = closest_line(full, old)
+            return [], f"error: {old[:80]!r} is not in the file" + (f". The closest line is {near[:120]!r}" if near else "")
+        hits = whole_words(full, hits)
+        if len(hits) > 1 and not every and not EVERYWHERE.search(self.ledger.text):
+            where = "; ".join(repr(full[full.rfind("\n", 0, a) + 1:(full + "\n").find("\n", b)][:60]) for a, b in hits[:4])
+            return [], f'error: {old[:60]!r} is in the file {len(hits)} times ({where}). Give a longer "old" that fits only one, or "all": true'
+        spans = []
+        for a, b in hits:
+            span = line_span(full, a, b) if not new.strip() else None
+            spans.append((*span, "") if span else (a, b, new))
+        return spans, ""
 
     def _append_text(self, act: dict) -> str:
-        self._menu_away()
-        el, full = self._editor_area()
-        if el is None:
-            return 'error: no text file is open. Open it first: {"action": "open_app", "app": "text editor", "text": "<its path>"}'
         text = real_breaks(str(act.get("text") or ""), self._small())
         if not text.strip():
             return "error: give the text to add"
+        there = f"nothing to do: the text already ends with {text.strip()[:60]!r}"
+        path, problem = self._off_screen(act)
+        if problem:
+            return problem
+        if path:
+            return self._change_file(path, lambda full: (None, there) if full.rstrip().endswith("\n" + text.strip()) else
+                                     (full + to_append(full, text), f"added at the end: {text.strip()[:80]!r}"))
+        self._menu_away()
+        el, full = self._editor_area()
+        if el is None:
+            return "error: no text file is open. " + ('Give its full path as "path"' if self._by_path() else 'Open it first: {"action": "open_app", "app": "text editor", "text": "<its path>"}')
         if full.rstrip().endswith("\n" + text.strip()):
-            return f"nothing to do: the text already ends with {text.strip()[:60]!r}"
+            return there
         put = to_append(full, text)
         n = len(full)
         if not a11y.select_range(el.acc, n, n):
@@ -784,7 +943,7 @@ class Hands:
             asked, t, name = False, time.time(), None
             while time.time() - t < 8 and name is None and not self.stop_event.is_set():     # a busy computer takes its time
                 time.sleep(0.1)
-                if a11y.file_dialog(self.b.scope_pids()):
+                if a11y.file_dialog(self.b.scope_pids(), fresh=True):
                     # "File name:" first: in Windows' dialog the folder list has a column of cells called "Name" too
                     fields = [e for e in self.b.snapshot() if e.role in ("text", "entry") and e.layer == 0]
                     name = next((e for e in fields if e.name.lower().rstrip(":") == "file name"), None) or \

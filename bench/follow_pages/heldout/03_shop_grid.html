@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Home &amp; desk - Orchard Row</title>
+<style>
+*{box-sizing:border-box}html{font-size:var(--fs)}body{margin:0;background:var(--bg);color:var(--tx);font-family:var(--font);line-height:1.4}
+button,input,select{font:inherit;color:inherit}a{color:inherit;text-decoration:none}a:hover{text-decoration:underline}.ic{display:block;flex:none}
+.promo{background:var(--ac);color:var(--acT);text-align:center;padding:7px;font-size:.9rem}
+.top{display:flex;align-items:center;gap:22px;padding:0 var(--pad);height:74px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:4}
+.brand{font:700 1.700rem/1 var(--head)}.find{flex:1;display:flex;height:42px;max-width:820px}.find input{flex:1;border:1px solid var(--line);border-right:0;padding:0 14px;background:var(--bg);border-radius:var(--rad) 0 0 var(--rad)}.find button{border:0;background:var(--ac);color:var(--acT);padding:0 18px;border-radius:0 var(--rad) var(--rad) 0;cursor:pointer}
+.tl{display:flex;align-items:center;gap:7px;position:relative;margin-left:auto}.tl+.tl{margin-left:0}.tl b{font-size:.78rem;background:var(--ac);color:var(--acT);border-radius:9px;padding:0 6px}
+.cats{display:flex;gap:4px;padding:0 calc(var(--pad) - 12px);background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:wrap}.cats a{padding:11px 12px}.cats a[data-on="1"]{border-bottom:3px solid var(--ac);font-weight:600}
+.crumb{padding:12px var(--pad) 0;color:var(--mu);font-size:.9rem}.bar{display:flex;align-items:center;gap:14px;padding:4px var(--pad) 14px}.bar h1{font:600 1.800rem/1.2 var(--head);margin:0}.bar .r{margin-left:auto;display:flex;gap:10px;align-items:center}
+select,.g{border:1px solid var(--line);background:var(--panel);height:36px;border-radius:var(--rad);padding:0 10px;cursor:pointer}
+.body{display:grid;grid-template-columns:250px minmax(0,1fr);gap:24px;padding:0 var(--pad) 30px;align-items:start}
+.flt{background:var(--panel);border:1px solid var(--line);border-radius:var(--rad);padding:4px 16px 14px}.flt h3{font-size:1rem;margin:14px 0 8px;display:flex;justify-content:space-between}
+.opt{display:flex;align-items:center;gap:9px;padding:4px 0}.opt input{width:16px;height:16px;margin:0;accent-color:var(--ac)}.opt span{margin-left:auto;color:var(--mu);font-size:.86rem}
+.sw{display:flex;flex-wrap:wrap;gap:8px}.sw button{width:26px;height:26px;border-radius:50%;border:2px solid var(--line);padding:0;cursor:pointer}.price{display:flex;gap:8px;align-items:center}.price input{width:100%;height:32px;border:1px solid var(--line);background:var(--bg);border-radius:var(--rad);padding:0 8px}
+.grid{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:var(--gap)}
+.item{background:var(--panel);border:1px solid var(--line);border-radius:var(--rad);padding:var(--ip);position:relative;display:flex;flex-direction:column}
+.pic{display:block;border-radius:calc(var(--rad)*.7);overflow:hidden;margin-bottom:10px}.pic svg{display:block;width:100%;height:auto}
+.like{position:absolute;top:calc(var(--ip) + 8px);right:calc(var(--ip) + 8px);width:34px;height:34px;border-radius:50%;border:0;background:var(--panel);display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--mu)}
+.badge{position:absolute;top:calc(var(--ip) + 8px);left:calc(var(--ip) + 8px);font-size:.78rem;padding:2px 8px;border-radius:4px}
+.maker{color:var(--mu);font-size:.84rem}.name{font-weight:600;display:block;min-height:2.800em}.rate{display:flex;align-items:center;gap:1px;color:var(--warn);font-size:.86rem}.rate a{color:var(--mu);margin-left:6px}
+.pr{margin:6px 0 2px;font-size:1.200rem;font-weight:700}.pr s{color:var(--mu);font-weight:400;font-size:.8em;margin-left:8px}.ship{font-size:.85rem;color:var(--mu);margin-bottom:10px}
+.buy{display:flex;gap:8px;margin-top:auto}.add{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;height:var(--bh);border-radius:var(--brad);cursor:pointer;border:1px solid var(--ac);font-weight:600;white-space:nowrap}
+.fill .add{background:var(--ac);color:var(--acT)}.line .add{background:none;color:var(--ac)}.soft .add{background:var(--acS);border-color:transparent;color:var(--tx)}
+.cmp{width:var(--bh);height:var(--bh);border:1px solid var(--line);background:none;border-radius:var(--brad);display:flex;align-items:center;justify-content:center;cursor:pointer;color:var(--mu);padding:0}.qty{width:3.400em;height:var(--bh);padding:0 2px}
+.pages{display:flex;justify-content:center;gap:6px;padding:26px}.pages a{min-width:38px;height:38px;border:1px solid var(--line);display:flex;align-items:center;justify-content:center;border-radius:var(--rad);padding:0 10px;background:var(--panel)}.pages a[data-on="1"]{background:var(--tx);color:var(--bg)}
+footer{background:var(--panel2);padding:26px var(--pad);display:grid;grid-template-columns:repeat(5,1fr);gap:20px;font-size:.92rem}footer a{display:block;padding:3px 0;color:var(--mu)}
+</style></head><body><script>
+var PAGE = 'shop';
+var SEED = parseInt(new URLSearchParams(location.search).get('seed') || '1', 10) || 1;
+function hashStr(s){ var h = 2166136261; for (var i = 0; i < s.length; i++){ h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
+var _a = hashStr(PAGE + '/' + SEED);
+function R(){ _a |= 0; _a = _a + 0x6D2B79F5 | 0; var t = Math.imul(_a ^ _a >>> 15, 1 | _a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }
+function ri(a, b){ return a + Math.floor(R() * (b - a + 1)); }
+function pick(a){ return a[Math.floor(R() * a.length)]; }
+function chance(p){ return R() < p; }
+function shuffle(a){ a = a.slice(); for (var i = a.length - 1; i > 0; i--){ var j = Math.floor(R() * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
+function sample(a, n){ return shuffle(a).slice(0, n); }
+function times(n, f){ var o = []; for (var i = 0; i < n; i++) o.push(f(i)); return o; }
+function deck(a){ var d = []; return function(){ if (!d.length) d = shuffle(a); return d.pop(); }; }
+function h(s){ return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'); }
+var _u = ri(1000, 7000);
+function uid(){ _u += ri(1, 9); return _u; }
+function slug(s){ return String(s).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
+function two(n){ return (n < 10 ? '0' : '') + n; }
+function commas(n){ return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+var FIRST = ['Amara','Tobias','Ines','Rohan','Freya','Mateusz','Leila','Oskar','Priya','Callum','Yuki','Nadia','Henrik','Zainab','Lucas','Marta','Kwame','Elif','Jonas','Sofia','Dmitri','Aisha','Felix','Noor','Gabriel','Hana','Ivan','Chiara','Samuel','Thandiwe','Pieter','Carmen','Ravi','Astrid','Owen','Mei','Bruno','Farah','Linus','Esther','Declan','Ximena','Tariq','Greta','Anton','Beatriz','Colm','Dalia'];
+var LAST = ['Lindqvist','Okafor','Brandt','Halvorsen','Mehta','Kowalczyk','Duarte','Whitlock','Tanabe','Petrov','Achterberg','Sandoval','Rahimi','O\'Dell','Castellan','Nakagawa','Ferreira','Holloway','Adeyemi','Varga','Lindgren','Moreau','Siddiqui','Treadwell','Bianchi','Novak','Osei','Haddad','Penrose','Quiroga','Ekström','Dhillon','Marchetti','Yilmaz','Abbott','Krüger','Santoro','Winslow','Choi','Bergmann','Vance','Ibarra'];
+var _f = deck(FIRST), _l = deck(LAST);
+function person(){ var f = _f(), l = _l(); return { f: f, l: l, n: f + ' ' + l, i: f[0] + l[0], hue: ri(0, 359) }; }
+function people(n){ return times(n, person); }
+var MON = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+var MO = MON.map(function(m){ return m.slice(0, 3); });
+var ICON = {
+ search:'<circle cx="11" cy="11" r="6.5"/><path d="M20.5 20.5L16 16"/>', star:'<path d="M12 3.5l2.6 5.6 6.1.7-4.5 4.2 1.2 6-5.4-3-5.4 3 1.2-6L3.300 9.800l6.100-.7z"/>',
+ archive:'<path d="M3 4.500h18v4H3zM5 8.500V20h14V8.500M10 12.500h4"/>', trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5.500M14 11v5.500"/>',
+ mail:'<path d="M3 5.500h18v13H3zM3 7l9 6.500L21 7"/>', clock:'<circle cx="12" cy="12" r="8.500"/><path d="M12 7v5l3.500 2"/>',
+ kebab:'<g fill="currentColor" stroke="none"><circle cx="12" cy="5.500" r="1.700"/><circle cx="12" cy="12" r="1.700"/><circle cx="12" cy="18.500" r="1.700"/></g>',
+ dots:'<g fill="currentColor" stroke="none"><circle cx="5.500" cy="12" r="1.700"/><circle cx="12" cy="12" r="1.700"/><circle cx="18.500" cy="12" r="1.700"/></g>',
+ tag:'<path d="M3.500 12V4H11.500l9 9-7.500 7.500z"/><circle cx="7.800" cy="8.300" r="1.200"/>', flag:'<path d="M5.500 21V4H18l-2.500 4 2.500 4H5.500"/>',
+ reply:'<path d="M9.500 6L4 11.500 9.500 17M4 11.500h9.500a6 6 0 0 1 6 6V19"/>', forward:'<path d="M14.500 6l5.500 5.500-5.500 5.500M20 11.500h-9.500a6 6 0 0 0-6 6V19"/>',
+ refresh:'<path d="M19.500 12a7.500 7.500 0 1 1-2.200-5.300M19.500 4v5h-5"/>', left:'<path d="M15 5l-7 7 7 7"/>', right:'<path d="M9 5l7 7-7 7"/>', down:'<path d="M5.500 9l6.500 6.500L18.500 9"/>', up:'<path d="M5.500 15L12 8.500l6.500 6.500"/>',
+ plus:'<path d="M12 5v14M5 12h14"/>', x:'<path d="M6 6l12 12M18 6L6 18"/>', check:'<path d="M5 12.500l4.500 4.500L19 7"/>',
+ edit:'<path d="M4 20h4L19.500 8.500l-4-4L4 16zM13 7l4 4"/>', ban:'<circle cx="12" cy="12" r="8"/><path d="M6.500 6.500l11 11"/>',
+ play:'<path d="M7.500 5v14l11-7z" fill="currentColor"/>', pause:'<path d="M8 5v14M16 5v14" stroke-width="3.500"/>',
+ download:'<path d="M12 4v11M7 10.500l5 5 5-5M4.500 20h15"/>', upload:'<path d="M12 16V5M7 9.500l5-5 5 5M4.500 20h15"/>',
+ share:'<circle cx="17.500" cy="5.500" r="2.500"/><circle cx="6.500" cy="12" r="2.500"/><circle cx="17.500" cy="18.500" r="2.500"/><path d="M8.800 10.800l6.400-4M8.800 13.200l6.400 4"/>',
+ heart:'<path d="M12 20c-6-4-8.500-7.200-8.500-10.700A4.600 4.600 0 0 1 12 6.900a4.600 4.600 0 0 1 8.500 2.400C20.500 12.800 18 16 12 20z"/>',
+ cart:'<path d="M2.500 4H5l2.600 11h9.900l2.500-8H6"/><circle cx="9.200" cy="19" r="1.500"/><circle cx="16.300" cy="19" r="1.500"/>',
+ smile:'<circle cx="12" cy="12" r="8.500"/><path d="M8 14a4.200 4.200 0 0 0 8 0M9 9.300v.4M15 9.300v.4"/>', comment:'<path d="M4 5h16v11.500h-9L6 20.500v-4H4z"/>',
+ bookmark:'<path d="M6.500 4h11v16.500L12 16.500l-5.500 4z"/>', bell:'<path d="M6.500 16v-5a5.500 5.500 0 0 1 11 0v5l2 2h-15zM10 21h4"/>',
+ gear:'<circle cx="12" cy="12" r="3"/><path d="M12 3v3.200M12 17.800V21M3 12h3.200M17.800 12H21M5.600 5.600l2.300 2.300M16.100 16.100l2.300 2.300M5.600 18.400l2.300-2.300M16.100 7.900l2.300-2.300"/>',
+ users:'<circle cx="9" cy="8" r="3.500"/><path d="M2.500 20a6.500 6.500 0 0 1 13 0M16 4.800a3.500 3.500 0 0 1 0 6.500M18 14.200a6.500 6.500 0 0 1 3.500 5.800"/>', user:'<circle cx="12" cy="8" r="4"/><path d="M4.500 20.500a7.500 7.500 0 0 1 15 0"/>',
+ home:'<path d="M4 11l8-7 8 7v9.500h-5.500v-6h-5v6H4z"/>', folder:'<path d="M3 5.500h6.500l2 2.500H21v11.500H3z"/>', file:'<path d="M6 3h8.500L18.500 7v14H6zM14 3v4.500h4.500"/>',
+ image:'<path d="M3.500 5h17v14h-17z"/><circle cx="8.500" cy="9.500" r="1.500"/><path d="M4 17l5-4.500 4 3.500 3-2.500 4.500 4"/>', list:'<path d="M8.500 6H20M8.500 12H20M8.500 18H20M4 6h.5M4 12h.5M4 18h.5"/>',
+ grid:'<path d="M4 4h6.500v6.500H4zM13.500 4H20v6.500h-6.500zM4 13.500h6.500V20H4zM13.500 13.500H20V20h-6.500z"/>', cols:'<path d="M4 4.500h16v15H4zM9.500 4.500v15M14.500 4.500v15"/>',
+ filter:'<path d="M4 5h16l-6.200 7.500V19l-3.600-2v-4.500z"/>', sort:'<path d="M8 4.500v15M4.500 16L8 19.500 11.500 16M16 19.500v-15M12.500 8L16 4.500 19.500 8"/>',
+ calendar:'<path d="M4 5.500h16V20H4zM4 10h16M8 3.500v4M16 3.500v4"/>', link:'<path d="M10 14a4 4 0 0 0 5.800.4l3-3a4 4 0 0 0-5.700-5.700l-1 1M14 10a4 4 0 0 0-5.800-.4l-3 3a4 4 0 0 0 5.700 5.700l1-1"/>',
+ clip:'<path d="M19.500 11.500l-8 8a4.900 4.900 0 0 1-7-7l8.500-8.500a3.300 3.300 0 0 1 4.700 4.700l-8.500 8.400a1.600 1.600 0 0 1-2.300-2.300l7.600-7.600"/>',
+ video:'<path d="M3 6.500h12v11H3zM15 10.500l6-3v9l-6-3"/>', phone:'<path d="M6 3.500h3l1.500 5-2 1.500a12 12 0 0 0 5.500 5.500l1.500-2 5 1.500v3a2 2 0 0 1-2 2C10.500 20 4 13.500 4 5.500a2 2 0 0 1 2-2z"/>',
+ pin:'<path d="M8.500 4h7l-1 6 3 3.500h-11l3-3.500zM12 13.500v7"/>', lock:'<path d="M5.500 10.500h13V20h-13zM8 10.500V8a4 4 0 0 1 8 0v2.500"/>', eye:'<path d="M2.500 12S6 5.500 12 5.500 21.500 12 21.500 12 18 18.500 12 18.500 2.500 12 2.500 12z"/><circle cx="12" cy="12" r="2.800"/>',
+ copy:'<path d="M8.500 8.500H20V20H8.500zM15.500 8.500V4H4v11.500h4.500"/>', cut:'<circle cx="6.500" cy="17.500" r="2.500"/><circle cx="17.500" cy="17.500" r="2.500"/><path d="M8 15.500L16.500 4M16 15.500L7.500 4"/>', paste:'<path d="M6 5h12v16H6zM9.500 3h5v4h-5z"/>',
+ move:'<path d="M3 5.500h6.500l2 2.500H21v11.500H3zM8.500 13.500h7M12.500 10.500l3 3-3 3"/>', info:'<circle cx="12" cy="12" r="8.500"/><path d="M12 11v5.500M12 7.500v.5"/>',
+ shuffle:'<path d="M3.500 7H7l9 10h4.500M3.500 17H7l3-3.300M13 10.300L16 7h4.500M18 4.500L20.500 7 18 9.500M18 14.500l2.500 2.500-2.500 2.500"/>', repeat:'<path d="M5 11V7.500h14M16.500 5L19 7.500 16.500 10M19 13v3.500H5M7.500 19L5 16.500 7.500 14"/>',
+ prev:'<path d="M18 5.500v13L8.500 12zM6 5.500v13" fill="currentColor"/>', next:'<path d="M6 5.500v13l9.500-6.500zM18 5.500v13" fill="currentColor"/>', volume:'<path d="M4 9.500h3.500L12 5.500v13l-4.500-4H4zM15.500 9a4.500 4.500 0 0 1 0 6M18 6.500a8 8 0 0 1 0 11"/>',
+ mic:'<path d="M9.500 4.500h5V12h-5zM6 11.500a6 6 0 0 0 12 0M12 17.500V21"/>', hash:'<path d="M9.500 4L7.500 20M16.500 4l-2 16M4.500 9h16M3.500 15h16"/>', send:'<path d="M3.500 4.500L21 12 3.500 19.500 6 12zM6 12h15"/>',
+ bolt:'<path d="M13 3L5 13.500h6L10 21l8.500-11H12z"/>', chart:'<path d="M4 20h16M7 20v-7M12 20V6M17 20v-10"/>', card:'<path d="M3 6h18v12.500H3zM3 10.500h18M6.500 15h4"/>', box:'<path d="M4 7.500L12 3.500l8 4v9l-8 4-8-4zM4 7.500l8 4 8-4M12 11.500v9"/>',
+ help:'<circle cx="12" cy="12" r="8.500"/><path d="M9.500 9.500a2.500 2.500 0 1 1 3.600 2.200c-.8.500-1.100 1-1.100 1.800M12 16.500v.5"/>', queue:'<path d="M4 6h11M4 11h11M4 16h7M15 13.500v6l5-3z"/>', rename:'<path d="M3.500 8h11M3.500 16h11M3.500 8v8M17.500 5v14M15.500 4.500h4M15.500 19.500h4M20.500 8v8"/>', zip:'<path d="M5.500 3h13v18h-13zM12 3v2M12 7v2M12 11v2M10.500 15h3v3.500h-3z"/>', undo:'<path d="M8.500 5L4 9.500 8.500 14M4 9.500h10a5.500 5.500 0 0 1 0 11H9"/>', redo:'<path d="M15.500 5L20 9.500 15.500 14M20 9.500H10a5.500 5.500 0 0 0 0 11h5"/>', print:'<path d="M7 9V4h10v5M7 17H4V9h16v8h-3M7 14h10v6H7z"/>', code:'<path d="M8.500 7L3.500 12l5 5M15.500 7l5 5-5 5"/>', sheet:'<path d="M5 3.500h14v17H5zM5 9h14M5 14.500h14M11 9v11.500"/>', film:'<path d="M4 5h16v14H4zM8 5v14M16 5v14M4 9.500h4M4 14.500h4M16 9.500h4M16 14.500h4"/>', note:'<path d="M9 18V5.500L19 4v12.500"/><circle cx="6.700" cy="18" r="2.300"/><circle cx="16.700" cy="16.500" r="2.300"/>'
+};
+function ic(n, s, fill){ s = s || 18; return '<svg class="ic" width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="' + (fill || 'none') + '" stroke="currentColor" stroke-width="1.700" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + ICON[n] + '</svg>'; }
+var DARK, HUE, FS, WIDE;
+var FONTS = ['system-ui, "Segoe UI", sans-serif','Arial, "Liberation Sans", Helvetica, sans-serif','"Noto Sans", "Segoe UI", sans-serif','"DejaVu Sans", Verdana, sans-serif','"Liberation Sans", "Helvetica Neue", Arial, sans-serif','Ubuntu, Cantarell, system-ui, sans-serif'];
+function theme(more){
+  DARK = chance(.45); HUE = ri(0, 359); FS = pick([13, 13.5, 14, 14.5, 15, 16, 17]);
+  var nh = chance(.6) ? HUE : ri(0, 359), ns = pick([0, 5, 9, 16]), v = {};
+  function c(H, s, l){ return 'hsl(' + H + ' ' + s + '% ' + l + '%)'; }
+  if (DARK){
+    var b = ri(7, 14);
+    v = { bg: c(nh, ns, b), panel: c(nh, ns, b + 4), panel2: c(nh, ns, b + 8), line: c(nh, ns, b + 15), tx: c(nh, Math.min(ns, 10), 90), mu: c(nh, Math.min(ns, 10), 64), ac: c(HUE, 62, 64), acT: c(HUE, 60, 10), acS: c(HUE, 40, 24), hov: c(nh, ns, b + 11) };
+  } else {
+    var w = pick([100, 99, 97]);
+    v = { bg: c(nh, ns + 4, pick([98, 96, 94])), panel: c(nh, ns, w), panel2: c(nh, ns + 4, 93), line: c(nh, ns + 4, 85), tx: c(nh, Math.min(ns, 12), 14), mu: c(nh, Math.min(ns, 10), 41), ac: c(HUE, 66, 38), acT: '#fff', acS: c(HUE, 62, 90), hov: c(nh, ns + 4, 91) };
+  }
+  v.ok = c(145, 55, DARK ? 58 : 32); v.warn = c(36, 80, DARK ? 60 : 38); v.bad = c(4, 68, DARK ? 66 : 45);
+  v.rad = pick([0, 3, 5, 8, 12]) + 'px'; v.font = pick(FONTS); WIDE = FS * (/DejaVu/.test(v.font) ? 1.14 : /Noto/.test(v.font) ? 1.05 : 1); v.fs = FS + 'px';
+  for (var k in (more || {})) v[k] = more[k];
+  var css = ':root{color-scheme:' + (DARK ? 'dark' : 'light') + ';';
+  for (k in v) css += '--' + k + ':' + v[k] + ';';
+  var s = document.createElement('style'); s.textContent = css + '}'; document.head.insertBefore(s, document.head.firstChild);
+}
+function tone(H, solid){ return solid ? 'background:hsl(' + H + ' 55% ' + (DARK ? 42 : 46) + '%);color:#fff' : 'background:hsl(' + H + ' ' + (DARK ? '35% 24%' : '70% 90%') + ');color:hsl(' + H + ' ' + (DARK ? '70% 80%' : '65% 27%') + ')'; }
+function av(p, s){ return '<span class="av" style="width:' + s + 'px;height:' + s + 'px;font-size:' + Math.round(s * .4) + 'px;' + tone(p.hue, true) + '">' + p.i + '</span>'; }
+function put(html){ document.body.innerHTML = html; }
+
+var style = pick(['fill', 'line', 'soft', 'fill']), n = pick([4, 5, 5, 6]), qty = chance(.35) && n < 6, addT = pick(['Add to cart', 'Add to cart', 'Add to cart', 'Add']), bh = ri(32, 42);
+theme({ n: n, pad: ri(20, 48) + 'px', gap: ri(10, 24) + 'px', ip: ri(8, 16) + 'px', bh: bh + 'px', brad: pick(['0', '4px', '8px', '22px']), head: pick(['Georgia, "Liberation Serif", serif', 'var(--font)', '"DejaVu Serif", Georgia, serif', 'var(--font)']) });
+var ART = {
+ lamp:'<path d="M70 58l14-34h32l14 34z" fill="A"/><path d="M97 58h6v62h-6z" fill="B"/><ellipse cx="100" cy="124" rx="28" ry="7" fill="B"/>', mug:'<rect x="66" y="46" width="56" height="70" rx="8" fill="A"/><path d="M122 60h12a14 14 0 0 1 0 38h-12v-9h10a6 6 0 0 0 0-20h-10z" fill="A"/><rect x="66" y="74" width="56" height="10" fill="B"/>',
+ chair:'<rect x="68" y="22" width="56" height="50" rx="10" fill="A"/><rect x="62" y="78" width="68" height="13" rx="6" fill="A"/><path d="M68 91l-7 40h6l9-40zM124 91l7 40h-6l-9-40z" fill="B"/>', pack:'<rect x="62" y="36" width="76" height="92" rx="20" fill="A"/><rect x="74" y="78" width="52" height="38" rx="7" fill="B"/><path d="M86 36c0-20 28-20 28 0" fill="none" stroke="B" stroke-width="6"/>',
+ plant:'<path d="M74 92h52l-7 38H81z" fill="B"/><path d="M100 92C70 84 62 54 64 34c24 6 36 30 36 58zM100 92c2-34 20-56 44-60 0 30-16 54-44 60zM100 92c-10-30-6-56 2-72 12 18 12 46-2 72z" fill="A"/>', bottle:'<rect x="80" y="44" width="40" height="88" rx="11" fill="A"/><rect x="87" y="20" width="26" height="22" rx="4" fill="B"/><rect x="80" y="76" width="40" height="22" fill="B" opacity=".5"/>',
+ book:'<rect x="60" y="24" width="78" height="106" rx="5" fill="A"/><rect x="60" y="24" width="13" height="106" fill="B"/><rect x="86" y="46" width="38" height="8" fill="#fff" opacity=".7"/><rect x="86" y="60" width="26" height="5" fill="#fff" opacity=".6"/>', clock:'<circle cx="100" cy="76" r="50" fill="A"/><circle cx="100" cy="76" r="39" fill="#fff"/><path d="M100 48v29l19 12" fill="none" stroke="B" stroke-width="5"/>',
+ vase:'<path d="M86 24h28v16c0 12 24 24 24 52 0 24-16 38-38 38S62 116 62 92c0-28 24-40 24-52z" fill="A"/><path d="M64 80h72v12H64z" fill="B"/>', cushion:'<path d="M50 34c34 8 66 8 100 0-8 30-8 56 0 86-34-8-66-8-100 0 8-30 8-56 0-86z" fill="A"/><path d="M62 77h76M100 42v70" stroke="B" stroke-width="5"/>',
+ kettle:'<path d="M66 64h64l8 62H58z" fill="A"/><path d="M136 78l22-14v11l-19 22z" fill="A"/><path d="M72 62c0-46 52-46 52 0" fill="none" stroke="B" stroke-width="7"/><rect x="92" y="54" width="14" height="10" rx="4" fill="B"/>', basket:'<path d="M54 62h92l-10 66H64z" fill="A"/><path d="M56 78h88M59 95h82M62 111h76" stroke="B" stroke-width="4"/><path d="M72 62c0-42 56-42 56 0" fill="none" stroke="B" stroke-width="6"/>',
+ candle:'<rect x="76" y="62" width="48" height="66" rx="5" fill="A"/><path d="M100 62V48" stroke="#444" stroke-width="3"/><path d="M100 22c10 13 9 26 0 27-9-1-10-14 0-27z" fill="B"/>', shelf:'<path d="M54 24h8v106h-8zM138 24h8v106h-8z" fill="B"/><path d="M54 48h92v8H54zM54 84h92v8H54zM54 118h92v8H54z" fill="A"/><rect x="70" y="30" width="10" height="18" fill="B"/><rect x="83" y="33" width="8" height="15" fill="A"/><circle cx="118" cy="74" r="10" fill="B"/>'
+};
+var KIND = { lamp: ['Desk lamp', 'Reading lamp', 'Table lamp'], mug: ['Stoneware mug', 'Travel cup', 'Breakfast mug'], chair: ['Dining chair', 'Desk chair', 'Low armchair'], pack: ['Day pack', 'Laptop backpack', 'Weekend pack'], plant: ['Artificial fern', 'Pot with rubber plant', 'Desk plant'], bottle: ['Insulated bottle', 'Glass water bottle', 'Oil bottle'], book: ['Dotted notebook', 'Weekly planner', 'Recipe journal'], clock: ['Wall clock', 'Kitchen clock', 'Alarm clock'], vase: ['Ceramic vase', 'Tall vase', 'Bud vase'], cushion: ['Linen cushion', 'Floor cushion', 'Wool cushion'], kettle: ['Stovetop kettle', 'Tea kettle', 'Pour-over kettle'], basket: ['Laundry basket', 'Storage basket', 'Picnic basket'], candle: ['Scented candle', 'Pillar candle', 'Beeswax candle'], shelf: ['Wall shelf', 'Spice rack', 'Bookshelf'] };
+var MAKER = ['Hollin & Pike', 'Marrow Studio', 'Tessel', 'Oakmere', 'Fjordlight', 'Brindle Goods', 'Kiln Eleven', 'Saltbox', 'Verrin', 'Plainfold', 'Dunmore Mill'], MOD = ['oak', 'sage green', 'matt black', 'cream', 'rust', 'slate blue', 'brass', 'walnut', 'sand', 'ink', 'clay', 'mustard', 'frosted', 'two-tone', 'recycled'], SIZE = { lamp: ['45 cm', 'with dimmer', 'small'], mug: ['0.3 l', 'set of 2', 'with lid'], chair: ['set of 2', 'foldable', 'with arms'], pack: ['18 l', '24 l', '32 l'], plant: ['30 cm', '45 cm', 'extra tall'], bottle: ['0.5 l', '750 ml', '1 l'], book: ['A5', 'A6', 'set of 3'], clock: ['25 cm', '30 cm', 'silent'], vase: ['20 cm', '35 cm', 'set of 2'], cushion: ['45 x 45 cm', '60 x 40 cm', 'large'], kettle: ['1 l', '1.5 l', 'with filter'], basket: ['with lid', 'large', 'small'], candle: ['40 hours', '60 hours', 'set of 4'], shelf: ['60 cm', '80 cm', '3 levels'] };
+var cur = pick(['€', '$', '£']), dk = deck(Object.keys(KIND)), dm = deck(MOD);
+function pic(k){ var a = ri(0, 359), b = (a + pick([30, 150, 180, 210])) % 360, bg = (a + ri(20, 340)) % 360, A = 'hsl(' + a + ' ' + ri(25, 60) + '% ' + ri(38, 62) + '%)', B = 'hsl(' + b + ' ' + ri(20, 50) + '% ' + ri(26, 48) + '%)'; return '<svg viewBox="0 0 200 150" role="img" aria-label="Product photo"><rect width="200" height="150" fill="hsl(' + bg + ' ' + ri(8, 30) + '% ' + (DARK ? 72 : 88) + '%)"/><rect y="118" width="200" height="32" fill="hsl(' + bg + ' 14% ' + (DARK ? 62 : 80) + '%)"/>' + ART[k].replace(/"A"/g, '"' + A + '"').replace(/"B"/g, '"' + B + '"') + '</svg>'; }
+var items = times(n * ri(7, 10), function(){
+  var k = dk(), id = uid(), p = ri(6, 240), sale = chance(.22), r = ri(3, 5);
+  return '<div class="item"><a class="pic" href="#product-' + id + '">' + pic(k) + '</a><button class="like" aria-label="Save to wish list">' + ic('heart', 19) + '</button>' + (sale ? '<span class="badge" style="' + tone(4, true) + '">-' + ri(2, 7) * 5 + '%</span>' : chance(.12) ? '<span class="badge" style="' + tone(HUE) + '">New</span>' : '') + '<span class="maker">' + h(pick(MAKER)) + '</span><a class="name" href="#item-' + id + '">' + pick(KIND[k]) + ', ' + dm() + ', ' + pick(SIZE[k]) + '</a><div class="rate">' + times(5, function(i){ return ic('star', 14, i < r ? 'currentColor' : 'none'); }).join('') + '<a href="#reviews-' + id + '">(' + ri(3, 890) + ')</a></div><div class="pr">' + cur + p + '.' + pick(['00', '50', '90', '95', '99']) + (sale ? '<s>' + cur + Math.round(p * 1.3) + '.00</s>' : '') + '</div><div class="ship">' + pick(['In stock, arrives in 2 days', 'In stock', 'Only ' + ri(2, 6) + ' left', 'Ships next week', 'Free delivery']) + '</div><div class="buy">' + (qty ? '<select class="qty" aria-label="Quantity"><option>1</option><option>2</option><option>3</option></select>' : '') + '<button class="add">' + (chance(1) && n < 6 ? ic('cart', 17) : '') + addT + '</button><button class="cmp" title="Compare" aria-label="Compare">' + ic('sort', 17) + '</button></div></div>';
+}).join('');
+var CATS = ['New in', 'Furniture', 'Lighting', 'Kitchen', 'Textiles', 'Desk & paper', 'Storage', 'Garden', 'Bags', 'Gifts', 'Outlet'], on = pick([0, 9, 10]);
+function grp(t, l){ return '<h3>' + t + '</h3>' + l.map(function(o){ return '<label class="opt"><input type="checkbox">' + h(o) + '<span>' + ri(2, 140) + '</span></label>'; }).join(''); }
+put('<div class="promo">Free delivery on orders over ' + cur + ri(4, 9) * 10 + '. Returns within ' + pick([14, 30, 60]) + ' days.</div><header class="top"><a class="brand" href="#home">Orchard Row</a><form class="find" onsubmit="return false"><input type="search" placeholder="Search ' + ri(2, 9) + ',000 products" aria-label="Search"><button aria-label="Search">' + ic('search', 19) + '</button></form><a class="tl" href="#stores">' + ic('home', 20) + 'Stores</a><a class="tl" href="#account">' + ic('user', 20) + 'Account</a><a class="tl" href="#wishlist">' + ic('heart', 20) + 'Wish list</a><a class="tl" href="#cart">' + ic('cart', 22) + 'Cart <b>' + ri(1, 9) + '</b></a></header><div class="cats">' + CATS.map(function(c, i){ return '<a href="#cat-' + slug(c) + '" data-on="' + (i === on ? 1 : 0) + '">' + h(c) + '</a>'; }).join('') + '</div><div class="crumb"><a href="#start">Home</a> / <a href="#all">All products</a> / ' + h(CATS[on]) + '</div><div class="bar"><h1>' + h(CATS[on]) + '</h1><span style="color:var(--mu)">' + ri(120, 780) + ' products</span><span class="r"><label>Sort by <select><option>Most popular</option><option>Price, low to high</option><option>Newest</option></select></label><button class="g" aria-label="Grid view">' + ic('grid', 17) + '</button><button class="g" aria-label="List view">' + ic('list', 17) + '</button></span></div><div class="body"><aside class="flt">'
+ + grp('Type', sample(['Lamps', 'Mugs', 'Chairs', 'Backpacks', 'Plants', 'Bottles', 'Notebooks', 'Clocks', 'Vases', 'Baskets'], 7)) + grp('Maker', sample(MAKER, 7)) + '<h3>Price</h3><div class="price"><input value="' + ri(5, 20) + '" aria-label="From">to<input value="' + ri(150, 400) + '" aria-label="To"><button class="g">Go</button></div><h3>Colour</h3><div class="sw">' + times(12, function(i){ return '<button aria-label="Colour ' + (i + 1) + '" style="background:hsl(' + (i * 30 + ri(0, 20)) + ' ' + ri(20, 70) + '% ' + ri(30, 75) + '%)"></button>'; }).join('') + '</div>' + grp('Material', sample(['Oak', 'Steel', 'Wool', 'Linen', 'Glass', 'Ceramic', 'Cork', 'Bamboo'], 6)) + grp('Rating', ['4 and up', '3 and up', '2 and up']) + grp('Delivery', ['Tomorrow', 'This week', 'Pick up in store']) + '</aside><div><div class="grid ' + style + '">' + items + '</div><div class="pages">' + ['Previous', 1, 2, 3, 4, 5, 6, 'Next'].map(function(t){ return '<a href="#page-' + t + '" data-on="' + (t === 1 ? 1 : 0) + '">' + t + '</a>'; }).join('') + '</div></div></div><footer>' + [['Help', 'Delivery', 'Returns', 'Contact us', 'Order status'], ['About', 'Our stores', 'Careers', 'Makers', 'Repairs'], ['Services', 'Gift cards', 'Assembly', 'Trade orders', 'Wedding list'], ['Legal', 'Terms of sale', 'Privacy', 'Cookies', 'Imprint'], ['Follow us', 'Newsletter', 'Journal', 'Events', 'Podcast']].map(function(c){ return '<div><b>' + c[0] + '</b>' + c.slice(1).map(function(l){ return '<a href="#' + slug(l) + '">' + l + '</a>'; }).join('') + '</div>'; }).join('') + '</footer>');
+</script></body></html>

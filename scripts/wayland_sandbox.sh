@@ -3,11 +3,11 @@
 # Used to test the real-desktop backend (portal screen share + input) without the user's screen.
 # The portal's consent dialog is pre-approved only in THIS session's own permission store.
 set -u
-B=${1:-}; N=${2:-71}; W=${3:-1280}; H=${4:-800}
+B=${1:-}; N=${2:-71}; W=${3:-1280}; H=${4:-800}; SCREENS=${5:-1}
 # Never against the user's own session: this script changes the session bus it runs on.
 case "$B" in /*) ;; *) echo "usage: dbus-run-session -- $0 /absolute/new/folder [number]"; exit 2;; esac
 case "${DBUS_SESSION_BUS_ADDRESS:-}" in ""|*/run/user/*) echo "refusing: start it with dbus-run-session, not on your own session bus"; exit 2;; esac
-case "$N" in *[!0-9]*) echo "the second argument is a number"; exit 2;; esac
+case "$N$SCREENS" in *[!0-9]*) echo "the second and the fifth argument are numbers"; exit 2;; esac
 mkdir -p "$B" || exit 2
 export HOME=$B/home XDG_CONFIG_HOME=$B/home/.config XDG_DATA_HOME=$B/home/.local/share XDG_CACHE_HOME=$B/home/.cache
 export XDG_RUNTIME_DIR=$B/run; mkdir -p "$XDG_RUNTIME_DIR" "$HOME"; chmod 700 "$XDG_RUNTIME_DIR"
@@ -18,7 +18,7 @@ export XDG_CURRENT_DESKTOP=KDE XDG_SESSION_TYPE=wayland KDE_FULL_SESSION=true KD
 pipewire >"$B/pipewire.log" 2>&1 &
 sleep 0.3
 wireplumber >"$B/wireplumber.log" 2>&1 &
-kwin_wayland --virtual --no-lockscreen --socket tw-$N --width $W --height $H >"$B/kwin.log" 2>&1 &
+kwin_wayland --virtual --no-lockscreen --socket tw-$N --width $W --height $H --output-count $SCREENS >"$B/kwin.log" 2>&1 &
 for i in $(seq 1 80); do [ -S "$XDG_RUNTIME_DIR/tw-$N" ] && break; sleep 0.1; done
 export WAYLAND_DISPLAY=tw-$N
 dbus-update-activation-environment WAYLAND_DISPLAY XDG_RUNTIME_DIR XDG_CURRENT_DESKTOP XDG_SESSION_TYPE KDE_FULL_SESSION KDE_SESSION_VERSION HOME XDG_DATA_HOME XDG_CONFIG_HOME XDG_CACHE_HOME 2>/dev/null

@@ -13,7 +13,6 @@ from .elements import col_number
 REF = re.compile(r"^(?:(?P<sheet>'[^']+'|[^'!.:]+)[!.])?\$?(?P<c1>[A-Za-z]{1,3})\$?(?P<r1>\d{1,7})(?::\$?(?P<c2>[A-Za-z]{1,3})\$?(?P<r2>\d{1,7}))?$")
 WHOLE = re.compile(r"^(?:\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3}|\$?\d{1,7}:\$?\d{1,7})$")
 BAD = re.compile(r"^(#[A-Z/0]+[!?]?|Err:\d+|#N/A|#ERROR in .*)$", re.S)
-SHEET_APPS = ("libreoffice", "soffice", "calc", "gnumeric", "excel")
 
 
 def col_name(c: int) -> str:

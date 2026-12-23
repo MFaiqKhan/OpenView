@@ -300,11 +300,13 @@ class MouseSpeedTest(unittest.TestCase):
             self.skipTest(f"no Wayland backend here: {e}")
         sent = []
         stub = types.SimpleNamespace(_cursor=(0.0, 0.0), _our_moves=[], _rd=lambda m, f, args: sent.append(args),
-                                     stream=1, glide_for=Backend.glide_for.__get__(Backend().set_mouse_speed("balanced")))
+                                     stream=1, screen_size=lambda: (1920, 1080), glide_for=Backend.glide_for.__get__(Backend().set_mouse_speed("balanced")))
         WaylandDesktop.move(stub, 120, 60)
         self.assertEqual(len(sent), MOUSE_SPEEDS["balanced"][0])
         self.assertEqual(sent[-1][1:], (120.0, 60.0))
         self.assertGreaterEqual(len(stub._our_moves), len(sent))       # the hand watcher knows every one of them
+        WaylandDesktop.move(stub, 5000, -7)                            # never outside of the screen
+        self.assertEqual(sent[-1][1:], (1919.0, 0.0))
 
 
 class AnswerKeysTest(unittest.TestCase):

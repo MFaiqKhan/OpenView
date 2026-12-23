@@ -122,14 +122,6 @@ class InputWatch:
                 self._busy.append([now, now])
                 del self._busy[:-200]
 
-    def _ours_until(self, t: float) -> float | None:
-        """If t falls in one of OpenView's own input moments (with slack): when that moment ended (now if it goes on)."""
-        for b0, b1 in self._busy:
-            end = (b1 if b1 is not None else time.time()) + SLACK
-            if b0 - 0.05 <= t <= end:
-                return end
-        return None
-
     def periods_since(self, t0: float) -> list[tuple[float, float]]:
         """Parts of input periods after t0 that are not covered by OpenView's own input moments: (start, end).
         One period can span many of OpenView's own moments (typing with short gaps), so every moment is

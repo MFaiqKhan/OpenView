@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import shutil
+import subprocess
 import tempfile
 import threading
 import time
@@ -19,11 +20,12 @@ gi.require_version("Adw", "1")
 from gi.repository import Adw, Gdk, Gio, GLib, Gtk  # noqa: E402
 
 from . import app as A  # noqa: E402
+from .speech import kind_of  # noqa: E402
 
 MODES = [("drive", "Does the work for you"), ("guide", "Only shows you the next step")]
 BROWSERS = [("ask", "Ask me the first time"), ("mine", "My own browser, with my logins and tabs"), ("separate", "Always a separate, empty browser")]
 SPEEDS = [(0.9, "Slower"), (1.05, "Normal"), (1.2, "Faster"), (1.35, "Fast")]
-LISTEN = [("base.en", "Quick"), ("small.en", "Hears better (a little slower)")]
+LISTEN = [("quick", "Quick (131 MB once)"), ("exact", "Hears better (646 MB once, needs 1.5 GB of memory)")]
 MOUSE = [("deliberate", "Deliberate: slow, easy to follow"), ("balanced", "Balanced"), ("fast", "Fast: jumps straight there")]
 ECHO = [("auto", "If PipeWire cancels the echo"), ("load", "Switch echo cancellation on"), ("off", "Off: muted while it speaks")]
 ACCESS = [("careful", "Careful: asks before what cannot be undone"), ("normal", "Normal: does what your words name"),
@@ -138,6 +140,8 @@ class MicMeter:
         def run():
             import numpy as np
             for x in mic.chunks():
+                if not len(x):                     # it broke off and is being opened again
+                    continue
                 level = min(1.0, float(np.sqrt(np.mean(x ** 2))) * 8)
                 with self.lock:
                     self.buf.append(x)
@@ -161,19 +165,14 @@ class MicMeter:
             self.mic = None
 
 
-_stt = {}
-
-
 def hear_once(meter: MicMeter, listening: str, done):
     """Record four seconds and write down what was said (on this computer)."""
     def run():
         try:
-            audio = meter.take(4.0)
-            if listening not in _stt:
-                from faster_whisper import WhisperModel
-                _stt[listening] = WhisperModel(listening, device="cpu", compute_type="int8", cpu_threads=4)
+            from .speech import shared
             from .voice import transcribe
-            text, _ = transcribe(_stt[listening], audio) if len(audio) > 8000 else ("", 0)
+            audio = meter.take(4.0)
+            text, _ = transcribe(shared(listening), audio) if len(audio) > 8000 else ("", 0)
             GLib.idle_add(done, text, None)
         except Exception as e:  # noqa: BLE001
             GLib.idle_add(done, "", str(e))
@@ -188,10 +187,22 @@ def local_model_state() -> tuple[bool, str]:
     try:
         names = [m["name"] for m in json.load(urllib.request.urlopen(url + "/api/tags", timeout=2)).get("models", [])]
     except OSError:
-        return False, "The model server is not running. Start it with scripts/model-server.sh start"
+        return False, "The model server is not running." if shutil.which("ollama") else "The program Ollama is not installed. It runs models on this computer."
     if model not in names:
         return False, f"The model server runs, but {model} is not downloaded: ollama pull {model}"
     return True, f"Ready: {model}. Nothing leaves this computer."
+
+
+def firewall_rule() -> list[str] | None:
+    """What lets the phone in through this computer's firewall: only from the home network, only to OpenView's port."""
+    if not shutil.which("pkexec"):
+        return None
+    if ufw := shutil.which("ufw") or next((p for p in ("/usr/sbin/ufw", "/usr/bin/ufw") if os.path.exists(p)), None):
+        return [ufw, "allow", "from", "192.168.0.0/16", "to", "any", "port", "8765", "proto", "tcp"]
+    if fw := shutil.which("firewall-cmd"):
+        rule = 'rule family="ipv4" source address="192.168.0.0/16" port port="8765" protocol="tcp" accept'
+        return ["sh", "-c", f"{fw} --permanent --add-rich-rule='{rule}' && {fw} --reload"]
+    return None
 
 
 def saved_services() -> list[dict]:
@@ -493,7 +504,7 @@ def settings_window() -> int:
                              "and links them; Obsidian itself is not needed.",
                              memory_row(win, s.get("memory_vault", ""), put)),
                        group("Everyday", None,
-                             combo("Island look", [("dark", "Dark"), ("light", "Light")], s.get("island_theme", "dark"),
+                             combo("Look of the island", [("auto", "Like the desktop"), ("dark", "Dark"), ("light", "Light")], s.get("island_theme", "auto"),
                                    "Changes at once, also while OpenView runs.", on_change=lambda v: put(island_theme=v)),
                              switch("Start at login", s["start_at_login"], None, lambda v: put(start_at_login=v)),
                              button_row("Check this computer", "system-run-symbolic", lambda: doctor_dialog(win)),
@@ -520,6 +531,22 @@ def settings_window() -> int:
         ok, state = local_model_state()
         local_row = Adw.ActionRow(title="On this computer", subtitle=state, subtitle_lines=2)
         local_row.add_prefix(Gtk.Image(icon_name="object-select-symbolic" if ok else "dialog-information-symbolic"))
+        if not ok and "not running" in state:
+            start = Gtk.Button(label="Start it", valign=Gtk.Align.CENTER)
+
+            def started():
+                ok_, state_ = local_model_state()
+                local_row.set_subtitle(state_)
+                start.set_visible(not ok_ and "not running" in state_)
+                return False
+
+            def start_it(*_):
+                start.set_sensitive(False)
+                subprocess.Popen(["bash", str(Path(__file__).resolve().parent.parent / "scripts/model-server.sh"), "start"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                GLib.timeout_add(2500, started)
+                GLib.timeout_add(2600, lambda: start.set_sensitive(True) and False)
+            start.connect("clicked", start_it)
+            local_row.add_suffix(start)
 
         def draw_services():
             for r in rows:
@@ -576,7 +603,7 @@ def settings_window() -> int:
         def on_test(*_):
             test.set_sensitive(False)
             heard.set_subtitle("Listening…")
-            hear_once(meter, s.get("listening", "base.en"), lambda t, e: (heard.set_subtitle(
+            hear_once(meter, kind_of(s["listening"]), lambda t, e: (heard.set_subtitle(
                 f"Error: {e}" if e else (f"I heard: “{t}”" if t else "I heard nothing. Is the right microphone chosen?")), test.set_sensitive(True)))
         test.connect("clicked", on_test)
         heard.add_suffix(test)
@@ -585,13 +612,24 @@ def settings_window() -> int:
                                 button_row("Hear it", "audio-speakers-symbolic",
                                            lambda: A.hear(voice.value(), float(speed.value())))),
                           group("Listening", "Your speech is turned into words on this computer.", mic, level_row, heard,
-                                combo("Listening", LISTEN, s.get("listening", "base.en"), on_change=lambda v: put(listening=v)),
+                                combo("Listening", LISTEN, kind_of(s["listening"]), on_change=lambda v: put(listening=v)),
                                 combo("Talk over OpenView", ECHO, s.get("echo_cancel", "auto"),
                                       "With echo cancellation the microphone stays open while OpenView speaks, so “stop” works at once.",
                                       on_change=lambda v: put(echo_cancel=v))))
         # phone
-        fw = Adw.ActionRow(title="Phone cannot connect?", subtitle="Allow it in the firewall once: sudo ufw allow from 192.168.0.0/16 to any port 8765 proto tcp",
-                           subtitle_lines=3, subtitle_selectable=True)
+        fw = Adw.ActionRow(title="Phone cannot connect?", subtitle_lines=3,
+                           subtitle="This computer's firewall may stop it. Allow it once, for your own network only. Your system asks for your password." if firewall_rule() else
+                           "Phone and computer must be in the same Wi-Fi.")
+        if firewall_rule():
+            allow = Gtk.Button(label="Allow it", valign=Gtk.Align.CENTER)
+
+            def allow_it(*_):
+                def run():
+                    done_ = subprocess.run(["pkexec", *firewall_rule()], capture_output=True, text=True).returncode == 0
+                    GLib.idle_add(lambda: fw.set_subtitle("Allowed. Try your phone again." if done_ else "Not changed.") and False)
+                threading.Thread(target=run, daemon=True).start()
+            allow.connect("clicked", allow_it)
+            fw.add_suffix(allow)
         phone_page = page("Phone", "phone-symbolic",
                           group("Phone", "Give tasks, watch the screen, answer questions and stop OpenView from your phone, over your own Wi-Fi only.",
                                 switch("Phone", s["phone"], None, lambda v: put(phone=v)),
@@ -736,7 +774,7 @@ def welcome_window() -> int:
         level = Gtk.LevelBar(min_value=0, max_value=1, valign=Gtk.Align.CENTER, hexpand=True, width_request=220)
         lr = Adw.ActionRow(title="Level")
         lr.add_suffix(level)
-        listen = combo("Listening", LISTEN, s.get("listening", "base.en"), on_change=lambda v: s.update(listening=v))
+        listen = combo("Listening", LISTEN, kind_of(s["listening"]), on_change=lambda v: s.update(listening=v))
         for r in (mic, lr, listen):
             ml.append(r)
         heard = Gtk.Label(label="Press the button and say: “OpenView, open the browser”", wrap=True, justify=Gtk.Justification.CENTER)
@@ -748,7 +786,7 @@ def welcome_window() -> int:
         def on_test(*_):
             tb.set_sensitive(False)
             heard.set_label("Listening for four seconds…")
-            hear_once(meter, s.get("listening", "base.en"), lambda t, e: (heard.set_label(
+            hear_once(meter, kind_of(s["listening"]), lambda t, e: (heard.set_label(
                 f"Error: {e}" if e else (f"I heard: “{t}”" if t else "I heard nothing. Try another microphone.")), tb.set_sensitive(True)))
         tb.connect("clicked", on_test)
         for w in (ml, tb, heard):

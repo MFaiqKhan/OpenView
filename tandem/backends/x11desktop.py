@@ -12,7 +12,8 @@ import time
 
 import numpy as np
 
-from .base import Backend, XNAMES, keysym_for, normalize_combo
+from .base import XNAMES, keysym_for, normalize_combo
+from .polled import Polled
 from .x11 import ALLPLANES, ZPIXMAP, _x11
 
 _xtst = ctypes.CDLL(ctypes.util.find_library("Xtst") or "libXtst.so.6")
@@ -61,10 +62,11 @@ class _Client(ctypes.Structure):  # XClientMessageEvent
 _HANDLER = ctypes.CFUNCTYPE(I, P, P)(lambda d, e: 0)
 
 
-class X11Desktop(Backend):
+class X11Desktop(Polled):
     name = "desktop"
 
     def __init__(self, frame_width: int = 1280, on_stop=None, stop_shortcut: str | None = None, **_):
+        super().__init__()
         self.frame_width = frame_width
         self.on_stop = on_stop or (lambda: None)
         self.stop_shortcut = self.stop_key = stop_shortcut
@@ -118,6 +120,7 @@ class X11Desktop(Backend):
     def stop(self):
         from .. import a11y
         a11y.before_exit()
+        super().stop()
         self._on = False
         time.sleep(0.05)
         with self._lock:
@@ -222,19 +225,25 @@ class X11Desktop(Backend):
     def screen_size(self):
         return self.size
 
-    def frame(self):
-        W, H = self.size
+    def snap(self, box=None):
+        x, y, W, H = box or (0, 0, *self.size)
         with self._lock:
-            img = _x11.XGetImage(self._dpy, self._root, 0, 0, W, H, ALLPLANES, ZPIXMAP)
+            if not self._dpy:
+                raise OSError("the connection to the screen is closed")      # asking without one ends the whole program
+            img = _x11.XGetImage(self._dpy, self._root, x, y, W, H, ALLPLANES, ZPIXMAP)
             if not img:
-                raise RuntimeError("no picture of the screen")
+                raise OSError("no picture of the screen")
             im = img.contents
             line, bits = im.bytes_per_line, im.bits_per_pixel
             buf = ctypes.string_at(im.data, line * H)
             _x11.XFree(im.data)
             _x11.XFree(img)
         n = 4 if bits == 32 else 3
-        arr = np.frombuffer(buf, np.uint8).reshape(H, line)[:, : W * n].reshape(H, W, n)[:, :, 2::-1]
+        return np.frombuffer(buf, np.uint8).reshape(H, line)[:, : W * n].reshape(H, W, n)[:, :, 2::-1]
+
+    def frame(self):
+        self._full = self.look()
+        arr = self._full[1]
         if self.frame_size != self.size:
             from PIL import Image
             return np.asarray(Image.fromarray(np.ascontiguousarray(arr)).resize(self.frame_size, Image.BILINEAR)), time.time()
@@ -313,6 +322,40 @@ class X11Desktop(Backend):
             time.sleep(0.02)
         return False
 
+    def clipboard(self) -> str | None:
+        from ..router import clipboard_text
+        return clipboard_text()
+
+    def close_window(self, wid) -> None:
+        """Ask a window to close, as its X button does."""
+        self._ask(wid, "_NET_CLOSE_WINDOW", 0, 2)     # 2: asked for by the user, not by the program itself
+
+    def _ask(self, wid, what: str, *data: int):
+        """Tell the window manager what should happen to this window."""
+        ev = _Client(type=33, send_event=1, display=self._dpy, window=wid or self._root, message_type=self._atom(what), format=32)
+        for i, d in enumerate(data):
+            ev.data[i] = d
+        with self._lock:
+            _x11.XSendEvent(self._dpy, self._root, 0, (1 << 19) | (1 << 20), ctypes.byref(ev))
+            _x11.XSync(self._dpy, 0)
+
+    def window_op(self, op: str, wid=None):
+        off, on, other = 0, 1, 2                      # what _NET_WM_STATE shall do with the states behind it
+        tall, wide, full = (self._atom("_NET_WM_STATE_" + s) for s in ("MAXIMIZED_VERT", "MAXIMIZED_HORZ", "FULLSCREEN"))
+        if op == "close":
+            self.close_window(wid)
+        elif op == "minimize":
+            self._ask(wid, "WM_CHANGE_STATE", 3)      # IconicState
+        elif op == "fullscreen":
+            self._ask(wid, "_NET_WM_STATE", other, full, 0, 2)
+        elif op == "desktop":
+            self._shown_desktop = not getattr(self, "_shown_desktop", False)
+            self._ask(None, "_NET_SHOWING_DESKTOP", int(self._shown_desktop))
+        else:
+            if op == "restore":
+                self._ask(wid, "_NET_WM_STATE", off, full, 0, 2)
+            self._ask(wid, "_NET_WM_STATE", on if op == "maximize" else off, tall, wide, 2)
+
     def _pointer(self) -> tuple[int, int]:
         r, c, m = UL(), UL(), U()
         x, y, wx, wy = I(), I(), I(), I()
@@ -367,8 +410,11 @@ class X11Desktop(Backend):
             _x11.XFlush(self._dpy)
 
     def click(self, x, y, button="left", count=1, steps=1, duration=0.0, add=False):
-        self.move(x, y, steps, duration)
+        by = self.hurry
+        self._echo(x, y, self.way if by else None)
+        self.move(*self.aim(x, y), steps, duration)
         time.sleep(0.02)
+        self._on_time(by)
         if add:
             self._press(self._code("Control_L")[0], True)
         for _ in range(count):

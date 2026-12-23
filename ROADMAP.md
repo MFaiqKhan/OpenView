@@ -15,7 +15,7 @@ Smaller bugs, with details, are in [KNOWN_ISSUES.md](KNOWN_ISSUES.md). Want to h
 - Most tests used a free model that sees **one still picture per step**. Tasks that need judging pictures
   ("the slides that show people") fail with a text-only model.
 - Things outside the visible part of a long list sometimes need a scroll first.
-- Only the main screen is seen when several screens are connected.
+- On Windows only the main screen is seen when several screens are connected. On KDE all of them are, tested with virtual monitors only.
 
 **Platforms**
 - **Linux:** tested on KDE Plasma 6 Wayland. GNOME, X11 desktops and other distributions are barely tested.
@@ -26,13 +26,13 @@ Smaller bugs, with details, are in [KNOWN_ISSUES.md](KNOWN_ISSUES.md). Want to h
 **Privacy**
 - With a cloud model, screenshots and screen text go to that provider. Hidden windows are blacked out first, but
   what is on the visible window is sent. Only the local model keeps everything on your PC.
-- The session log keeps everything the microphone heard, including talk not meant for OpenView.
+- The session log keeps what you said to OpenView. Of talk that was not meant for it, only the number of words is kept.
 
 **Safety**
 - Asking before risky steps is good but not perfect: in our approval test with the free model (on the half of the cases we tuned on) it asked about
   61 of 69 risky steps (88%) and needlessly about 5 of 61 harmless ones.
 - It has not been tested against attacks while logged in to your own browser.
-- A "Confirm" button on a page where nothing was typed is not always asked about.
+- A plain "Confirm" is asked about when the page shows a saved card and a price, not when it hides them.
 
 **Phone link**
 - Tested with a simulated phone (Chrome at phone size), not yet on a real phone.
@@ -43,12 +43,12 @@ Smaller bugs, with details, are in [KNOWN_ISSUES.md](KNOWN_ISSUES.md). Want to h
 **Voice**
 - Talking over OpenView needs PipeWire's echo cancellation (`--echo-cancel load`), and it was measured with
   synthetic sound only. Without it, and on Windows, the microphone is muted while OpenView speaks.
-- A long stretch of speech without a pause (a TV in the room) is never cut.
+- With a TV as loud as you, OpenView misses about half of the calls. Listening knows English only.
 
 ## Coming next
 
-1. **Faster steps.** Send only what changed since the last step instead of the whole screen text, cache the
-   prompt, and run small checks (did the click land?) without the model.
+1. **Fewer steps.** A step is fast now; most of a task's time is the number of steps. Repeat what worked before without asking
+   the model again, and do more of the common jobs in one step.
 2. **Zero-retention mode.** One switch that uses only providers with zero data retention (or the local model),
    stops writing screenshots and speech to the session log, and wipes the session folder when the task ends.
 3. **Better local model.** A bigger local model that sees pictures, so private work never needs the cloud.
@@ -65,7 +65,7 @@ Smaller bugs, with details, are in [KNOWN_ISSUES.md](KNOWN_ISSUES.md). Want to h
 
 - macOS (screen capture, input and accessibility all need their own code).
 - Teach by showing: do a task once, OpenView repeats it.
-- Several screens.
+- Several screens on Windows.
 - A plugin system for app-specific skills.
 
 Ideas and bug reports are welcome as GitHub issues.

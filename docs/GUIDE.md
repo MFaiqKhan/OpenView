@@ -117,6 +117,7 @@ For a local model start Ollama, set `TANDEM_OLLAMA=http://127.0.0.1:11434` and r
 | Reading and sending a web form (Firefox) | tests pass | not run |
 | The five demo tasks with the free cloud model | 5 of 5, after fixing what the first runs showed | not run |
 | What is in a field, ticked boxes, drop-down lists, scrolling to an element | Wine cannot tell | not run |
+| Clicking buttons that slide by, one second after they were pointed at | 8 of 8 hit | not run |
 | Recycle bin, microphone, voice, Edge and Chrome, the new Notepad of Windows 11, Explorer's file list | not possible there | not run |
 
 `tests\windows_desktop.py` checks most of the last column in about two minutes, in a folder of its own. `.github/workflows/windows.yml` runs it on GitHub's Windows machines.
@@ -191,7 +192,7 @@ screen), never after a log-out or a restart, because OpenView is not running the
 `openview phone --no-unlock`. **Windows** does not let any program unlock it, so there the PC button offers Lock now
 and Keep awake (the PC does not lock by itself while the phone asks it to stay awake).
 
-The phone talks straight to this computer over your own Wi-Fi; nothing goes through the internet and there is no account. The page is served over HTTPS with a certificate made on this computer, so the phone warns once that the connection is not private: choose Advanced and continue (`openview phone` prints the certificate's fingerprint). Every request must carry the secret key from the QR code; after 8 wrong keys an address is shut out for 10 minutes, and only addresses of the local network (and Tailscale's 100.64.0.0/10) are served. `openview phone --new` makes a new code and unpairs every phone. Windows hidden from the model are painted over on the phone's picture too; `--phone-no-screen` (or the switch in settings) keeps the screen off the phone. The page uses the port 8765; if a firewall is on, allow it from your network once, for example with ufw: `sudo ufw allow from 192.168.0.0/16 to any port 8765 proto tcp`. Talking from the phone needs `faster-whisper` on the computer (as for the microphone); without it, use the phone keyboard's own microphone key.
+The phone talks straight to this computer over your own Wi-Fi; nothing goes through the internet and there is no account. The page is served over HTTPS with a certificate made on this computer, so the phone warns once that the connection is not private: choose Advanced and continue (`openview phone` prints the certificate's fingerprint). Every request must carry the secret key from the QR code; after 8 wrong keys an address is shut out for 10 minutes, and only addresses of the local network (and Tailscale's 100.64.0.0/10) are served. `openview phone --new` makes a new code and unpairs every phone. Windows hidden from the model are painted over on the phone's picture too; `--phone-no-screen` (or the switch in settings) keeps the screen off the phone. The page uses the port 8765; if a firewall is on, allow it from your network once, for example with ufw: `sudo ufw allow from 192.168.0.0/16 to any port 8765 proto tcp`. Talking from the phone needs the speech model on the computer (as for the microphone); without it, use the phone keyboard's own microphone key.
 
 **Your own Chrome.** After a yes, "open Chrome and go to ..." opens a new tab in the window you used last, "... in my current tab" uses the tab that is open, and "... with my profile NAME" opens that profile. Your other browser windows stay hidden from the model. OpenView can read, click and type there if accessibility was switched on for your desktop when Chrome started. Switch it on once, then restart Chrome:
 
@@ -330,18 +331,67 @@ a gear icon:
 Without `openview eyes --find` there is nothing on this computer to point or check with: `local` then points at
 nothing by look, and `verify` lets the model's clicks through as before.
 
+### When the screen moves while the model thinks
+
+Seconds pass between the picture the model decides from and the click. OpenView looks again right before it presses:
+
+- **A listed button** is asked for again: where is it now, what does it say? If it moved, the click goes along. If it is gone or says something else, nothing is clicked and the model is told why. On a web page OpenView also asks the browser what is at that point, and looks whether the button's words are drawn there, because Chrome can name old places. If one of the two disagrees, the button is pressed through the browser instead of with the mouse. If something new came in front of it, nothing is pressed and the model looks again.
+- **A place in the picture** has nobody to ask, so the picture itself is the witness. While the model thinks, OpenView keeps small gray copies of what the screen shows. They stay in this computer's memory: every look starts anew, after 90 seconds without a click they go, and nothing is left when the task is over. It follows the thing through them, checks in full size that it is the same one and not one of ten equal buttons, and clicks where it is now.
+- **Something that keeps moving** is followed live, and the click goes to where it will be when the button is pressed. How far ahead that is, OpenView measures by itself from its ordinary clicks: the time until the picture changes under the pointer. What it saw turn at a wall, or go around in a circle, it expects to do that again.
+
+If it is not sure, it does not click. The model gets the reason ("several places look the same", "it looks different now") and looks again. The pictures are not compared for clicks inside a game and for clicks you ask for directly ("click 3"): the first would never stand still, the second come at once.
+
+Measurements, registered tests (the failed ones too) and limits: [docs/research/click-check.md](research/click-check.md). To try it yourself, or another agent: open [`bench/moving_test.html`](../bench/moving_test.html) in a browser and tell the agent the sentence on that page. It counts the hits by itself.
+
+### Timers, reminders and "tell me when ..."
+
+| Say or type | What happens |
+|---|---|
+| "set a timer for ten minutes", "a pasta timer for 12 minutes" | counts down on the island, rings, says its name |
+| "how much time is left", "add five minutes to the timer", "cancel the timer", "snooze" | |
+| "remind me at five to call the bank", "wake me at seven" | told by voice, on the island and as a notification; "every weekday at eight ..." comes again |
+| "at six, close my browser", "every Monday at nine open the report" | the task starts by itself then; its risky steps ask as always |
+| "tell me when the download is done" | watches your Downloads folder |
+| "tell me when it says finished", "tell me when this changes" | reads the window in front from now on, also behind other windows; leave it open (Wayland) |
+| "tell me when the command is done" | watches the program that runs in the terminal in front (Linux) |
+| "what timers do I have?" | the list |
+
+No model is needed and nothing leaves your computer. OpenView has to be running: what came due while it was closed, it tells you at the next start.
+
 ### Talking to it
 
 OpenView says "On it" as soon as it has your task. If a task takes longer, it says "Still working" and the step it is on, after about 20 s and again after about 55 s, unless it is waiting for your answer. If a free model is full, it says that it is waiting. Longer answers are spoken sentence by sentence: the first sentence plays while the next one is being made. Time from answer to first sound, measured with `bench/tts_first_sound.py` (CPU busy with another test): 5.4 s → 1.2 s for a 130-character answer, 2.9 s → 0.6 s for 110 characters, 1.1 s → 0.7 s for 46. Choose the voice and speed with `--voice` (af_heart, af_bella, af_nicole, am_michael, am_fenrir, am_puck, bf_emma, bm_george) and `--voice-speed 0.7-1.5`, or in settings.
 
-Listening runs on this computer. `--stt small.en` (settings: "Hears better") makes fewer mistakes than the default `base.en`, but it is slower. Measured on 36 spoken commands in 6 synthetic voices, half of them with background noise (`bench/stt_compare.py`, `eval/results/stt-compare.json`):
+Listening runs on this computer. Nothing you say leaves it as sound; the words of a task go to the model you chose. The speech models are NVIDIA's
+Parakeet TDT, in two sizes (settings: Voice, *Listening*, or `--stt`); the first start downloads the one you use.
 
-| | word error rate | commands heard exactly | seconds per command (CPU, 4 threads) |
+| | **Quick** (default) | **Exact** (`--stt exact`) | Whisper base.en (used until 22 December 2026) |
 |---|---|---|---|
-| base.en (default) | 2.4% | 30 of 36 | 0.63 |
-| small.en | 1.0% | 34 of 36 | 2.03 |
+| words wrong: 400 recordings of people reading English (LibriSpeech, test-clean) | 2.4% | 1.9% | 4.9% |
+| words wrong: 240 recordings of South Asian English, 28 speakers (Common Voice) | 9.0% | 5.8% | 19.7% |
+| 36 spoken commands heard exactly (synthetic voices, half of them with noise) | 29 | 32 | 31 |
+| time for one of those commands | 0.12 s | 0.27 s | 0.81 s |
+| download, memory | 131 MB, 0.45 GB | 646 MB, 1.5 GB | 145 MB, 0.35 GB |
 
-These are synthetic voices, so real microphones will do worse with both. Both models heard "No, the other one" as "Know the other one".
+Measured on a Ryzen 5 3600 without a graphics card, 4 threads; the commands with `bench/stt_compare.py`. A microphone across the room does worse than
+these recordings.
+
+**Its name.** OpenView looks for "OpenView" in the sound itself, not only in the words that were written down. In 920 pieces of other people's talk it
+heard its name 0 times. Say it alone and wait, or say it with the task in one breath; both work.
+
+**How soon.** The words of a plain command ("scroll down") are ready 0.33 s after you stop speaking, those of a whole task after 0.67 s (median of 36 and 20
+synthetic sentences, `bench/voice_turns.py`). With a thinking pause of half a second to a second in the middle, 3 of 24 sentences were cut in two; without one, 1 of 20. OpenView waits longer when the words so far cannot be the end ("send the report to ..."), so you can think in the middle of a sentence.
+
+**"Stop"** acts while you are still speaking. Because of that a sentence such as "OpenView, stock prices ..." must not be cut off after its first sound: in
+440 recorded sentences of real people behind a spoken "OpenView", read again every 0.2 s while they were being said (4,731 readings), none was taken for a stop.
+
+**A TV or guests.** Talk that is not for OpenView holds a running task only until OpenView knows better, 4 s at most. After two remarks in a row, or
+one that does not end, the room counts as noisy for two minutes: then only sentences with its name count, a "yes" needs the name too, and nothing the
+room says is sent anywhere or written down. With a voice from the loudspeaker 6 to 12 dB quieter than the person, it noticed 16 of 16 calls and understood
+13 of them exactly, about 2 s after they were said. As loud as the person, it noticed 4 of 8 (`bench/voice_tv.py`).
+
+**The speech models are other people's work.** [Parakeet TDT](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2) by NVIDIA (the small one together with
+Suno.ai), CC-BY-4.0, in the ONNX form made by OpenVoiceOS and istupakov. [Silero VAD](https://github.com/snakers4/silero-vad), MIT, finds where speech begins and ends.
 
 **Talking over it.** Without echo cancellation the microphone is muted while OpenView speaks (otherwise it would hear
 itself): say "stop" after it finishes, or press Stop. On Linux with PipeWire, echo cancellation keeps the microphone
@@ -427,7 +477,7 @@ scripts/contained.sh -- dbus-run-session -- .venv/bin/python demo/live.py --priv
 ## How it works
 
 ```
-microphone ─ Whisper ─┐                       ┌─ screen: portal video, only the front window
+microphone ─ speech ──┐                       ┌─ screen: portal video, only the front window
                       ├─ agent loop ─ model ──┤  elements: accessibility tree (names, positions)
 typed line ───────────┘      │                └─ windows, mouse: KWin script
                              │
@@ -445,8 +495,12 @@ For common jobs the model names the goal of a step ("move these files there", "r
 | `tandem/safety.py` | the gate and the record of what you really said |
 | `tandem/brain.py`, `tandem/cloud.py` | the local model and its prompts, the optional cloud model (DeepSeek or a compatible service) |
 | `tandem/donecheck.py`, `tandem/rewind.py` | proof at the end, undo |
+| `tandem/aim.py`, `tandem/follow.py`, `tandem/lead.py` | right before a click: is the thing still there, where did it go, where will it be |
+| `tandem/speech.py`, `tandem/voice.py` | from sound to words, on this computer |
+| `tandem/later.py` | timers, reminders and "tell me when ..." |
 | `tandem/backends/wayland.py`, `tandem/a11y_linux.py` | eyes and hands on Wayland |
 | `tandem/backends/windows.py`, `tandem/a11y_windows.py`, `tandem/win32.py` | eyes and hands on Windows |
+| `tandem/backends/polled.py` | the pictures of the screen where it does not say when it changes (Windows, X11) |
 | `tandem/session.py`, `tandem/voice.py`, `tandem/overlay.py` (`overlay_tk.py` on Windows) | voice, interruptions, the panel |
 | `tandem/phone.py`, `tandem/phone_page.html` | the phone link: pairing, HTTPS server, the phone page |
 | `scripts/wayland_sandbox.sh` | a private, invisible KDE session for tests |
@@ -455,14 +509,20 @@ For common jobs the model names the goal of a step ("move these files there", "r
 ## Tests
 
 ```bash
-.venv/bin/python -m unittest tests.test_offline      # rules, checks, voice logic
+.venv/bin/python -m pytest -q tests                  # every offline test (about 1,900; nothing on your screen moves)
 .venv/bin/python eval/freeze.py check 4              # what changed since the last evaluation (its code is in eval/frozen-4-code.tar.gz)
 
 # the desktop tests start only behind the wall (needs bubblewrap)
 W="scripts/contained.sh -- .venv/bin/python"
 $W tests/wayland_backend.py            # real apps in a private KDE session
 $W tests/blackout.py                   # what the model must never see
-$W tests/moving_page.py                # a page that moves before the click, a screen share that ends
+$W tests/moving_page.py                # a page that moves before the click, a message that comes in front of a button, a screen share that ends
+$W bench/moving_targets.py firefox     # buttons that keep moving: how many clicks hit (also: chrome)
+$W tests/later_live.py                 # "tell me when it says ..." with a window behind another one
+$W tests/changes_window.py             # what changed after a task, line by line, and putting one file back
+$W tests/rewind_user.py                # undo while you save files of your own at the same time
+$W tests/everyday_desktop.py           # the everyday requests that need no model
+$W tests/app_start.py                  # starting, a second start, quitting
 $W tests/guide_ring.py                 # guide mode points and never clicks
 $W tests/move_files.py                 # moving, copying and trashing files for real
 $W tests/hands.py                      # renaming, editing text, web forms, drop-downs
@@ -487,7 +547,8 @@ $W tests/background_live.py            # --background: the task works in its own
 
 The MCP server, show numbers, dry runs, the island's text bar and the mouse speed also have offline tests:
 `.venv/bin/python -m pytest tests/test_mcp.py tests/test_local_tools.py`. Talking over OpenView, the change gate, the
-direct way, grounding and the background desktop's parts: `tests/test_fast_paths.py`. Their before and after numbers:
+direct way, grounding and the background desktop's parts: `tests/test_fast_paths.py`. The check right before a click: `tests/test_aim.py`,
+`tests/test_lead.py` and `tests/test_polled.py`. Timers: `tests/test_later.py`. Their before and after numbers:
 `.venv/bin/python bench/fast_paths.py`, and the capture cost behind the wall with
 `scripts/contained.sh -- .venv/bin/python bench/fast_paths.py --desktop --no-voice`. Both write
 `eval/results/bench-fast-paths.md`.
@@ -499,7 +560,7 @@ Do not run the test desktop in any other way. A separate home folder is not enou
 - Tested on one Linux machine; for Windows under Wine and by the automated desktop test on GitHub's Windows machine (`.github/workflows/windows.yml`). GNOME and other compositors are not supported.
 - It knows file manager, text editor, browser and LibreOffice best. Other programs work as far as their accessibility tree tells what is on the screen; the rest is read from the picture, as words.
 - A model that gets no pictures (the text-only cloud models) cannot judge photos or drawings.
-- Typing on your keyboard does not pause it (Wayland gives no way to see that without root; on Windows it is not built yet). Moving the mouse does. If another window comes to the front, it stops and looks again before it types.
+- Moving the mouse pauses it, and on KDE Wayland typing does, too. On X11 and Windows only the mouse counts. If another window comes to the front, it stops and looks again before it types.
 - Without echo cancellation, and on Windows, it does not hear you while it is speaking. With PipeWire's echo cancellation (`--echo-cancel`) you can talk over it, but that was measured with synthetic sound only. The Stop button, the shortcut and the mouse always work.
 - Undo covers files in the protected folders. It cannot take back a sent form.
 - The guard lowers the risk of planted instructions; it does not remove it. Do not point an agent at accounts you cannot afford to lose.

@@ -94,6 +94,9 @@ fi
 
 # ---------- 2. OpenView itself ----------
 step "Installing OpenView into .venv"
+FAST=$(bash scripts/fast_disk.sh --where)      # this folder is on a slow disk: the packages go into your home folder, with a link here
+[ -n "$FAST" ] && echo "  ${dim}This folder is on a slow disk, so the packages go to $FAST.${off}"
+if [ -n "$FAST" ] && [ ! -e .venv ]; then mkdir -p "$FAST"; "$PY" -m venv --system-site-packages "$FAST/venv" && ln -s "$FAST/venv" .venv; fi
 [ -x .venv/bin/python ] || "$PY" -m venv --system-site-packages .venv || { echo "Could not make .venv (on Debian/Ubuntu: sudo apt install python3-venv)"; exit 1; }
 if command -v uv >/dev/null; then INST=(uv pip install --python .venv/bin/python -q); else INST=(.venv/bin/python -m pip install -q); fi
 "${INST[@]}" -e '.[voice,phone,claude,live]' || "${INST[@]}" -e '.[phone]' || { echo "pip could not install OpenView"; exit 1; }
@@ -102,11 +105,12 @@ if command -v npm >/dev/null; then
   if [ -d node/node_modules/kokoro-js ]; then ok "voice (kokoro-js) already there"
   else (cd node && npm install --no-audit --no-fund --silent) && ok "voice (kokoro-js)" || miss "voice: npm install failed; OpenView will only write"; fi
 fi
+[ -n "$FAST" ] && bash scripts/fast_disk.sh    # what was there before, and the voice, which npm puts here
 
 # ---------- 3. models used on this computer ----------
-if [ "$MODELS" = 1 ] && ask "Download the speech models now (about 450 MB, once)? Otherwise they come on first use." y; then
+if [ "$MODELS" = 1 ] && ask "Download the speech models now (about 440 MB, once)? Otherwise they come on first use." y; then
   step "Downloading speech models"
-  .venv/bin/python -c 'from faster_whisper import WhisperModel; WhisperModel("base.en", device="cpu", compute_type="int8")' >/dev/null 2>&1 && ok "listening (Whisper base.en)" || miss "listening model (will retry on first use)"
+  .venv/bin/python -c 'from tandem.speech import fetch; fetch("quick")' && ok "listening (NVIDIA Parakeet, 131 MB)" || miss "listening model (will retry on first use)"
   if [ -d node/node_modules/kokoro-js ]; then
     (cd node && timeout 900 node -e 'import("kokoro-js").then(async ({KokoroTTS}) => { await KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", {dtype: "fp32", device: "cpu"}); })') >/dev/null 2>&1 \
       && ok "speaking (Kokoro)" || miss "speaking model (will retry on first use)"

@@ -165,6 +165,19 @@ def clipboard_tools() -> tuple[list[str], list[str]] | None:
     return None
 
 
+def clipboard_text(run=subprocess.run) -> str | None:
+    """The text in the clipboard; None where it cannot be read, or holds something else."""
+    tools = clipboard_tools()
+    if tools is None:
+        return None
+    read = tools[0] + (["--type", "text"] if tools[0][0] == "wl-paste" else [])
+    try:
+        got = run(read, capture_output=True, timeout=2)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return got.stdout.decode("utf-8", "replace")[:200_000] if got.returncode == 0 else None
+
+
 def transform(text: str, op: str) -> str:
     if op == "upper":
         return text.upper()

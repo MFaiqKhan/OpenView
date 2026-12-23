@@ -129,6 +129,9 @@ class Element:
     place: str = ""          # a shape on a slide: where it is and how large
     host: tuple | None = field(default=None, repr=False, compare=False)   # a shape: (the slide, its number on it)
     raw: tuple | None = field(default=None, repr=False, compare=False)     # what the program said when it was read: x, y, w, h, name (now_at)
+    doc: object = field(default=None, repr=False, compare=False)       # the web page it is in, as the browser lists it: it can be asked what is at a point
+    moving: str = field(default="", repr=False, compare=False)     # a click at its place is no good: "listed" (it does not come to rest, the program says where it is), "drawn" (it is somewhere else, only the picture shows it), "covered", "behind" (covered since the model looked)
+    still: object = field(default=None, repr=False, compare=False)     # known from the picture only: the picture it was seen in (aim.py)
     pane: tuple | None = field(default=None, compare=False)  # the part of the window it scrolls in, for programs that cannot scroll to it themselves
 
     @property
@@ -167,6 +170,23 @@ class Element:
 
 
 NAMELESS = {"push button", "button", "toggle button", "combo box", "check box", "radio button", "entry", "text", "spin button", "slider"}
+
+
+def _own_object(name: str):
+    """A field with a thing of the program. The list is made from facts read in bulk; whoever acts on a thing gets the library's own object."""
+    def get(self):
+        v = self.__dict__.get(name)
+        if v is not None and hasattr(type(v), "real"):
+            from .bulk import own
+            v = self.__dict__[name] = own(v)
+        return v
+
+    def put(self, v):
+        self.__dict__[name] = v
+    return property(get, put)
+
+
+Element.acc, Element.doc = _own_object("acc"), _own_object("doc")
 
 
 def name_by_label(els: list[Element]):

@@ -3,9 +3,11 @@ from __future__ import annotations
 
 import argparse
 import atexit
+import contextlib
 import json
 import re
 import os
+import signal
 import sys
 import threading
 import time
@@ -43,7 +45,7 @@ def cmd_sandbox(a):
 
 
 def make_confirm(yes: bool, goal: str, policy: str = "ask"):
-    from .safety import goal_implies
+    from .safety import goal_implies, goes_out
 
     def confirm(dec, act):
         if policy == "goal":
@@ -52,7 +54,7 @@ def make_confirm(yes: bool, goal: str, policy: str = "ask"):
             print(f"  [confirm] {dec.reason} -> approved (--yes)")
             return True
         try:
-            ans = input(f"  [confirm] {dec.reason}. " + (f"Filled in: {dec.shows}. " if dec.shows else "") + "Do it? [y/N] ").strip().lower()
+            ans = input(f"  [confirm] {dec.reason}. " + f"{goes_out(dec)} ".lstrip() + "Do it? [y/N] ").strip().lower()
         except EOFError:
             ans = ""
         return ans in ("y", "yes")
@@ -143,7 +145,7 @@ def cmd_run(a):
             overlay.send(state=state, text=text)
         if text:
             print(f"  [{state}] {text}", flush=True)
-            if rec is not None and state in ("acting", "thinking", "done", "blocked", "paused"):
+            if rec is not None and state in ("acting", "thinking", "checking", "done", "blocked", "paused"):
                 rec.note("OpenView: " + text)
 
     def say(t):
@@ -153,6 +155,7 @@ def cmd_run(a):
     agent = Agent(backend, brain, home=home, launcher=launcher, options=opts, rewind=rw,
                   sandbox=a.backend == "sandbox", on_status=status,
                   on_confirm=make_confirm(a.yes, a.goal, a.confirm_policy), on_say=say)
+    agent.on_claim = lambda summary: status("checking", summary) if summary else status("thinking", "Something is not right yet. I am looking again.")
     if overlay is not None:
         agent.on_aim = lambda box, label: overlay.send(aim={"box": box, "label": label})
         agent.on_marks = lambda marks, moved: overlay.send(marks=marks, moved=moved)
@@ -202,7 +205,7 @@ def phone_hidden(backend, session, o):
     return out
 
 
-def start_phone(session, backend, o, screen: bool = True, stt_name: str = "base.en"):
+def start_phone(session, backend, o, screen: bool = True, stt_name: str = "quick"):
     from .phone import Phone, qr_text
     try:
         ph = Phone(session, backend, hidden=lambda: phone_hidden(backend, session, o), show_screen=screen,
@@ -282,11 +285,31 @@ def start_recorder(rec, backend, overlay, hidden):
         sys.exit(f"Recording could not start: {e}")
 
 
+class Early:
+    """Work that starts now, in its own thread; get() waits for it and gives its result, or its error."""
+
+    def __init__(self, work):
+        self.out = self.error = None
+
+        def run():
+            try:
+                self.out = work()
+            except Exception as e:  # noqa: BLE001
+                self.error = e
+        self.t = threading.Thread(target=run, daemon=True)
+        self.t.start()
+
+    def get(self):
+        self.t.join()
+        if self.error is not None:
+            raise self.error
+        return self.out
+
+
 def cmd_start(a):
     """Voice session on the real desktop."""
     held = None
     if not WINDOWS:
-        import signal
         from . import app
         if threading.current_thread() is threading.main_thread():
             signal.signal(signal.SIGINT, signal.default_int_handler)   # a launcher may have passed on "ignore Ctrl+C"
@@ -295,14 +318,25 @@ def cmd_start(a):
             pid = app.running_pid()
             print(f"OpenView is already running{f' (process {pid})' if pid and pid > 0 else ''}. Close it first: openview quit", flush=True)
             return 1
+    from .overlay import Overlay
+    overlay = Overlay()            # first of all, before anything large is loaded: with nothing to see for seconds, people click the icon again
+    overlay.send(state="thinking", text="Starting…")
+    if not WINDOWS:
+        signal.signal(signal.SIGUSR1, lambda *_: overlay.send(show=True))   # started again: show the island
     use_api_model(a.api_model)
     use_service(a.service)
+    brain = get_brain(a.model)
     from .agent import Options
     from .backends import desktop_class
     from .launcher import DesktopLauncher
-    from .overlay import Overlay
     from .session import Session
-    brain = get_brain(a.model)
+
+    def tell(t):
+        print(t, flush=True)
+        overlay.send(state="thinking", text=t)
+    if not a.typed:
+        from .speech import shared
+        stt = Early(lambda: shared(a.stt, tell))           # it loads while the screen share starts
     home = os.path.expanduser("~")
     roots = [expand(p, home) for p in a.protect or ["~/Documents", "~/Downloads", "~/Desktop", "~/Pictures"]]
     if not WINDOWS and desktop_class().__name__ == "WaylandDesktop":
@@ -313,8 +347,48 @@ def cmd_start(a):
     if recorder is not None and getattr(a, "mic", None):
         recorder.mic = a.mic            # record the microphone OpenView listens to, not the system default
     backend = desktop_class()(stop_shortcut=None if a.no_shortcut else STOP_KEYS,
-                              **({"record_to": str(recorder.screen_file)} if recorder else {})).start()
+                              **({"record_to": str(recorder.screen_file)} if recorder else {}))
     atexit.register(backend.stop)      # whatever fails from here on: the stop key and the screen share do not stay behind
+    behind = [backend.stop]            # what has to be given back, whichever way it ends
+    with contextlib.suppress(ValueError):          # not from another thread (tests)
+        signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))      # logging out, or "openview quit" that waited too long: atexit runs then
+
+    def leave():
+        """X while something slow loads (the speech model over a thin line): do not wait for it."""
+        if not up.is_set():
+            print("Closed while starting.", flush=True)
+            for back in (*behind, overlay.close):
+                with contextlib.suppress(Exception):
+                    back()
+            os._exit(0)
+
+    up = threading.Event()             # the session has taken over
+
+    def x_pressed():
+        t = threading.Timer(2, leave)
+        t.daemon = True
+        t.start()
+    overlay.on_close = x_pressed
+
+    def closed_while_starting():
+        if overlay.close_asked:        # X on the island before the session was ready: leave now, nothing else runs
+            print("Closed while starting.", flush=True)
+            up.set()                   # nobody else has to do it
+            overlay.close()
+            for back in behind:
+                atexit.unregister(back)
+                back()
+            return True
+        return False
+    backend.on_ask = lambda text: overlay.send(state="waiting", text=text)       # the desktop asks which screen to share
+    backend.give_up = lambda: overlay.close_asked
+    try:
+        backend.start()
+    except Exception:
+        if closed_while_starting():
+            return 0
+        raise
+    backend.add_overlay(overlay.p.pid, in_pictures=a.show_in_recordings or bool(a.record))   # a demo video shows the island
     stop_key = getattr(backend, "stop_key", STOP_KEYS).replace("Meta", "Win" if WINDOWS else "Meta")
     before = []
     if a.hide_open_windows:
@@ -323,21 +397,6 @@ def cmd_start(a):
             time.sleep(0.1)
         before = sorted({w["pid"] for w in backend.windows()})
         print(f"The programs of your {len(backend.windows())} open windows are hidden from the model.", flush=True)
-    overlay = Overlay()
-    backend.add_overlay(overlay.p.pid, in_pictures=a.show_in_recordings or bool(a.record))   # a demo video shows the island
-    overlay.send(state="thinking", text="Loading the voice and the model...")
-
-    def closed_while_starting():
-        if overlay.close_asked:        # X on the island before the session was ready: leave now, nothing else runs
-            print("Closed while starting.", flush=True)
-            overlay.close()
-            atexit.unregister(backend.stop)
-            backend.stop()
-            return True
-        return False
-    if not WINDOWS:
-        import signal
-        signal.signal(signal.SIGUSR1, lambda *_: overlay.send(show=True))   # started again: show the island
     from . import ocr
     if not ocr.ready():   # small, and without it some windows stay unreadable; a failed download is no reason to stop
         def get_reader():
@@ -346,12 +405,16 @@ def cmd_start(a):
             except Exception as e:  # noqa: BLE001
                 print(f"The text reader for pictures could not be downloaded ({e}). Try later: openview eyes", flush=True)
         threading.Thread(target=get_reader, daemon=True).start()
+    from . import apps
+    threading.Thread(target=apps.installed, daemon=True).start()      # "open the terminal" finds it at once then
     brain.warm()
     if closed_while_starting():
         return 0
     listener = speaker = None
     from .echo import Setup
     echo = Setup(a.echo_cancel if not (a.typed or a.no_voice) else "off", mic=a.mic, log=lambda t: print(t, flush=True))
+    atexit.register(echo.close)
+    behind.append(echo.close)
     pair = echo.resolve()          # talk over OpenView: its voice is taken out of the microphone (echo.py)
     trouble = ""
     if not a.no_voice:
@@ -364,7 +427,7 @@ def cmd_start(a):
     if not a.typed:
         try:
             from .voice import Listener, Mic
-            listener = Listener(Mic(pair["source"] if pair else a.mic), model_name=a.stt, barge_in=pair is not None)
+            listener = Listener(Mic(pair["source"] if pair else a.mic), stt=stt.get(), barge_in=pair is not None)
             listener.start()
         except Exception as e:  # noqa: BLE001  the speech model is not there yet and there is no network, for example
             listener, trouble = None, "I cannot listen: the speech model did not load. Check the network and start OpenView again."
@@ -384,12 +447,13 @@ def cmd_start(a):
                 typed=False, confirm_seconds=60, log=term.log if term else None, lines=term, trust=a.trust_my_words,
                 access=a.access or ("normal" if a.trust_my_words else os.environ.get("TANDEM_ACCESS", "")),
                 keep_asking=float(os.environ.get("TANDEM_KEEP_ASKING", "1800")))
+    up.set()
     s.trouble = trouble
     if a.dry_run:
         print("Dry run: OpenView plans and shows where it would act. Nothing is clicked, typed or changed.", flush=True)
     if getattr(brain, "none", False):
-        print("No model: only local commands work (scroll down, click Save, show numbers, click 3). Add one in Settings, Model.", flush=True)
-    print('Ready. ' + ('Type a task and press Enter.' if a.typed else 'Say: "OpenView, open the text editor and write hello."')
+        print("No model: only commands that need none work (open the terminal, volume up, scroll down, click Save, close this window ...). Add one in Settings, Model.", flush=True)
+    print('Ready. ' + ('Type a task and press Enter.' if a.typed else 'Say: "OpenView, open the text editor' + ('."' if getattr(brain, "none", False) else ' and write hello."'))
           + f' Stop: say "stop", press the Stop button{f" or {stop_key}" if stop_key and not a.no_shortcut else ""}, or move the mouse. Ctrl+C quits.', flush=True)
     phone = start_phone(s, backend, o, screen=not a.phone_no_screen, stt_name=a.stt) if a.phone else None
     rec = start_recorder(recorder, backend, s.overlay, lambda: hidden_boxes(backend, s.agent, before)) if recorder else None
@@ -405,6 +469,7 @@ def cmd_start(a):
         if rec is not None:
             rec.finish()
         echo.close()                   # a module loaded for this session goes again
+        atexit.unregister(echo.close)
         atexit.unregister(backend.stop)
         backend.stop()
         # Nothing may keep an OpenView alive without its island: if a stuck thread holds the exit, leave anyway.
@@ -419,20 +484,31 @@ def cmd_mcp(a):
 
 
 def cmd_rewind(a):
-    from .rewind import DATA, Rewind
-    store = DATA / "rewind"
+    from .osp import shown
+    from .rewind import DATA, FIRST, Rewind, _runs
     if not a.session:
-        for d in sorted(store.glob("*/snapshots.json"))[-a.n:]:
-            rw = Rewind.load(d.parent.name)
-            print(f"{d.parent.name}  {len(rw.snaps)} snapshot(s), {len(rw.changes(0))} change(s) since its start")
+        for r in reversed([r for r in _runs(DATA / "rewind") if not r["dir"].name.startswith(FIRST)][:a.n]):
+            name = r["dir"].name
+            try:
+                rw = Rewind.load(name)
+                print(f"{name}  {len(rw.snaps)} snapshot(s), {len(rw.changes(0))} change(s) since its start")
+            except OSError as e:
+                print(f"{name}  cannot be used: {e}")
         return 0
-    rw = Rewind.load(a.session)
-    ch = rw.changes(a.snapshot)
+    try:
+        rw = Rewind.load(a.session)
+        ch = rw.changes(a.snapshot)
+    except OSError as e:
+        print(e if getattr(e, "filename", None) is None else f"There is no restore point {a.session!r}. openview rewind lists them.")
+        return 1
+    if a.session.startswith(FIRST):
+        print("This copy was made when OpenView started. It belongs to no task, so there is nothing to undo with it.")
+        return 1
     if not ch:
         print("No differences between now and that snapshot.")
         return 0
     for c in ch:
-        print(f"{c['change']:9s} {c['root']}/{c['path']}")
+        print(f"{c['change']:9s} {c['root']}/{shown(c['path'])}")
     print("\nThis lists everything that differs NOW, including later changes you made yourself.")
     if not a.yes:
         try:
@@ -443,6 +519,54 @@ def cmd_rewind(a):
     for x in rw.restore(a.snapshot, a.path):
         print(x)
     return 0
+
+
+def cmd_changes(a):
+    """What a task changed in the user's files: a window, or --text for the terminal."""
+    from . import whatchanged as W
+    from .rewind import Rewind
+    done = W.tasks()
+    if a.list:
+        for t in done:
+            print(f"{t['session']}  {W.ago(t['t']):>22}  {t['goal'][:70]}")
+        return 0
+    if not a.text and not a.back and _can_show():
+        from .ui_changes import changes_window
+        return changes_window(a.session)
+    session = a.session or (done[0]["session"] if done else None)
+    if session is None:
+        print("No task has changed a file yet.")
+        return 0
+    try:
+        rw = Rewind.load(session)
+    except OSError:
+        print(f"There is no restore point {session!r} (they are kept for a week). openview changes --list shows them.")
+        return 1
+    try:
+        every = W.gather(rw)
+    except OSError as e:
+        print(e)
+        return 1
+    if a.back:
+        some = [c for c in every if a.back in (c.name, c.path, c.full)]
+        for x in [x for c in some for x in W.put_back(rw, c, every)] or [f"No change of this task is called {a.back!r}."]:
+            print(x)
+        return 0 if some else 1
+    print(W.tell(every) + ("\n\n" + W.as_text(every, colour=sys.stdout.isatty()) if every else ""))
+    return 0
+
+
+def _can_show() -> bool:
+    """Is there a screen, and the program library the windows need?"""
+    if WINDOWS or not (os.environ.get("WAYLAND_DISPLAY") or os.environ.get("DISPLAY")):
+        return False
+    try:
+        import gi
+        gi.require_version("Gtk", "4.0")
+        gi.require_version("Adw", "1")
+    except (ImportError, ValueError):
+        return False
+    return True
 
 
 def cmd_log(a):
@@ -654,7 +778,7 @@ def main(argv=None):
                          "echo cancellation on for this session), off (the microphone is muted while OpenView speaks)")
     st.add_argument("--no-voice", action="store_true", help="do not speak answers")
     st.add_argument("--mic", default=None, help="PipeWire source name, on Windows the name or number of the device (default: the system default)")
-    st.add_argument("--stt", default="base.en", help="Whisper model: base.en (fast) or small.en (more accurate, slower)")
+    st.add_argument("--stt", default="quick", help="speech to text: quick, or exact (fewer mistakes; 646 MB once, needs 1.5 GB of memory)")
     st.add_argument("--voice", default="af_heart", help="OpenView's voice: af_heart, af_bella, af_nicole, am_michael, am_fenrir, am_puck, bf_emma, bm_george")
     st.add_argument("--voice-speed", type=float, default=1.05, help="how fast it speaks, 0.7 to 1.5")
     st.add_argument("--mode", choices=["drive", "guide"], default="guide",
@@ -712,6 +836,12 @@ def main(argv=None):
     rw.add_argument("--yes", action="store_true")
     rw.add_argument("-n", type=int, default=10)
     rw.set_defaults(fn=cmd_rewind)
+    wc = sub.add_parser("changes", help="what the last task changed in your files, line by line, and put back single changes")
+    wc.add_argument("session", nargs="?", help="an earlier task (--list shows them)")
+    wc.add_argument("--text", action="store_true", help="in the terminal instead of a window")
+    wc.add_argument("--list", action="store_true", help="the last tasks that changed something")
+    wc.add_argument("--back", metavar="NAME", help="put back only this file or folder")
+    wc.set_defaults(fn=cmd_changes)
     lg = sub.add_parser("log", help="what OpenView saw and did")
     lg.add_argument("session", nargs="?")
     lg.add_argument("-n", type=int, default=10)

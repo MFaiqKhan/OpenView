@@ -13,7 +13,7 @@ The other questions OpenView asks a model (the done-check, "was this said to me?
 are short text questions; they go to the saved text services as before. Without one, they use the
 live model's text sibling on the same key.
 
-Speech stays on this computer (Whisper): no microphone audio goes into the live session.
+Speech stays on this computer (tandem/speech.py): no microphone audio goes into the live session.
 """
 from __future__ import annotations
 
@@ -110,6 +110,7 @@ class LiveBrain(DeepSeek):
     sees = True               # it sees the video; positions still come from ELEMENTS (aims False)
     check_steers = True
     live = True
+    hasty = False             # the stream shows it every change anyway
 
     def __init__(self, model: str | None = None, frames=None):
         try:
@@ -138,6 +139,9 @@ class LiveBrain(DeepSeek):
         self._handle = None
         self._pending = None                           # the function call the next step answers
         self._closing = threading.Event()
+
+    def ahead(self):
+        """The next step goes through the open session, not as a request of its own."""
 
     def notice(self) -> str:
         return (f"Live mode: while a task runs, the window in front is streamed as video (1 frame a second) to Google's "
@@ -348,5 +352,5 @@ def Brain_init(self):
     from .cloud import Brain
     Brain.__init__(self, model=TEXT_MODEL)
     self.url = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
-    self._key, self.who, self.other, self.plain, self.name = self._gkey, "Gemini", True, True, "gemini"
+    self._key, self.who, self.other, self.name, self.gemini = self._gkey, "Gemini", True, "gemini", True
     self._route, self._busy, self.routes, self.switches = {"name": "gemini"}, [], [], []

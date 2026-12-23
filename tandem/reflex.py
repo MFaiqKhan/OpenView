@@ -37,9 +37,6 @@ class Well:
     cols: int = COLS
     bg: np.ndarray = field(default_factory=lambda: np.zeros(3))
 
-    def cell_center(self, r, c):
-        return self.x0 + (c + 0.5) * self.cw, self.y0 + (r + 0.5) * self.ch
-
     def box(self):
         return (int(self.x0), int(self.y0), int(self.cols * self.cw), int(self.rows * self.ch))
 

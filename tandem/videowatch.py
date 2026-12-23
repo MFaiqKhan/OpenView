@@ -3,7 +3,7 @@
 The model sees one still picture per step, every few seconds, and hears nothing. That misses most of a
 video. Here OpenView does the watching on this computer, without a model call per second:
 
-  sound    the computer's own sound (the default speaker's monitor), 16 kHz mono, written to text by Whisper
+  sound    the computer's own sound (the default speaker's monitor), 16 kHz mono, written to text by the speech model (speech.py)
            with times. Linux (PipeWire/PulseAudio) only; on Windows the timeline has pictures only.
   pictures the window in front, as the model would see it (hidden windows painted over), looked at twice a
            second; a picture is kept when it differs from the last kept one (a new scene, a new slide)
@@ -147,14 +147,26 @@ class Sound:
         return np.concatenate(self.chunks) if self.chunks else np.zeros(0, np.float32)
 
 
+class _Whisper:
+    """For videos in other languages: TANDEM_VIDEO_STT=small (any Whisper model), needs the package faster-whisper."""
+
+    def __init__(self, name: str):
+        from faster_whisper import WhisperModel
+        self.model = WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=max(1, (os.cpu_count() or 4) // 2))
+
+    def hear(self, audio: np.ndarray, name: bool = False):
+        from .speech import Heard, Word
+        segs, _ = self.model.transcribe(audio, beam_size=1, temperature=0.0, condition_on_previous_text=False, vad_filter=True)
+        return Heard(words=[Word(w, 1.0, s.start) for s in segs if s.no_speech_prob < 0.8 for w in s.text.split()])
+
+
 def stt_model():
-    """Whisper for the sound (base.en unless TANDEM_VIDEO_STT names another, e.g. "small" for other languages)."""
+    """The speech model the microphone uses, or the Whisper model that TANDEM_VIDEO_STT names."""
     global _stt
     with _stt_lock:
         if _stt is None:
-            from faster_whisper import WhisperModel
-            _stt = WhisperModel(os.environ.get("TANDEM_VIDEO_STT", "base.en"), device="cpu", compute_type="int8",
-                                cpu_threads=max(1, (os.cpu_count() or 4) // 2))
+            from .speech import shared
+            _stt = _Whisper(os.environ["TANDEM_VIDEO_STT"]) if os.environ.get("TANDEM_VIDEO_STT") else shared()
         return _stt
 
 
@@ -162,9 +174,14 @@ def speech_lines(audio: np.ndarray, model=None) -> list[tuple[float, str]]:
     """(start second, words) for what was said."""
     if audio.size < RATE // 2 or float(np.sqrt(np.mean(audio * audio))) < QUIET_RMS:
         return []
-    m = model or stt_model()
-    segs, _ = m.transcribe(audio, beam_size=1, temperature=0.0, condition_on_previous_text=False, vad_filter=True)
-    return [(s.start, s.text.strip()) for s in segs if s.text.strip() and s.no_speech_prob < 0.8]
+    out, last = [], -9.0                    # a line for every sentence, and after every pause
+    for w in (model or stt_model()).hear(audio, name=False).words:
+        if out and not re.search(r"[.!?]$", out[-1][1]) and w.at - last < 1.6 and len(out[-1][1]) < 220:
+            out[-1] = (out[-1][0], f"{out[-1][1]} {w.text}")
+        else:
+            out.append((w.at, w.text))
+        last = w.at
+    return out
 
 
 def contact_sheet(kept: list[tuple[float, np.ndarray]], n: int = SHEET, width: int = 1280) -> np.ndarray | None:

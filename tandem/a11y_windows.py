@@ -88,6 +88,16 @@ class Node:
         except (TypeError, ValueError, OverflowError):
             return None
 
+    def gone(self) -> bool:
+        """Its window, or its part of the page, does not exist any more. (No answer in time says nothing.)"""
+        try:
+            self.el.GetCurrentPropertyValueEx(uia.RECTANGLE, True)
+        except comtypes.COMError as e:
+            return (e.hresult or 0) & 0xFFFFFFFF == 0x80040201      # UIA_E_ELEMENTNOTAVAILABLE
+        except (OSError, ValueError):
+            pass
+        return False
+
     def kind(self) -> str:
         return uia.CONTROL_TYPES.get(self.get(uia.CONTROL_TYPE), "")
 
@@ -119,10 +129,12 @@ class Node:
 
 
 class Control:
-    """A classic control read through its window handle, for programs that tell UI Automation nothing."""
+    """A classic control read through its window handle, for programs that tell UI Automation nothing. Like a Node, it keeps
+    what was read when it was listed, and asks again for `now`."""
 
     def __init__(self, hwnd: int):
         self.hwnd = hwnd
+        self.seen = {uia.RECTANGLE: w32.box_of(hwnd), uia.NAME: w32.control_text(hwnd) or ""}
 
     def handle(self) -> int:
         return self.hwnd
@@ -133,8 +145,21 @@ class Control:
     def parent(self):
         return None
 
+    def now(self, prop: int, default=None):
+        v = w32.control_text(self.hwnd) if prop == uia.NAME else None
+        return default if v is None else v
+
+    def text(self, prop: int) -> str:
+        return self.seen.get(prop) or ""
+
+    def gone(self) -> bool:
+        return not w32.user32.IsWindowVisible(self.hwnd)
+
     def box(self, now: bool = False):
-        return w32.box_of(self.hwnd)
+        if not now:
+            return self.seen[uia.RECTANGLE]
+        x, y, w, h = w32.box_of(self.hwnd)
+        return (x, y, w, h) if w32.user32.IsWindowVisible(self.hwnd) else (x, y, 0, 0)      # hidden, or its window is closed
 
 
 def _root(hwnd: int) -> Node | None:
@@ -384,7 +409,7 @@ def now_at(el: Element) -> str:
         last = now
         time.sleep(0.04)                   # still moving: wait until it rests
     if not now:
-        return ""                          # it does not tell
+        return "it is no longer on the screen" if n.gone() else ""      # "": it does not tell
     if was[2] > 1 and was[3] > 1 and (now[2] <= 1 or now[3] <= 1):
         return "it is no longer on the screen"
     name = n.now(uia.NAME, "")
@@ -438,7 +463,7 @@ def read_value(el: Element) -> str | None:
 FILE_VIEWS = {"SHELLDLL_DefView", "DUIViewWndClassName", "DirectUIHWND", "ComboBoxEx32"}
 
 
-def file_dialog(pids: set[int] | None = None) -> dict | None:
+def file_dialog(pids: set[int] | None = None, fresh: bool = False) -> dict | None:
     """If an Open or Save window is showing: its title, its folder and the name of its file name field."""
     for h in w32.top_windows():
         if w32.class_of(h) != "#32770" or not w32.user32.IsWindowVisible(h) or (pids is not None and w32.pid_of(h) not in pids):
@@ -618,6 +643,11 @@ def link_url(el: Element) -> str:
     except Exception:  # noqa: BLE001
         return ""
     return v if isinstance(v, str) and re.match(r"https?://", v) else ""
+
+
+def is_busy(doc) -> bool:
+    """Not asked on Windows: pages are not read as a whole there yet (pages.py)."""
+    return False
 
 
 def links_in(el: Element, limit: int = 80) -> list[str]:

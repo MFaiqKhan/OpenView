@@ -139,7 +139,7 @@ try:
     threading.Thread(target=desk, daemon=True).start()
 
     prof = tmp / "chrome"
-    chrome = subprocess.Popen(["google-chrome-stable", "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={prof}",
+    chrome = subprocess.Popen(["google-chrome-stable", "--headless=new", "--disable-extensions", "--remote-debugging-port=0", f"--user-data-dir={prof}",
                                "--ignore-certificate-errors", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
                                f"--use-file-for-fake-audio-capture={tmp / 'mic.wav'}%noloop", "--autoplay-policy=no-user-gesture-required",
                                "--no-first-run", "--no-default-browser-check", "about:blank"],

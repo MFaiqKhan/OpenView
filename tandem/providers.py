@@ -6,18 +6,20 @@ but nobody has tried them with a real key yet, and the app says so.
 """
 from __future__ import annotations
 
+import http.client
 import json
 import re
 import urllib.error
 import urllib.request
 
 from .cloud import CloudError, _NoRedirect, clean_url, save_extra, _name_ok
+from .wire import still_wanted
 
 # id -> label, address, kind, where to get a key, tested with real tasks, models suggested before the live list is read
 CATALOG: dict[str, dict] = {
     "anthropic": {"label": "Anthropic (Claude)", "url": "https://api.anthropic.com", "kind": "anthropic",
                   "key_from": "sign in once with `ant auth login`, or paste an API key from the Claude Console",
-                  "suggest": ["claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"], "tested": False},
+                  "suggest": ["claude-opus-5-6", "claude-sonnet-5-6", "claude-haiku-5-5"], "tested": False},
     "openai": {"label": "OpenAI", "url": "https://api.openai.com/v1", "kind": "openai",
                "key_from": "platform.openai.com, API keys", "tested": False},
     "gemini": {"label": "Google Gemini", "url": "https://generativelanguage.googleapis.com/v1beta/openai", "kind": "openai",
@@ -84,7 +86,17 @@ def claude_client(key: str | None, timeout: float = 90):
         import anthropic
     except ImportError:
         raise CloudError("Claude needs the anthropic package: pip install anthropic") from None
-    return anthropic.Anthropic(api_key=key, timeout=timeout, max_retries=2) if key else anthropic.Anthropic(timeout=timeout, max_retries=2)
+    more = {"api_key": key} if key else {}
+    try:         # the SDK closes a line after 5 s without a question, and a step takes about that long: keep it open for the next one
+        try:
+            from httpx2 import Limits
+        except ImportError:
+            from httpx import Limits
+        more["http_client"] = anthropic.DefaultHttpxClient(limits=Limits(max_connections=20, max_keepalive_connections=4, keepalive_expiry=55),
+                                                           event_hooks={"request": [lambda request: still_wanted()]})     # it tries again by itself
+    except (ImportError, AttributeError, TypeError):
+        pass     # another version of the SDK: its own way
+    return anthropic.Anthropic(**more, timeout=timeout, max_retries=2)
 
 
 def fetch_models(p: dict, key: str | None, url: str | None = None, timeout: float = 15) -> list[str]:
@@ -103,7 +115,7 @@ def fetch_models(p: dict, key: str | None, url: str | None = None, timeout: floa
             d = json.load(r)
     except urllib.error.HTTPError as e:
         raise CloudError(f"{base} answered {e.code} when asked for its models" + (" (the key was refused)" if e.code in (401, 403) else "")) from None
-    except (urllib.error.URLError, TimeoutError, ConnectionError, ValueError) as e:
+    except (urllib.error.URLError, TimeoutError, ConnectionError, ValueError, http.client.HTTPException) as e:      # the last one: a list that breaks off
         raise CloudError(f"could not reach {base} ({getattr(e, 'reason', e)})") from None
     rows = d.get("data", d.get("models", [])) if isinstance(d, dict) else d
     ids = [(r.get("id") or r.get("name") or "") if isinstance(r, dict) else str(r) for r in rows or []]

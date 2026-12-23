@@ -5,7 +5,6 @@ import re
 import threading
 import time
 
-from . import a11y
 from .draw import COLORS, MAX_MARKS, SHAPES
 from .safety import CONFIRM, Decision
 
@@ -99,7 +98,6 @@ class Teach:
     def _marks_of(self, act: dict) -> tuple[list[dict], list]:
         """The model's marks as drawings, and the elements they belong to. Unknown numbers are left out."""
         out, els = [], []
-        W, H = self.b.screen_size()
         for m in (act.get("marks") or [])[:MAX_MARKS]:
             if not isinstance(m, dict):
                 continue
@@ -111,7 +109,7 @@ class Teach:
             if el is not None:
                 d["box"] = list(el.box)
             elif isinstance(m.get("x"), int) and isinstance(m.get("y"), int) and (d["shape"] == "text" or not self._blind_guess(m, "x", "y")):
-                x, y = m["x"] * W / 1000, m["y"] * H / 1000
+                x, y = self._xy(m)
                 d.update({"at": [x, y]} if d["shape"] == "text" else {"box": [x - 30, y - 18, 60, 36]})
             elif d["shape"] != "text":
                 if m.get("id") is not None:

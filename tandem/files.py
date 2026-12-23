@@ -2,6 +2,7 @@
 Linux, Windows and macOS. Nothing here overwrites: a taken name is an error. Deleting means the trash."""
 from __future__ import annotations
 
+import errno
 import os
 import shutil
 import sys
@@ -29,11 +30,76 @@ def ending(name: str) -> str:
     return ""
 
 
+def _remove(path: str):
+    """A file or a folder of which a whole copy exists elsewhere, also where nobody may write in it (what comes from a disc or an archive)."""
+    def again(do, p, _):
+        for d in (os.path.dirname(p), p):
+            if not os.path.islink(d) and os.path.isdir(d):
+                os.chmod(d, 0o700)
+        shutil.rmtree(p) if os.path.isdir(p) and not os.path.islink(p) else os.unlink(p)
+    if os.path.isdir(path) and not os.path.islink(path):
+        shutil.rmtree(path, onexc=again)
+    else:
+        os.unlink(path)
+
+
+def relocate(src, dst):
+    """Move it, whole or not at all. Within a drive it only gets another name. To another drive it is copied under a hidden name, which
+    becomes the right one when everything is there: 23 December 2026, a full USB stick kept the first half of a backup under the name
+    of the good one. Never onto something else."""
+    src, dst = os.fspath(src), os.fspath(dst)
+    if os.path.lexists(dst):
+        raise FileExistsError(errno.EEXIST, "already exists", dst)
+    folder = os.path.isdir(src) and not os.path.islink(src)
+    if folder and os.path.join(os.path.realpath(dst), "").startswith(os.path.join(os.path.realpath(src), "")):
+        raise OSError(errno.EINVAL, "a folder cannot be moved into itself", dst)
+    mode = None
+    if folder and sys.platform != "win32" and not os.access(src, os.W_OK | os.X_OK):      # the system moves no folder that nobody may write in
+        mode = os.stat(src).st_mode & 0o7777
+        os.chmod(src, mode | 0o700)
+    here = src
+    try:
+        try:
+            os.rename(src, dst)
+            here = dst
+            return
+        except OSError as e:
+            if e.errno != errno.EXDEV and sys.platform != "win32" or isinstance(e, PermissionError):
+                raise
+        if not os.access(os.path.dirname(os.path.abspath(src)), os.W_OK):
+            raise PermissionError(errno.EACCES, "it cannot be taken away from where it is", src)
+        part = os.path.join(os.path.dirname(dst), f".openview-{os.getpid()}-{time.monotonic_ns() % 10 ** 9}.part")
+        try:
+            shutil.copytree(src, part, symlinks=True) if folder else shutil.copy2(src, part, follow_symlinks=False)
+            os.rename(part, dst)
+        except BaseException as e:
+            if os.path.lexists(part):
+                _remove(part)
+            if isinstance(e, shutil.Error):         # a list of every file; the first reason is enough
+                raise OSError(_first_errno(e), _first_reason(e), src) from None
+            raise
+        here = dst
+        _remove(src)
+    finally:
+        if mode is not None and os.path.isdir(here):
+            os.chmod(here, mode)
+
+
+def _first_reason(e: shutil.Error) -> str:
+    try:
+        return re.sub(r"^\[Errno \d+\] |: '.*$", "", str(e.args[0][0][2]))
+    except (LookupError, TypeError):
+        return "it could not be copied"
+
+
+def _first_errno(e: shutil.Error) -> int:
+    m = re.search(r"\[Errno (\d+)\]", str(e))
+    return int(m.group(1)) if m else errno.EIO
+
+
 def move(src: str, dst: str):
     """dst is the full new path."""
-    if os.path.lexists(dst):
-        raise FileExistsError(17, "already exists", dst)
-    shutil.move(src, dst)
+    relocate(src, dst)
 
 
 def copy(src: str, dst: str):
@@ -48,7 +114,8 @@ def copy(src: str, dst: str):
         else:
             shutil.copy2(src, dst, follow_symlinks=False)
     except BaseException:       # half a copy (a full disk) would look like a finished one; nothing stood there before
-        shutil.rmtree(dst, ignore_errors=True) if folder else Path(dst).unlink(missing_ok=True)
+        if os.path.lexists(dst):
+            _remove(dst)
         raise
 
 
@@ -59,6 +126,60 @@ def make_folder(path: str):
 def write_new(path: str, text: str, replace: bool = False):
     with open(path, "w" if replace else "x", encoding="utf-8", newline="") as f:
         f.write(text)
+
+
+class NotText(Exception):
+    """This file is not changed as text; the words say why."""
+
+
+def load_text(path: str, most: int = 2_000_000) -> tuple[str, str, str]:
+    """(text, encoding, line end) of a plain text file. What save_text needs to write it back the way it was."""
+    size = os.path.getsize(path)
+    if size > most:
+        raise NotText(f"it is too large for that ({size / 1e6:.0f} MB)")
+    with open(path, "rb") as f:
+        raw = f.read()
+    if b"\0" in raw:
+        raise NotText("it is not a plain text file")
+    for enc in ("utf-8-sig" if raw.startswith(b"\xef\xbb\xbf") else "utf-8", "cp1252"):
+        try:
+            text = raw.decode(enc)
+            break
+        except UnicodeDecodeError:
+            continue
+    else:
+        raise NotText("its letters are in an encoding that is not known here")
+    if "\r\n" in text and "\n" not in text.replace("\r\n", ""):
+        return text.replace("\r\n", "\n"), enc, "\r\n"
+    return text, enc, "\n"
+
+
+def save_text(path: str, text: str, enc: str = "utf-8", end: str = "\n"):
+    """All or nothing: with a full disk or a crash in the middle the old file is still there, whole."""
+    real = os.path.realpath(path)            # a link stays a link
+    if not os.access(real, os.W_OK):         # another file could take its place all the same: that is not for us to do
+        raise PermissionError(errno.EACCES, "the file is read-only", path)
+    data = (text.replace("\n", end) if end != "\n" else text).encode(enc)
+    new = f"{real}.{os.getpid()}.part"
+    try:
+        with open(new, "xb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        try:
+            shutil.copystat(real, new)       # who may read and run it
+            os.utime(new)
+        except OSError:
+            pass                             # a drive that knows no such rights
+        os.replace(new, real)
+    except OSError as e:
+        if os.path.exists(new):
+            os.unlink(new)
+        if e.errno not in (errno.EACCES, errno.EPERM, errno.ENAMETOOLONG, errno.EROFS):       # a full disk: the old file stays
+            raise
+        with open(real, "r+b") as f:         # a folder that allows no new file, or a program that holds this one open: then in its place
+            f.write(data)
+            f.truncate()
 
 
 def trash_dir() -> Path:
@@ -92,9 +213,9 @@ def _trash_xdg(path: str):
             n += 1
             name = f"{stem} ({n}){ext}"
     with os.fdopen(fd, "w") as f:
-        f.write(f"[Trash Info]\nPath={quote(os.path.abspath(path))}\nDeletionDate={time.strftime('%Y-%m-%dT%H:%M:%S')}\n")
+        f.write(f"[Trash Info]\nPath={quote(os.fsencode(os.path.abspath(path)))}\nDeletionDate={time.strftime('%Y-%m-%dT%H:%M:%S')}\n")
     try:
-        shutil.move(path, files / name)
+        relocate(path, files / name)
     except OSError:
         os.unlink(info / (name + ".trashinfo"))
         raise
@@ -106,7 +227,7 @@ def untrash(spot: str, path: str):
     if os.path.lexists(path):
         raise FileExistsError(17, "there is a new file with this name", path)
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    shutil.move(spot, path)
+    relocate(spot, path)
     note = Path(spot).parent.parent / "info" / (os.path.basename(spot) + ".trashinfo")
     if note.is_file():
         note.unlink()
@@ -119,7 +240,7 @@ def _trash_mac(path: str):  # not tested: written from Apple's documentation of 
     while os.path.lexists(top / name):
         n += 1
         name = f"{stem} {n}{ext}"
-    shutil.move(path, top / name)
+    relocate(path, top / name)
     return str(top / name)
 
 

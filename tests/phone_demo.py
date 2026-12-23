@@ -77,6 +77,8 @@ subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-t", "0.6", "-i",
 class Script:
     model = "script"
 
+    series = True             # like a strong model: it changes a file by its path
+
     def __init__(self):
         self.goals = []
 
@@ -99,6 +101,11 @@ class Script:
             return {"action": "done", "summary": "Put old report.txt in the trash."}, 0.0, ""
         if "count" in goal:
             return {"action": "wait", "seconds": 2}, 0.0, ""
+        if "raise" in goal:
+            if self.steps <= 2:
+                return [{"action": "edit_text", "path": "~/Documents/budget.txt", "old": "food: 300", "new": "food: 450"},
+                        {"action": "make_folder", "path": "~/Documents/Receipts"}][self.steps - 1], 0.0, ""
+            return {"action": "done", "summary": "The food budget is 450 now."}, 0.0, ""
         return {"action": "done", "summary": "Hello from your computer."}, 0.0, ""
 
     def judge(self, words, action):
@@ -150,7 +157,7 @@ try:
     step('session and phone link up')
     # the phone
     prof = tmp / "chrome"
-    chrome = subprocess.Popen(["google-chrome-stable", "--headless=new", "--remote-debugging-port=0", f"--user-data-dir={prof}",
+    chrome = subprocess.Popen(["google-chrome-stable", "--headless=new", "--disable-extensions", "--remote-debugging-port=0", f"--user-data-dir={prof}",
                                "--ignore-certificate-errors", "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",
                                f"--use-file-for-fake-audio-capture={tmp / 'mic.wav'}%noloop", "--autoplay-policy=no-user-gesture-required",
                                "--no-first-run", "--no-default-browser-check", "about:blank"],
@@ -225,6 +232,29 @@ try:
            "document.getElementById('form').requestSubmit()}")
     check("a typed task from the phone", wait(lambda: "hello from your computer" in (tab.js(
         "[...document.querySelectorAll('.msg.openview')].map(e => e.textContent).join(' ')") or "").lower(), 30))
+
+    # what a task changed: every line of it, and one file put back
+    budget = docs / "budget.txt"
+    budget.write_text("rent: 900\nfood: 300\n<b>gym</b>: 40\n")
+    tab.js("{const t = document.getElementById('text'); t.value = 'raise the food budget to 450 and make the folder Receipts'; t.dispatchEvent(new Event('input'));"
+           "document.getElementById('form').requestSubmit()}")
+    wait(lambda: "450" in budget.read_text() and not s.running(), 30)
+    chip = lambda: tab.js("(c => c.classList.contains('on') ? c.textContent : '')(document.getElementById('seech'))") or ""  # noqa: E731
+    check("the phone says how many files changed", wait(lambda: "2 changes" in chip(), 15), repr(chip()))
+    tab.shot("phone-5-changed.png")
+    tab.js("document.getElementById('seech').click()")
+    listed = lambda: tab.js("document.getElementById('wc').classList.contains('on') ? document.getElementById('wclist').innerText : ''") or ""  # noqa: E731
+    check("and shows them line by line", wait(lambda: "450" in listed(), 15) and "Receipts" in listed()
+          and tab.js("document.querySelector('#wclist del').textContent + '>' + document.querySelector('#wclist ins').textContent") in ("300>450", "food: 300>food: 450", "3>4"), repr(listed()))
+    check("what stands in a file is only shown as text", tab.js("document.querySelectorAll('#wclist b').length") == 2)       # the two names; <b>gym</b> stays letters
+    time.sleep(0.6)
+    tab.shot("phone-6-lines.png")
+    tab.js("[...document.querySelectorAll('#wclist button')].find(b => b.getAttribute('aria-label') === 'Put back budget.txt').click()")
+    check("'Put back' on the phone puts one file back", wait(lambda: "food: 300" in budget.read_text(), 15) and (docs / "Receipts").is_dir(), repr(budget.read_text()))
+    check("and says so", wait(lambda: "Put back ✓" in listed(), 10))
+    time.sleep(0.4)
+    tab.shot("phone-7-put-back.png")
+    tab.js("document.getElementById('wcclose').click()")
 
     # stop from the phone
     tab.js("{const t = document.getElementById('text'); t.value = 'count to a hundred slowly'; t.dispatchEvent(new Event('input'));"

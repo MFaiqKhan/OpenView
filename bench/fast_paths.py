@@ -5,7 +5,7 @@
 
 Writes eval/results/bench-fast-paths.json and .md.
 
-1. Talking over OpenView. A real listener (Silero VAD, Whisper base.en on the CPU) gets, in real time, what a
+1. Talking over OpenView. A real listener (with the app's own speech model) gets, in real time, what a
    microphone would: OpenView's own 8-second answer (Kokoro voice) as the echo the canceller leaves, at a chosen level,
    and 2 s into it a person saying "Stop." or "No, the other one." (other Kokoro voices). A task runs meanwhile. Measured:
    from the end of the person's words to the moment the task stops (or OpenView goes quiet). "Before" is the mute
@@ -56,8 +56,8 @@ def voice_part():
     words = ["Stop.", "No, the other one."]
     wavs = speak([("af_heart", said)] + [(v, w) for v in people for w in words], Path.home() / ".cache/tandem-bench/voice")
     own = wavs["af_heart", said]
-    from faster_whisper import WhisperModel
-    stt = WhisperModel("base.en", device="cpu", compute_type="int8", cpu_threads=4)
+    from tandem.speech import shared
+    stt = shared("quick")
 
     class Mic(QueueMic):
         def put(self, x): self.q.put(x)

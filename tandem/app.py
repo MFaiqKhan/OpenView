@@ -9,8 +9,10 @@ typed in a terminal and never shown.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import os
+import re
 import shutil
 import tempfile
 import threading
@@ -45,9 +47,9 @@ DEFAULTS = {
     "phone_screen": True,         # the phone may see the screen (windows hidden from the model stay hidden)
     "voice": "af_heart",          # OpenView's voice (Kokoro, on this computer)
     "voice_speed": 1.05,
-    "listening": "base.en",       # base.en: quick; small.en: hears better, a little slower
+    "listening": "quick",         # quick, or exact: hears better, but needs 1.5 GB of memory (speech.py)
     "welcomed": False,            # the welcome window was gone through once
-    "island_theme": "dark",      # the island's look: light (frosted white) or dark
+    "island_theme": "auto",      # the island's look: light, dark, or auto (like the desktop)
     "memory_vault": "",           # an Obsidian vault (any folder) for long memory; "" = none
 }
 
@@ -56,17 +58,37 @@ ICON = (ICONS / "openview.svg").read_text(encoding="utf-8")
 ICON_SIZES = (16, 24, 32, 48, 64, 128, 256, 512)
 
 
+def kind_of(name: str | None) -> str:
+    """How it listens: "quick" or "exact"; settings from before 22 December 2026 name a Whisper model. It is here, not in speech.py,
+    because the island reads the settings, too, and speech.py brings numpy along."""
+    return name if name in ("quick", "exact") else "exact" if re.match(r"small|medium|large|turbo|distil", name or "") else "quick"
+
+
 def load() -> dict:
     try:
         saved = json.loads(SETTINGS.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         saved = {}
-    return {**DEFAULTS, **{k: v for k, v in saved.items() if k in DEFAULTS}}
+    return {**DEFAULTS, **{k: v for k, v in (saved.items() if isinstance(saved, dict) else ()) if k in DEFAULTS and _fits(k, v)}}
+
+
+def _fits(k: str, v) -> bool:
+    """A damaged or hand-made file: what makes no sense counts as the default, so a click on the icon always starts OpenView."""
+    if isinstance(DEFAULTS[k], bool):
+        return isinstance(v, bool)
+    if isinstance(DEFAULTS[k], float):
+        return isinstance(v, (int, float)) and not isinstance(v, bool) and 0.3 <= v <= 3
+    return isinstance(v, str)
 
 
 def save(s: dict):
     CONF.mkdir(parents=True, exist_ok=True)
-    SETTINGS.write_text(json.dumps({k: s.get(k, DEFAULTS[k]) for k in DEFAULTS}, indent=1), encoding="utf-8")
+    new = SETTINGS.with_suffix(f".{os.getpid()}.new")       # beside it, then in its place: a full disk leaves the old ones as they were
+    try:
+        new.write_text(json.dumps({k: s.get(k, DEFAULTS[k]) for k in DEFAULTS}, indent=1), encoding="utf-8")
+        os.replace(new, SETTINGS)
+    finally:
+        new.unlink(missing_ok=True)
     set_autostart(bool(s.get("start_at_login")))
 
 
@@ -98,8 +120,8 @@ def start_args(s: dict) -> list[str]:
         args += ["--voice", s["voice"]]
     if abs(float(s.get("voice_speed", 1.05)) - 1.05) > 1e-6:
         args += ["--voice-speed", str(s["voice_speed"])]
-    if s.get("listening", "base.en") != "base.en":
-        args += ["--stt", s["listening"]]
+    if kind_of(s.get("listening")) != "quick":
+        args += ["--stt", "exact"]
     if s.get("mouse_speed", "fast") in ("deliberate", "balanced"):
         args += ["--mouse-speed", s["mouse_speed"]]
     if s.get("echo_cancel", "auto") in ("load", "off"):
@@ -115,7 +137,11 @@ def start_args(s: dict) -> list[str]:
 
 # ---------- the app menu ----------
 def _exec(sub: str) -> str:
-    return f"{sys.executable} -m tandem.cli {sub}"
+    """The menu's command lines have rules of their own: a path with a space or a special character goes in quotes, a % is written twice."""
+    py = sys.executable.replace("%", "%%")
+    if re.search(r"""[^\w./:%@+=,-]""", py):
+        py = '"' + re.sub(r'(["`$\\])', r"\\\1", py).replace("\\", "\\\\") + '"'       # once for the command line, once more for the file
+    return f"{py} -m tandem.cli {sub}"
 
 
 def desktop_entry() -> str:
@@ -218,6 +244,17 @@ def running_pid() -> int | None:
         return -1                          # running, pid unknown
 
 
+def _named():
+    """This copy can be found from now on. A second click on the icon sends it SIGUSR1 ("show your island"); until there is an island
+    that has to do nothing. 22 December 2026: nobody handled it while OpenView was starting, and an unhandled SIGUSR1 ends a program:
+    two quick clicks on the icon, and nothing was running."""
+    import signal
+    if hasattr(signal, "SIGUSR1") and threading.current_thread() is threading.main_thread():
+        signal.signal(signal.SIGUSR1, signal.SIG_IGN)
+    with contextlib.suppress(OSError):       # a full disk
+        PID.write_text(str(os.getpid()))
+
+
 def claim_running():
     """For `openview start` from a terminal: take the same lock as the app, so that `openview quit` finds this copy and
     a second one does not start beside it. True: the app in this process holds it already. None: another copy runs.
@@ -231,7 +268,7 @@ def claim_running():
     except OSError:
         lock.close()
         return None
-    PID.write_text(str(os.getpid()))
+    _named()
     return lock
 
 
@@ -257,8 +294,8 @@ def quit_running(timeout: float = 15) -> str:
     return f"OpenView (process {pid}) did not end. End it with: kill -9 {pid}"
 
 
-def launch(sub: str = "app"):
-    subprocess.Popen([sys.executable, "-m", "tandem.cli", sub], cwd=ROOT, start_new_session=True,
+def launch(sub: str = "app", *more: str):
+    subprocess.Popen([sys.executable, "-m", "tandem.cli", sub, *more], cwd=ROOT, start_new_session=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -281,10 +318,33 @@ def restart(timeout: float = 15) -> bool:
 
 
 # ---------- what the icon runs ----------
+class _Log:
+    """The log as standard output. When its disk is full the lines are lost, not OpenView."""
+
+    def __init__(self, f):
+        self._f = f
+
+    def write(self, text: str) -> int:
+        with contextlib.suppress(OSError):
+            self._f.write(text)
+        return len(text)
+
+    def flush(self):
+        with contextlib.suppress(OSError):
+            self._f.flush()
+
+    def __getattr__(self, name):
+        return getattr(self._f, name)
+
+
 def run_app():
     """One copy at a time; without a terminal its messages go to a log, and problems to a notification."""
-    LOG.parent.mkdir(parents=True, exist_ok=True)
-    lock = open(LOG.parent / "app.lock", "w")
+    try:
+        LOG.parent.mkdir(parents=True, exist_ok=True)
+        lock = open(LOG.parent / "app.lock", "w")
+    except OSError as e:
+        notify(f"OpenView could not start: {e.strerror}: {LOG.parent}")
+        return 1
     try:
         _lock(lock)
     except OSError:
@@ -299,19 +359,22 @@ def run_app():
                 shown = True
             except OSError:
                 pass
-        notify("OpenView is already running. " + ("Its island is back at the top of the screen; ✕ closes it."
+        notify("OpenView is already running. " + ("Its island is at the top of the screen; ✕ closes it."
                if shown else "To close it: openview quit"))
         return 0
-    PID.write_text(str(os.getpid()))
+    _named()
     if not load().get("welcomed") and os.environ.get("DISPLAY", os.environ.get("WAYLAND_DISPLAY")):
         # first start: the welcome window, in its own process (it is GTK 4, the island GTK 3)
         if subprocess.run([sys.executable, "-m", "tandem.cli", "welcome"], cwd=ROOT).returncode != 0:
             return 0                       # closed without starting
     if not sys.stdout.isatty():
-        out = open(LOG, "a", buffering=1, encoding="utf-8")
+        try:
+            out = open(LOG, "a", buffering=1, encoding="utf-8")
+        except OSError:
+            out = open(os.devnull, "w", encoding="utf-8")
         os.dup2(out.fileno(), 1)
         os.dup2(out.fileno(), 2)
-        sys.stdout = sys.stderr = out
+        sys.stdout = sys.stderr = _Log(out)
     os.chdir(ROOT)
     s = load()
     print(f"--- openview app with {start_args(s)}", flush=True)
@@ -441,7 +504,7 @@ def settings_window_gtk3():
     voice = combo(list(VOICES.items()), s.get("voice", "af_heart"))
     speeds = [("0.9", "Slower"), ("1.05", "Normal"), ("1.2", "Faster"), ("1.35", "Fast")]
     vspeed = combo(speeds, min((v for v, _ in speeds), key=lambda v: abs(float(v) - float(s.get("voice_speed", 1.05)))))
-    listening = combo([("base.en", "Quick"), ("small.en", "Hears better (a little slower, 480 MB once)")], s.get("listening", "base.en"))
+    listening = combo([("quick", "Quick"), ("exact", "Hears better (646 MB once, needs 1.5 GB of memory)")], kind_of(s.get("listening")))
     test_voice = Gtk.Button(label="Hear it", halign=Gtk.Align.START)
     test_voice.connect("clicked", lambda *_: hear(voice.get_active_id(), float(vspeed.get_active_id())))
     browser = combo([("ask", "Ask me the first time"), ("mine", "Use my own browser (my logins and tabs)"),

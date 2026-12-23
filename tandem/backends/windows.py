@@ -16,7 +16,8 @@ from PIL import Image, ImageGrab
 
 from .. import a11y
 from .. import win32 as w32
-from .base import Backend, normalize_combo
+from .base import normalize_combo
+from .polled import Polled
 
 u32 = w32.user32
 ULONG_PTR = ctypes.c_size_t
@@ -48,18 +49,20 @@ BUTTONS = {"left": (0x2, 0x4), "right": (0x8, 0x10), "middle": (0x20, 0x40)}
 KEY_EXTENDED, KEY_UP, KEY_UNICODE = 0x1, 0x2, 0x4
 VK = {"backspace": 0x08, "tab": 0x09, "return": 0x0D, "enter": 0x0D, "shift": 0x10, "ctrl": 0x11, "control": 0x11, "alt": 0x12, "escape": 0x1B, "esc": 0x1B,
       "space": 0x20, "pageup": 0x21, "page_up": 0x21, "pagedown": 0x22, "page_down": 0x22, "end": 0x23, "home": 0x24, "left": 0x25, "up": 0x26,
-      "right": 0x27, "down": 0x28, "insert": 0x2D, "delete": 0x2E, "super": 0x5B, "meta": 0x5B, "menu": 0x5D, **{f"f{i}": 0x6F + i for i in range(1, 13)}}
+      "right": 0x27, "down": 0x28, "insert": 0x2D, "delete": 0x2E, "super": 0x5B, "meta": 0x5B, "menu": 0x5D,
+      "volumemute": 0xAD, "volumedown": 0xAE, "volumeup": 0xAF, "medianext": 0xB0, "mediaprevious": 0xB1, "playpause": 0xB3, **{f"f{i}": 0x6F + i for i in range(1, 13)}}
 OEM = {";": 0xBA, "=": 0xBB, ",": 0xBC, "-": 0xBD, ".": 0xBE, "/": 0xBF, "`": 0xC0, "[": 0xDB, "\\": 0xDC, "]": 0xDD, "'": 0xDE}     # on the American layout
-EXTENDED = {0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E, 0x5B, 0x5D}
+EXTENDED = {0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2D, 0x2E, 0x5B, 0x5D, 0xAD, 0xAE, 0xAF, 0xB0, 0xB1, 0xB3}
 NOT_WINDOWS = {"Progman", "WorkerW", "Shell_TrayWnd", "Shell_SecondaryTrayWnd", "NotifyIconOverflowWindow", "TopLevelWindowForOverflowXamlIsland",
                "XamlExplorerHostIslandWindow", "#32768", "#32769", "ComboLBox", "tooltips_class32", "IME", "MSCTFIME UI"}
 MENUS = {"#32768", "ComboLBox", "Xaml_WindowedPopupClass", "MozillaDropShadowWindowClass", "Chrome_WidgetWin_2"}
 
 
-class WindowsDesktop(Backend):
+class WindowsDesktop(Polled):
     name = "desktop"
 
     def __init__(self, frame_width: int = 1280, stop_shortcut: str | None = None, on_stop=None):
+        super().__init__()
         w32.be_dpi_aware()
         self.on_stop = on_stop or (lambda: None)
         self.frame_width = frame_width
@@ -79,6 +82,7 @@ class WindowsDesktop(Backend):
         return self
 
     def stop(self):
+        super().stop()
         if self._hook_id:
             u32.PostThreadMessageW(self._hook_id, 0x12, 0, 0)   # WM_QUIT
             self._hook_id = 0
@@ -116,15 +120,20 @@ class WindowsDesktop(Backend):
     def screen_size(self):
         return u32.GetSystemMetrics(0), u32.GetSystemMetrics(1)
 
+    def snap(self, box=None):
+        return np.asarray(ImageGrab.grab(box and (box[0], box[1], box[0] + box[2], box[1] + box[3]), include_layered_windows=True).convert("RGB"))
+
     def frame(self):
         try:
-            img = ImageGrab.grab(include_layered_windows=True)
-            if img.size != self.frame_size:
-                img = img.resize(self.frame_size, Image.BILINEAR, reducing_gap=2.0)
-            self._last = np.asarray(img.convert("RGB"))
+            self._full = self.look()
+            p = self._full[1]
+            if p.shape[1::-1] != self.frame_size:
+                p = np.asarray(Image.fromarray(p).resize(self.frame_size, Image.BILINEAR, reducing_gap=2.0))
+            self._last = p
         except OSError:   # the password screen, or a question of Windows itself: nothing may look at those
             if self._last is None:
                 self._last = np.zeros((self.frame_size[1], self.frame_size[0], 3), np.uint8)
+            self._full = None
         return self._last, time.time()
 
     def _describe(self, h: int, front: int) -> dict:
@@ -247,6 +256,20 @@ class WindowsDesktop(Backend):
                 return True
         return False
 
+    def close_window(self, wid) -> None:
+        """Ask a window to close, as its X button does. The program may ask about unsaved work first."""
+        u32.PostMessageW(wt.HWND(wid), 0x0010, 0, 0)
+
+    def window_op(self, op: str, wid=None):
+        if op == "close":
+            self.close_window(wid)
+        elif op == "desktop":
+            self.key("super+d")
+        elif op == "fullscreen":
+            self.key("f11")                  # Windows has no full screen of its own; browsers, folders and players take this key
+        else:
+            u32.ShowWindow(wt.HWND(wid), {"minimize": 6, "maximize": 3, "restore": 9}[op])
+
     def cursor(self):
         p = wt.POINT()
         u32.GetCursorPos(ctypes.byref(p))
@@ -282,8 +305,12 @@ class WindowsDesktop(Backend):
         self._send([self._mouse(BUTTONS[button][0 if down else 1])])
 
     def click(self, x, y, button="left", count=1, steps=1, duration=0.0, add=False):
-        self.move(x, y, steps, duration)
+        by, t0 = self.hurry, time.monotonic()
+        if not by:
+            self._echo(x, y)
+        self.move(*self.aim(x, y), steps, duration)
         time.sleep(0.02)
+        self._on_time(by)
         if add:
             self._key(VK["ctrl"], True)
         for _ in range(count):
@@ -293,6 +320,8 @@ class WindowsDesktop(Backend):
                 time.sleep(0.04)
         if add:
             self._key(VK["ctrl"], False)
+        if by:                           # only now: a picture is always one of the whole screen, and until it is done nothing else runs here. This click had to be on time
+            self._echo(x, y, self.way, t0)
 
     def scroll(self, x, y, dy: int):
         self.move(x, y)

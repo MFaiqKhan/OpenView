@@ -23,7 +23,7 @@ jobs:
       - name: offline tests
         shell: pwsh
         run: |
-          python -m pytest -q -rf tests/test_offline.py tests/test_mcp.py tests/test_local_tools.py tests/test_fast_paths.py tests/test_bug_hunt.py *> pytest.txt
+          python -m pytest -q -rf (Get-ChildItem tests/test_*.py).FullName *> pytest.txt
           $code = $LASTEXITCODE
           Get-Content pytest.txt -Tail 40
           Select-String -Path pytest.txt -Pattern '^(FAILED|ERROR) ' | ForEach-Object { "::error title=pytest::$($_.Line)" }

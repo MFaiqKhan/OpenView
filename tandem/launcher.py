@@ -87,7 +87,7 @@ class DesktopLauncher:
             prof.mkdir(parents=True, exist_ok=True)
             if fox:
                 (prof / "user.js").write_text(FIREFOX_PREFS)
-                argv += ["--profile", str(prof), "--new-window"]
+                argv += ["--profile", str(prof), *(["--new-window"] if len(args) < 2 else [])]      # several addresses get one new window by themselves, with a tab for each
                 args = args or ("about:blank",)
             else:
                 argv += [f"--user-data-dir={prof}-{'edge' if 'edge' in os.path.basename(argv[0]).lower() else 'chrome'}", *CHROME_FLAGS]
@@ -129,7 +129,8 @@ class DesktopLauncher:
 
     def __call__(self, app: str, *args: str, profile: str = "") -> subprocess.Popen:
         argv = self.argv(app, args, profile)
-        env = {k: v for k, v in os.environ.items() if k != "NO_AT_BRIDGE"}
+        # the last two belong to OpenView's own start from the menu; a program that got them would ask for the front with a used-up ticket
+        env = {k: v for k, v in os.environ.items() if k not in ("NO_AT_BRIDGE", "XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID")}
         env.update(QT_LINUX_ACCESSIBILITY_ALWAYS_ON="1", GNOME_ACCESSIBILITY="1", MOZ_ENABLE_WAYLAND="1")
         if osp.WINDOWS and (argv[0].startswith("shell:") or argv[0].lower().endswith(".lnk")):   # an entry of the Start menu
             for a in argv[1:] or argv[:1]:      # with a file: Windows opens it in the program it belongs to
@@ -158,4 +159,4 @@ def own_scope(argv: list[str]) -> list[str]:
         return argv     # no user systemd here (a walled test desktop, a container): start it as before
     name = "app-openview-" + "".join(c if c.isalnum() else "_" for c in Path(argv[0]).name)[:40] + f"-{os.getpid()}-{time.time_ns() % 10**9}"
     # --scope: systemd-run puts itself into the new scope and then becomes the program (same process id)
-    return ["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={name}", "--"] + argv
+    return ["systemd-run", "--user", "--scope", "--quiet", "--collect", f"--unit={name}", "--"] + [a.replace("$", "$$") for a in argv]        # systemd puts variables in: "costs $5.txt" became "costs .txt"

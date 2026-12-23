@@ -9,17 +9,17 @@ description = "OpenView: a voice agent that works your desktop (KDE Plasma on Wa
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "tandem/silero_vad.LICENSE.txt"]
 authors = [{ name = "Muhammad Faiq Khan" }]
 keywords = ["computer-use", "voice", "agent", "kde", "wayland", "windows", "accessibility", "local-llm"]
 # PyGObject, GStreamer, GTK 3 and gtk-layer-shell come from the distribution (see README)
 dependencies = ["numpy", "pillow", "comtypes>=1.4.8; sys_platform == 'win32'"]
 
 [project.optional-dependencies]
-voice = ["faster-whisper>=1.2", "sounddevice>=0.5; sys_platform == 'win32'"]
+voice = ["onnxruntime>=1.20", "sounddevice>=0.5; sys_platform == 'win32'"]     # onnxruntime also reads text in pictures
 phone = ["segno>=1.6", "cryptography>=42"]
-claude = ["anthropic>=0.80"]
-live = ["google-genai>=3.0"]     # only for --model live (the screen as a live video, Gemini Live)   # only for Claude models (Anthropic's own SDK)
+claude = ["anthropic>=0.80"]     # only for Claude models (Anthropic's own SDK)
+live = ["google-genai>=3.0"]     # only for --model live (the screen as a live video, Gemini Live)
 
 [project.scripts]
 openview = "tandem.cli:main"

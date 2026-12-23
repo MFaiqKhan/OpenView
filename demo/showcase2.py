@@ -372,7 +372,7 @@ def main():
         return 1
     cmd = [str(HERE / ".venv/bin/python"), "-m", "tandem.cli", "start", *([] if a.voice else ["--typed"]),
            *(["--my-browser"] if a.my_browser else ["--separate-browser"]), "--trust-my-words", "--mode", "drive", "--protect", str(SHOW), *[x for f in a.also_protect for x in ("--protect", f)], "--model", "cloud", "--service", a.service,
-           "--record", str(out), *(["--mic", VMIC_SOURCE, "--stt", "small.en"] if a.voice else [])]
+           "--record", str(out), *(["--mic", VMIC_SOURCE, "--stt", "exact"] if a.voice else [])]
     print("running:", " ".join(cmd), flush=True)
     proc = subprocess.Popen(cmd, cwd=HERE, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True, bufsize=1)
