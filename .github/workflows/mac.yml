@@ -22,7 +22,7 @@ jobs:
         include:
           - {what: desktop, on: macos-latest, branch: mac-results}
           - {what: offline, on: macos-15, branch: mac-results-tests}
-          - {what: app, on: macos-14, branch: mac-results-app}
+          - {what: app, on: macos-15, branch: mac-results-app}
     name: ${{ matrix.what }}
     runs-on: ${{ matrix.on }}
     env:

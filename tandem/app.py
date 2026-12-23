@@ -164,15 +164,19 @@ def _mac_app(home: Path | None = None) -> Path:
     if getattr(sys, "frozen", False):
         return next(p for p in Path(sys.executable).parents if p.suffix == ".app")
     top = (home or Path.home()) / "Applications" / "OpenView.app"
-    (top / "Contents/MacOS").mkdir(parents=True, exist_ok=True)
-    (top / "Contents/Resources").mkdir(exist_ok=True)
-    (top / "Contents/Info.plist").write_bytes(plistlib.dumps({
+    info = (plistlib.dumps({
         "CFBundleName": "OpenView", "CFBundleDisplayName": "OpenView", "CFBundleIdentifier": "org.tandem.OpenView", "CFBundlePackageType": "APPL",
         "CFBundleExecutable": "OpenView", "CFBundleIconFile": "openview", "CFBundleShortVersionString": "0.3.0", "LSUIElement": True,
         "NSMicrophoneUsageDescription": "OpenView listens for what you ask it to do. The words are worked out on this Mac.",
         "NSAppleEventsUsageDescription": "OpenView works in other programs for you."}))
-    run = top / "Contents/MacOS/OpenView"
-    run.write_text(f"#!/bin/bash\ncd {shlex.quote(str(ROOT))} && exec {shlex.quote(sys.executable)} -m tandem.cli app\n", encoding="utf-8")
+    run, start = top / "Contents/MacOS/OpenView", f"#!/bin/bash\ncd {shlex.quote(str(ROOT))} && exec {shlex.quote(sys.executable)} -m tandem.cli app\n"
+    with contextlib.suppress(OSError):
+        if run.read_text(encoding="utf-8") == start and (top / "Contents/Info.plist").read_bytes() == info:
+            return top                                      # macOS ties the permissions to the app as it is: do not touch it without a reason
+    (top / "Contents/MacOS").mkdir(parents=True, exist_ok=True)
+    (top / "Contents/Resources").mkdir(exist_ok=True)
+    (top / "Contents/Info.plist").write_bytes(info)
+    run.write_text(start, encoding="utf-8")
     run.chmod(0o755)
     with tempfile.TemporaryDirectory() as d:                # the picture in the Dock, in the sizes the system asks for
         s = Path(d) / "openview.iconset"
@@ -182,6 +186,8 @@ def _mac_app(home: Path | None = None) -> Path:
             shutil.copyfile(ICONS / f"openview-{2 * n}.png", s / f"icon_{n}x{n}@2x.png")
         with contextlib.suppress(OSError):
             subprocess.run(["iconutil", "-c", "icns", str(s), "-o", str(top / "Contents/Resources/openview.icns")], capture_output=True, timeout=60)
+    with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+        subprocess.run(["codesign", "--force", "--sign", "-", str(top)], capture_output=True, timeout=60)
     return top
 
 

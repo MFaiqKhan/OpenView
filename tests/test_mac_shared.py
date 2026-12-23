@@ -69,3 +69,35 @@ def test_the_command_that_starts_a_program():
 def test_what_is_never_run(line, what):
     from tandem.wipes import destroys
     assert destroys(line, "/Users/me") == what
+
+
+def test_the_small_app(tmp_path, monkeypatch):
+    from tandem import app
+    ran = []
+    monkeypatch.setattr(app.subprocess, "run", lambda cmd, **k: ran.append(cmd[0]))
+    top = app._mac_app(tmp_path)
+    info = plistlib.loads((top / "Contents/Info.plist").read_bytes())
+    start = top / "Contents/MacOS" / info["CFBundleExecutable"]
+    assert start.stat().st_mode & 0o111 and "tandem.cli app" in start.read_text() and info["NSMicrophoneUsageDescription"]
+    assert ran == ["iconutil", "codesign"]
+    assert app._mac_app(tmp_path) == top and len(ran) == 2          # unchanged: the permissions stay
+
+
+def test_start_at_login_on_a_mac(tmp_path, monkeypatch):
+    from tandem import app
+    monkeypatch.setattr(app, "MAC", True)
+    monkeypatch.setattr(app.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(app.subprocess, "run", lambda cmd, **k: None)
+    app.set_autostart(True)
+    f = tmp_path / "Library/LaunchAgents/org.tandem.OpenView.plist"
+    assert plistlib.loads(f.read_bytes())["ProgramArguments"][-1].endswith("Applications/OpenView.app")
+    app.set_autostart(False)
+    app.set_autostart(False)
+    assert not f.exists()
+
+
+def test_other_windows_of_the_packaged_app(monkeypatch):
+    from tandem import app
+    assert app.command("settings")[1:] == ["-m", "tandem.cli", "settings"]
+    monkeypatch.setattr(app.sys, "frozen", True, raising=False)
+    assert app.command("phone", "--window")[1:] == ["phone", "--window"]
