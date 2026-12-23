@@ -80,6 +80,10 @@ processor time while nothing happens. Larger fonts and the desktop's "more contr
 - **Coding agents (`openview mcp`).** One odd byte or broken line ended the server. Wrong arguments are named now. What one call typed is
   remembered in the next one.
 - **Clicks by number.** With the mouse pointer beside a button the wrong line could be taken for it (88 of 300 made-up lists, now 0).
+- **Your own browser.** The page you had open (a chat, a bank) was shown to the model as soon as a task needed the browser. Now it stays
+  hidden, unless the task is about that page or you name it. OpenView works in a new tab, and after a task your other tabs are yours again.
+- **A guessed home folder** (`file:///home/user/...`) is put right. Before, Chrome found nothing there and the page was opened again and again.
+- **Windows:** the island no longer changes its width every second while a timer runs.
 - **Undo on Windows.** Restore points did not recognise the copy made before, so every task copied all files again. A file in the
   recycle bin was listed under "What changed" as deleted. Found by running the offline tests with Windows Python (under Wine).
 - **Old output above an empty prompt** (`main -> install`) was taken for a command somebody had left there, and OpenView refused to type.

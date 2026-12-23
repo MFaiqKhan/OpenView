@@ -266,16 +266,17 @@ class IslandArt:
             right += [("undo", "Undo", c["button"], c["button_on"], c["button_text"]), ("changes", m.changes, c["button"], c["button_on"], c["button_text"])]
         wide_of = lambda s, side=12: self.tw(f[13, 600], s) + 2 * side * z           # noqa: E731
         clock = m.clock(now)
+        clock_w = self.tw(bold, "".join("0" if ch.isdigit() else ch for ch in clock)) if clock else 0          # always the same room: in Windows' font a 1 is narrower, and the island would change its width every second
         room = WIDE * z - (2 * pad + 28 * z) - sum(wide_of(b[1]) + pad for b in right) - (self.tw(bold, "00:00") + pad if clock else 0) - pad - 6 * z
         lines = [] if m.rest or ask or not m.words else self.two(bold, m.words, room)
         if (key := tuple(lines)) != self.words:
             self.words, self.words_at = key, now
         lh, bh, sh = round(19 * z), round(18 * z), round(16 * z)
-        q = self.wrap(bold, ask["question"], WIDE * z - (2 * pad + 28 * z) - pad - (wide_of("Stop") + pad if m.busy else 0) - (self.tw(bold, clock) + pad if clock else 0), 4) if ask else []
+        q = self.wrap(bold, ask["question"], WIDE * z - (2 * pad + 28 * z) - pad - (wide_of("Stop") + pad if m.busy else 0) - (clock_w + pad if clock else 0), 4) if ask else []
         why = self.wrap(body, ask["reason"], WIDE * z - 2 * pad - 36 * z, 12) if ask and ask["reason"] else []
         info = m.info() if m.open and not ask else ""
         # how wide, how high
-        want = 2 * pad + 28 * z + sum(wide_of(b[1]) + pad for b in right) + (self.tw(bold, clock) + pad if clock else 0)
+        want = 2 * pad + 28 * z + sum(wide_of(b[1]) + pad for b in right) + (clock_w + pad if clock else 0)
         if lines:
             want += max(self.tw(bold, s) for s in lines) + pad + 6 * z
         if info:
@@ -353,7 +354,7 @@ class IslandArt:
             bx -= bw + pad
         if clock:
             texts.append((bx, cy, clock, bold, c["text"], "rm", 1.0))
-            bx -= self.tw(bold, clock) + pad
+            bx -= clock_w + pad
         left, fresh = x + pad + 36 * z, 1.0 if still else min(1.0, (now - self.words_at) / 0.10)
         for i, s in enumerate(lines or q):
             texts.append((left, cy + (i - (len(lines or q) - 1) / 2) * lh, s, bold, c["text"], "lm", 1.0 if ask else fresh))

@@ -179,6 +179,17 @@ class Drawing(unittest.TestCase):
             for (a, p), (b, q) in itertools.combinations(boxes.items(), 2):
                 self.assertTrue(p[0] + p[2] <= q[0] or q[0] + q[2] <= p[0] or p[1] + p[3] <= q[1] or q[1] + q[3] <= p[1], (name, a, b))
 
+    def test_a_running_clock_does_not_change_the_width(self):
+        """In Segoe UI a 1 is narrower than a 0."""
+        plain = IslandArt.tw
+        IslandArt.tw = lambda self, f, s: plain(self, f, s) - 3 * self.z * s.count("1")
+        self.addCleanup(setattr, IslandArt, "tw", plain)
+        now = time.time()
+        m, a = Shown(), IslandArt(1.0)
+        m.handle({"busy": True, "timer": {"until": now + 75, "total": 100}, "state": "acting", "text": "Playing"}, now)
+        a.frame(m, now=now)
+        self.assertEqual(len({a.frame(m, now=now + 1 + i / 2)[1]["size"][0] for i in range(40)}), 1)
+
     def test_it_is_never_wider_than_allowed_and_solid_inside(self):
         for name, z, _m, pic, _lay in self.shots():
             H, W = pic.shape[:2]

@@ -2202,6 +2202,7 @@ class OwnBrowserTest(unittest.TestCase):
 
         class Launch:
             my_browser, own_windows, blind, restore, started = None, set(), False, False, []
+            fixed_access = True          # its processes are made up: nothing is to be ended and started again
             def tandems(self, pid): return False
             def ours(self, pid): return bool(self.my_browser)
             def __call__(self, app, *args, profile=""): self.started.append((app, *args)); raise ValueError("stop")
@@ -2224,6 +2225,43 @@ class OwnBrowserTest(unittest.TestCase):
         a2 = Agent(b, FakeBrain([]), home=TMP, launcher=launch, options=Options(speed="fast"), on_confirm=lambda d, act: asked.append(1))
         a2.run("open a new chrome tab")
         self.assertEqual(asked, ["own-browser"])                       # asked once
+
+    def test_the_page_that_was_open_is_not_shown(self):
+        """23 December 2026, on the user's desktop: "find ... on Wikipedia", and their open WhatsApp went to the model first."""
+        def desk(goal, script, own=()):
+            a, b, brain, launch, asked = self.desk(True, [el(1, "label", "secret words of a chat", win="WhatsApp - Google Chrome", app="google-chrome")])
+            for w in b.wins:
+                if w["id"] == 2: w["title"] = "WhatsApp - Google Chrome"
+            launch.my_browser = True
+            launch.own_windows = set(own)
+            brain.script = script
+            a.run(goal)
+            return b, brain, launch
+        go = {"action": "open_app", "app": "chrome", "text": "https://en.wikipedia.org"}
+        b, brain, launch = desk("find the tallest building on Wikipedia, open the page in the browser", [go])
+        self.assertNotIn("secret", brain.seen[0])
+        self.assertNotIn("WhatsApp", brain.seen[0])
+        self.assertIn("ctrl+t", [x[1] for x in b.did])
+        self.assertIn(2, launch.own_windows)                            # its own tab stands there now
+        self.assertEqual(launch.left_open, {2: "X - Google Chrome"})
+        b, brain, launch = desk("have a look around for cheap flights in the browser", [{"action": "open_app", "app": "chrome"}], own=[2])      # shared in an earlier task, but the user went on since
+        self.assertNotIn("secret", brain.seen[0])
+        self.assertIn("ctrl+t", [x[1] for x in b.did])
+        from tandem.own_browser import about_this_page as about
+        chat = "WhatsApp - Google Chrome"
+        for goal in ("reply to this message in the browser", "scroll down", "what tabs are open in chrome", "write hello to Ali on WhatsApp in my browser", "in my current tab go to twitter", "read the chat I have open"):
+            self.assertTrue(about(goal, chat), goal)
+        for goal in ("open chrome and search for flights", "open google in the browser", "open a new chrome tab", "find it on Wikipedia, open the page in the browser", "check my email in chrome"):
+            self.assertFalse(about(goal, chat), goal)
+
+    def test_a_guessed_home_folder_means_the_users(self):
+        """The model wrote file:///home/user/..., Chrome found nothing there, and it opened the same address three times."""
+        a, *_ = self.desk(True)
+        with mock.patch.object(osp, "WINDOWS", False):
+            for p in ("file:///home/nobody-here/OpenView-test/a.html", "/home/nobody-here/OpenView-test/a.html", "/Users/nobody-here/OpenView-test/a.html"):
+                self.assertEqual(a._own_home(p), "~/OpenView-test/a.html", p)
+        for p in ("https://x.example/home/user/a", "file:///etc/hosts", "~/a.txt", "file://" + a.home + "/a.html"):
+            self.assertEqual(a._own_home(p), p)
 
     def test_no_means_a_separate_browser_and_nothing_is_shown(self):
         a, b, brain, launch, asked = self.desk(False)

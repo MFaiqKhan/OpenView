@@ -6,6 +6,7 @@ with the keyboard. It never types or clicks blindly.
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import re
 import subprocess
@@ -23,8 +24,13 @@ OPEN_TAB = re.compile(r"\b(current|currently open|this|same|existing|active|my|(
                       r"|\btab\b.{0,25}\b(already|currently|is|i have|i've|i had)\s+(already\s+|currently\s+)?open(ed)?\b"
                       r"|\b(open(ed)?|is)\s+in\s+(the|a|my|that|one)\s+(\w+\s+)?tab\b"          # "my twitter opened in the tab"
                       r"|\b(that|which|i)\s+(is|i\s+have|have|had)?\s*(already\s+)?open(ed)?\b(?!\s+(a|an|the|new)\b)", re.I)
+# the page that is open now is what the task is about ("reply to this post", "scroll down", "what does it say here")
+THIS_PAGE = re.compile(r"\b(this|that|these|current|same|(already|currently) open|opened)\s+(\w+\s+){0,3}(page|site|website|video|article|post|thread|chat|form|e?mail|message|conversation|song|"
+                       r"picture|photo|window|table|list|result|link|button)s?\b|\b(right )?here\b|\bon (my|the) screen\b|\bi('m| am|'ve| have)( got)? (looking|reading|watching|open)\b"
+                       r"|\b(what|which|how many|all|close|list|my)\b.{0,20}\btabs?\b|^\W*(please\s+)?(scroll|click|press|reply|go back|reload|refresh|zoom|pause|close|mute|unmute)\b", re.I)
+NO_TITLE = {"google", "chrome", "chromium", "firefox", "mozilla", "microsoft", "edge", "with", "from", "your", "this", "that", "page", "home", "tab"}
 HOST = re.compile(r"^(www\.)?[\w-]+(\.[\w-]+)*\.[a-z]{2,}(:\d+)?([/?#]\S*)?$", re.I)
-WHY = "you are logged in there, and the model can then read the open page and the tab names. Cancel = a separate, empty browser"
+WHY = "you are logged in there, and the model can then read the pages it opens there and the tab names. Cancel = a separate, empty browser"
 BLIND = ("This window cannot be read: the browser was started without it. Here you can only open pages. "
          "If GOAL is only to open a page, reply done now. If it needs more, reply ask: "
          "\"Please quit the browser completely and ask me to open it again, then I can read and click in it.\"")
@@ -121,6 +127,14 @@ def in_open_tab(text: str) -> bool:
     return bool(OPEN_TAB.search(text)) and not NEW_TAB.search(text)
 
 
+def about_this_page(text: str, title: str) -> bool:
+    """Is the task about the page that is open now? Then the model has to see it. Otherwise it is nobody's business: it can be a bank or a chat."""
+    if in_open_tab(text) or THIS_PAGE.search(text) and not NEW_TAB.search(text):
+        return True
+    said = {w.lower() for w in re.findall(r"\w{4,}", re.sub(r"https?://\S+|~?/\S+", " ", text))}
+    return bool(said & {w.lower() for w in re.findall(r"\w{4,}", title)} - NO_TITLE)
+
+
 def address(arg: str) -> str:
     """What to type into the address bar."""
     if not arg or "://" in arg:
@@ -169,17 +183,39 @@ class OwnBrowser:
 
     def _adopt(self, w: dict) -> bool:
         """Bring this window of the user's browser to the front. From now on the model may see it."""
-        self.launcher.own_windows.add(w["id"])
-        if not w["active"] and not self.b.focus_window(w["title"], wid=w["id"]):
+        if not self._in_front(w):
             return False
+        self.launcher.own_windows.add(w["id"])
         return True
+
+    def _in_front(self, w: dict) -> bool:
+        return bool(w["active"] or self.b.focus_window(w["title"], wid=w["id"]))
 
     def _start_in_own(self):
         """The task is about the browser: begin with the window the user has on top."""
         kind = self._own_kind()
         wins = self._own_windows_of(kind)
-        if wins and not named_profile(self.ledger.text, profiles(kind)) and not self.teaching:
+        if wins and not named_profile(self.ledger.text, profiles(kind)) and not self.teaching and (not self._hides() or self._page_meant(wins[-1])):
             self._adopt(wins[-1])
+
+    def _page_meant(self, w: dict, text: str = "") -> bool:
+        left = getattr(self.launcher, "left_open", {})
+        return about_this_page(text or self.ledger.text, w["title"]) or left.get(w["id"]) == w["title"]
+
+    def _leave_own(self):
+        """The task is over: remember which page stands in the user's browser. If another one stands there at the next task, that one is the user's own again."""
+        own = getattr(self.launcher, "own_windows", None)
+        if own:
+            with contextlib.suppress(Exception):         # the program may be closing
+                self.launcher.left_open = {w["id"]: w["title"] for w in self.b.windows() if w["id"] in own}
+
+    def _forget_own(self, goal: str):
+        """A new task sees only what the last one left open, or what this task is about."""
+        own = getattr(self.launcher, "own_windows", None)
+        if own and self._hides():
+            for w in self._own_windows_of():
+                if w["id"] in own and not self._page_meant(w, goal):
+                    own.discard(w["id"])
 
     def _in_own_window(self) -> bool:
         return self._front_id() in getattr(self.launcher, "own_windows", ())
@@ -192,7 +228,8 @@ class OwnBrowser:
         """For the model, while the user's own browser is in use."""
         kind = self._own_kind()
         where = "in the tab that is open now" if in_open_tab(self.ledger.text) else "in a new tab"
-        return f'BROWSER: the user\'s own {NAMES[kind]}. open_app "{kind}" with a web address opens it {where}.' + (" " + BLIND if self._blind() else "")
+        private = "" if self._in_own_window() or not self._hides() else " The page the user has open there is private and not shown to you; open_app comes first."
+        return f'BROWSER: the user\'s own {NAMES[kind]}. open_app "{kind}" with a web address opens it {where}.{private}' + (" " + BLIND if self._blind() else "")
 
     def _open_own(self, app: str, arg: str) -> str:
         kind = self._own_kind(app)
@@ -214,15 +251,20 @@ class OwnBrowser:
                           "pages it had open are back, text typed into them but not sent is gone)")
                 self.restarted_browser = ""
             return self._own_result(f"opened {where}" + (f" with {url}" if url else ""))
-        if not self._adopt(wins[-1]):
+        own = self.launcher.own_windows
+        shown = not self._hides() or wins[-1]["id"] in own or self._page_meant(wins[-1])
+        if not (self._adopt(wins[-1]) if shown else self._in_front(wins[-1])):
             return f"error: the window of {name} did not come to the front"
-        if not url:
+        if not url and shown:
             return self._own_result(f"the user's own {name} is in front")
         wid, here = self._front_id(), in_open_tab(self.ledger.text)
         if wid != wins[-1]["id"]:
             return "NOT done: a different window came to the front. Look at the screen again"
         self.b.key("ctrl+l" if here else "ctrl+t")
         time.sleep(0.3 if here else 0.6)
+        if not url:                  # the page that was open is the user's own business; its tab is still there
+            own.add(wid)
+            return self._own_result(f"the user's own {name} is in front with a new empty tab; the tabs that were open are still there")
         if self._type(url) < len(url) or self._front_id() != wid:
             return "NOT finished: something came in between. Look at the screen again"
         self.b.key("Delete")   # the rest of an older address that the browser added by itself
@@ -232,6 +274,8 @@ class OwnBrowser:
         while time.time() - t0 < 8 and self._front_title() == before and not self.stop_event.is_set():
             time.sleep(0.1)
         time.sleep(0.6)
+        if self._front_id() == wid:
+            own.add(wid)             # only now: until here the user's own page stood there
         return self._own_result(f"opened {url} {'in the tab that was open' if here else 'in a new tab'} of the user's own {name}")
 
     def _restart_unreadable(self, kind: str, wins: list) -> bool:

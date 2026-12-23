@@ -35,7 +35,7 @@ from .sheets import WHOLE, Sheets, parse_ref
 from .office import Documents
 from . import files as fileops
 from .brain import tidy
-from .safety import ALLOW, BLOCK, CONFIRM, TERMINALS, THEIR_LINE, Decision, Gate, Ledger, asks_to_change, covered_without_judge, file_work_only, goal_implies, means_move, scan_screen
+from .safety import ALLOW, BLOCK, CONFIRM, TERMINALS, THEIR_LINE, Decision, Gate, Ledger, asks_to_change, covered_without_judge, local_address, file_work_only, goal_implies, means_move, scan_screen
 from .textedit import keeps_original
 
 DATA = osp.data_dir()
@@ -1118,9 +1118,15 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
 
     def _own_home(self, p: str) -> str:
         """/home/<someone>/Desktop/x, which is not this home folder: a small model guessed it. It means ~/Desktop/x."""
-        m = re.match(r"^(?:/home|/Users|[A-Za-z]:/Users)/[^/]+/((?:" + "|".join(FOLDERS) + r")(?:/.*)?)$", osp.slashes(p.strip()) if osp.WINDOWS else p.strip())
+        if p.strip().lower().startswith("file:"):        # file:///home/user/x.html: Chrome said "not found", and the model opened it again and again
+            full = local_address(p)
+            real = self._own_home(full)
+            return p if real == full else real
+        m = re.match(r"^(?:/home|/Users|[A-Za-z]:/Users)/([^/]+)/([^.].*)$", osp.slashes(p.strip()) if osp.WINDOWS else p.strip())
+        if m and not re.match(r"(?:" + "|".join(FOLDERS) + r")(?:/|$)", m.group(2)) and os.path.lexists(p.strip()[:-len(m.group(2))]):
+            m = None        # somebody else really has a home there
         if m and not osp.inside(osp.slashes(p.strip()), self.home) and not os.path.lexists(p.strip()):
-            return "~/" + m.group(1)
+            return "~/" + m.group(2)
         return p
 
     def _is_sidebar(self, el) -> bool:
@@ -2969,11 +2975,13 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                 self.on_warn(f"I cannot write to the memory vault, so I work without it this time: {e}")
 
     def run(self, goal: str, sid: str | None = None) -> dict:
+        self._forget_own(goal)
         self._tell_brain("ready")                # open the line to the model while the task is set up
         try:
             return self._task(goal, sid)
         finally:                                 # also after an error
             self._tell_brain("rest")
+            self._leave_own()
             self._forget()
 
     def _restore_ready(self, spoken: bool = True):
@@ -3225,7 +3233,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
             if a == "type" and COMBO.match(act.get("text", "")):   # before the gate: it must judge the key press
                 self._repairs.append({"typed": act["text"], "used": "pressed it as keys"})
                 a, act = "key", {"thought": act.get("thought", ""), "action": "key", "keys": act["text"]}
-            for k in ("path", "to", "files"):
+            for k in ("path", "to", "files", *(("text",) if a == "open_app" else ())):
                 if act.get(k):
                     act[k] = [self._own_home(str(x)) for x in act[k]] if isinstance(act[k], list) else self._own_home(str(act[k]))
             if a == "copy_files" and means_move(self.ledger.text) and not fileops.ending(os.path.basename(str(act.get("to") or "").rstrip("/"))):
