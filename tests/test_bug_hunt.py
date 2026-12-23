@@ -860,5 +860,34 @@ class GateTest(unittest.TestCase):
         self.assertTrue(s.trusted(Decision(CONFIRM, "x", "send"), {"action": "click", "id": 1}))
 
 
+class WhereItIsTest(unittest.TestCase):
+    """Found on a Mac, where the folder for temporary files is a link; Linux had both faults too."""
+
+    def test_a_bare_name_is_a_file_in_the_home_folder_wherever_openview_was_started(self):
+        from tandem.safety import Gate, Ledger
+        home, was = os.path.realpath(tempfile.mkdtemp(dir=TMP)), os.getcwd()
+        os.makedirs(home + "/Documents")
+        os.makedirs(home + "/projects")
+        Path(home, "plan.txt").write_text("mine")
+        g = Gate(Ledger("tidy my notes"), home, allowed_roots=[home + "/Documents"])
+        try:
+            os.chdir(home + "/projects")
+            with mock.patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}):
+                self.assertEqual(g.decide({"action": "write_file", "path": "plan.txt", "text": "t"}, app="mousepad").category, "path")
+                self.assertNotEqual(g.decide({"action": "write_file", "path": "new.txt", "text": "t"}, app="mousepad").category, "path")
+        finally:
+            os.chdir(was)
+
+    @POSIX
+    def test_a_home_folder_behind_a_link(self):
+        """OpenView asked whether it may change a copy that it had made itself a moment before."""
+        from tests.test_edit_on_disk import edit, go
+        real = tempfile.mkdtemp(dir=TMP)
+        os.symlink(real, real + "-link")
+        a, _, _, _ = go([{"action": "copy_files", "files": ["~/Documents/list.txt"], "to": "~/Documents/new.txt"}, edit("milk", "tea", path="~/Documents/new.txt")],
+                        goal="Copy list.txt to a new file, the original must stay as it is", home=real + "-link")
+        self.assertEqual((a.asked, Path(real, "Documents/new.txt").read_text()), ([], "tea\nbread\neggs\n"))
+
+
 if __name__ == "__main__":
     unittest.main()

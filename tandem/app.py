@@ -167,6 +167,7 @@ def _mac_app(home: Path | None = None) -> Path:
     info = (plistlib.dumps({
         "CFBundleName": "OpenView", "CFBundleDisplayName": "OpenView", "CFBundleIdentifier": "org.tandem.OpenView", "CFBundlePackageType": "APPL",
         "CFBundleExecutable": "OpenView", "CFBundleIconFile": "openview", "CFBundleShortVersionString": "0.3.0", "LSUIElement": True,
+        "LSArchitecturePriority": ["arm64", "x86_64"], "LSRequiresNativeExecution": True,      # it starts with a script, and for that macOS would want Rosetta
         "NSMicrophoneUsageDescription": "OpenView listens for what you ask it to do. The words are worked out on this Mac.",
         "NSAppleEventsUsageDescription": "OpenView works in other programs for you."}))
     run, start = top / "Contents/MacOS/OpenView", f"#!/bin/bash\ncd {shlex.quote(str(ROOT))} && exec {shlex.quote(sys.executable)} -m tandem.cli app\n"

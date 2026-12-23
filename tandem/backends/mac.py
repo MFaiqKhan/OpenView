@@ -61,6 +61,7 @@ def _wait(call, seconds: float = 10.0):
 class MacDesktop(Polled):
     name = "desktop"
     overlay_hidden = True
+    _busy = staticmethod(time.thread_time)       # the system makes the picture, OpenView only waits for it
 
     def __init__(self, frame_width: int = 1280, stop_shortcut: str | None = None, on_stop=None):
         super().__init__()

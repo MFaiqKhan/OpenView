@@ -212,12 +212,15 @@ class LineTest(unittest.TestCase):
         self.assertEqual(g.decide({**types("ls -la"), "effect": "deletes"}, app="konsole", window="w").kind, CONFIRM)       # another label still counts
 
 
+RUN = "spotlight" if sys.platform == "darwin" else "krunner"
+
+
 class LauncherTest(unittest.TestCase):
     """KRunner and its like start what is typed there."""
 
     @unittest.skipIf(sys.platform == "win32", "other launchers")
     def test_names_and_commands(self):
-        for app in ("krunner", "plasmashell", "gnome-shell", "rofi"):
+        for app in ("spotlight", "raycast") if sys.platform == "darwin" else ("krunner", "plasmashell", "gnome-shell", "rofi"):
             for text in ("text editor", "firefox", "wifi settings", "my holiday photos"):
                 for steps in ([types(text)], [types(text, False), {"action": "key", "keys": "Return"}]):
                     g = Gate(Ledger("open the text editor"), H, allowed_roots=[H])
@@ -231,14 +234,14 @@ class LauncherTest(unittest.TestCase):
     @unittest.skipIf(sys.platform == "win32", "other launchers")
     def test_the_question_shows_all_of_it(self):
         g = Gate(Ledger("open the text editor"), H, allowed_roots=[H])
-        g.decide(types("konsole -e ", False), app="krunner")
-        d = g.decide(types("make install"), app="krunner")
+        g.decide(types("konsole -e ", False), app=RUN)
+        d = g.decide(types("make install"), app=RUN)
         self.assertEqual((d.kind, d.line), (CONFIRM, "konsole -e make install"))
         g = Gate(Ledger("open the text editor"), H, allowed_roots=[H])
-        g.decide(types("konsole -e x", False), app="krunner")
-        g.decide({"action": "key", "keys": "Escape"}, app="krunner")
-        g.decide(types("text editor", False), app="krunner")
-        self.assertEqual(g.decide({"action": "key", "keys": "Return"}, app="krunner").kind, ALLOW)
+        g.decide(types("konsole -e x", False), app=RUN)
+        g.decide({"action": "key", "keys": "Escape"}, app=RUN)
+        g.decide(types("text editor", False), app=RUN)
+        self.assertEqual(g.decide({"action": "key", "keys": "Return"}, app=RUN).kind, ALLOW)
 
     @unittest.skipIf(sys.platform == "win32", "other launchers")
     def test_the_desktop_itself_is_no_launcher_for_return(self):

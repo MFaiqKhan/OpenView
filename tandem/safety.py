@@ -1650,7 +1650,7 @@ class Gate:
                     return Decision(CONFIRM, f"{os.path.basename(p.rstrip('/'))} holds keys or saved logins", "path")
         if a in ("move_files", "copy_files", "take_back", "make_folder", "rename_file", "save_as", "write_file"):
             outside = [p for x in [*(action.get("files") or []), action.get("path") or ""] if str(x).strip() for p in self._outside_path(str(x))]
-            if outside and a in ("save_as", "write_file", "make_folder") and all(_new_in_home(p) for p in outside):
+            if outside and a in ("save_as", "write_file", "make_folder") and all(_new_in_home(self._abs(local_address(p))) for p in outside):
                 outside = []       # a NEW file or folder in the user's home harms nothing: no question
             if outside:
                 return Decision(BLOCK if self.sandbox else CONFIRM, f"path outside the allowed folders: {outside[0]}", "path")

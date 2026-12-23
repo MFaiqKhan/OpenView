@@ -2958,7 +2958,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
             self.rewind.binned = self._binned        # undo takes it out of there again
         self._made: set[str] = set()          # text files OpenView wrote in this task: it may write them again
         self._copied: set[str] = set()        # and the copies it made
-        self.gate.made = lambda p: p in self._made or p in self._copied
+        self.gate.made = lambda p: any(os.path.realpath(x) == p for x in (*self._made, *self._copied))       # (the home folder may be a link)
         self._at_start = {os.path.normpath(osp.expand(f, self.home)) for f in list_files(self.home, self.allowed_roots, limit=3000)}
         self._file_dialog = None
         self._finish_want, self._finish_exact, self._finish_held = [], False, 0   # finish.py: the finished result, and how often Post was held back

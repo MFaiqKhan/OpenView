@@ -49,6 +49,7 @@ sent = []
 class Quiet(http.server.ThreadingHTTPServer):
     def server_bind(self):                    # the ordinary one looks up its own name on the network, and macOS then asks whether it may
         __import__("socketserver").TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 class Site(http.server.BaseHTTPRequestHandler):
@@ -352,13 +353,14 @@ def moving():
         t0, a, W, H = float(log.read_text().split()[0]), agent("buy the right one"), *b.screen_size()
         a._blind_guess = lambda *k: False
         w = next(w for w in b.windows() if "Shop window" in w["title"])["box"]
-        ox, oy, got = w[0], w[1] + w[3] - shop.H, []           # a Mac window has no frame at the sides
+        ox, oy, got, film = w[0], w[1] + w[3] - shop.H, [], []           # a Mac window has no frame at the sides
         for i in range(8):
             b.click(ox + 100, oy + 28)                     # an ordinary click on something that stands still: from it OpenView learns how long a click takes
             time.sleep(0.6)
             b.frame()
             a._front, a._still = a._front_id(), a._take_still()
             b.remember()
+            film.append(b.memory)
             t = time.time() - t0
             k = next(k for k in range(3 * i, 3 * i + 10) if 80 < shop.button(k % 10, t, speed)[0] < shop.W - 130 - 1.8 * speed)
             left, u, r, d = shop.button(k % 10, t, speed)
@@ -373,7 +375,7 @@ def moving():
             got.append("right" if new == [shop.NAMES[k % 10]] else f"{shop.NAMES[k % 10]}: hit {new}, {said[:120]}")
         b.remember(False)
         shot("moving")
-        print("   front", front(), "| lag", {k: [round(q, 3) for q in v] for k, v in b.echoes.items()})
+        print("   front", front(), "| lag", {k: [round(q, 3) for q in v] for k, v in b.echoes.items()}, "| pictures while it thought", [len(m.shots) for m in film if m])
         check("the button that was pointed at is hit although it slides away", got.count("right") >= 7 and not any("hit [" in g and "hit []" not in g for g in got), str(got))
     finally:
         p.kill()
@@ -513,7 +515,7 @@ def icon():
     top = os.path.abspath(finished) if finished else app._mac_app(BASE / "home")
     s = app.load()
     app.save({**s, "welcomed": True, "model": "none", "mode": "drive", "speak": False})
-    start = lambda: subprocess.run(["open", "--env", f"TANDEM_DATA={BASE / 'data'}", "--env", f"XDG_CONFIG_HOME={BASE / 'conf'}", str(top)], timeout=30)
+    start = lambda: subprocess.run(["open", "--env", f"TANDEM_DATA={BASE / 'data'}", "--env", f"XDG_CONFIG_HOME={BASE / 'conf'}", "--stdout", str(BASE / "app-out.txt"), "--stderr", str(BASE / "app-out.txt"), str(top)], timeout=30)
     start()
     if until(lambda: front() == "Welcome to OpenView" or app.LOG.exists() and "Ready." in app.LOG.read_text() or macos_asks() and False, 40) and front() == "Welcome to OpenView" or finished:
         check("a new Mac is asked for the permissions first", until(lambda: front() == "Welcome to OpenView", 40), front())
@@ -537,6 +539,15 @@ def icon():
     print("   its windows", [(w["kCGWindowOwnerName"], dict(w["kCGWindowBounds"])) for w in boxes])
     said = app.LOG.read_text() if app.LOG.exists() else ""
     check("it starts from its icon", bool(pid) and "Ready." in said, f"{pid} {said[-1500:]}")
+    if not pid:
+        print("   it said", (BASE / "app-out.txt").read_text()[-1500:] if (BASE / "app-out.txt").exists() else "nothing")
+        print("   macOS said", subprocess.run(["log", "show", "--last", "3m", "--style", "compact", "--predicate", 'eventMessage CONTAINS "org.tandem.OpenView" OR eventMessage CONTAINS "OpenView.app"'],
+                                              capture_output=True, text=True, timeout=60).stdout[-5000:])
+        r = subprocess.Popen([str(next((Path(top) / "Contents/MacOS").iterdir()))], env={**os.environ, "TANDEM_DATA": str(BASE / "data"), "XDG_CONFIG_HOME": str(BASE / "conf")},
+                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        time.sleep(8)
+        r.terminate()
+        print("   started by hand it says", r.communicate(timeout=10)[0][-2000:])
     print("   ", app.quit_running())
     check("and closes", app.running_pid() is None)
 

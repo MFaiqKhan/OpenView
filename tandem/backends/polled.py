@@ -35,6 +35,8 @@ class _Asked(Film):
 class Polled(Backend):
     """Needs snap(box): the pixels (RGB) of the screen now, or of the box (x, y, w, h) of it. OSError: nothing may look at it now."""
 
+    _busy = staticmethod(time.monotonic)       # what a picture costs is measured with this
+
     def __init__(self):
         self._eye, self._seen, self._full, self.echoes = threading.Lock(), None, None, {}
 
@@ -76,7 +78,7 @@ class Polled(Backend):
         from ..lead import shrink
         last = 0.0
         while self.memory is m:
-            t0 = time.monotonic()
+            t0, busy = time.monotonic(), self._busy()
             if t0 - m.begin > LONGEST:
                 self.memory = None              # what comes after this would be missing
                 return
@@ -88,8 +90,7 @@ class Polled(Backend):
             if ts > last:
                 last = ts
                 m.add(ts, lambda p=p: shrink(p))
-            cost = time.monotonic() - t0
-            time.sleep(max(EVERY - cost, cost * (1 / SHARE - 1)))
+            time.sleep(max(EVERY - (time.monotonic() - t0), (self._busy() - busy) * (1 / SHARE - 1)))
 
     def _echo(self, x, y, way=None, since=None):
         """The mouse goes to (x, y) now, or it went there at the time `since`: how long until the picture changes there? (backends/wayland.py)"""

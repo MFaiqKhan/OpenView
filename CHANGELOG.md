@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- A new file with a bare name ("plan.txt") was looked up in the folder OpenView was started from, not in your home folder. A file of
+  that name at home could then be overwritten without the question. Now the home folder counts.
+- With a home folder behind a link, OpenView asked again before it changed a copy that it had just made itself.
+
 ## 0.3.0 (23 December 2026)
 
 **Timers, reminders and "tell me when ..."** (23 December 2026)

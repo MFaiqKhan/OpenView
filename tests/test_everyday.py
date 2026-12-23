@@ -122,7 +122,8 @@ class ListTest(unittest.TestCase):
 
     def test_an_old_list_is_good_enough_while_a_new_one_is_made(self):
         made = threading.Event()
-        with mock.patch.object(apps, "_found", (0.0, HERE)), mock.patch.object(apps, "_linux", lambda: made.set() or HERE[:1]), mock.patch.object(apps, "_windows", lambda: made.set() or HERE[:1]):
+        with mock.patch.object(apps, "_found", (0.0, HERE)), mock.patch.object(apps, "_linux", lambda: made.set() or HERE[:1]), mock.patch.object(apps, "_windows", lambda: made.set() or HERE[:1]), \
+                mock.patch.object(apps, "_mac", lambda: made.set() or HERE[:1]):
             self.assertIs(apps.installed(), HERE)
             self.assertTrue(made.wait(3))
             t0 = time.time()
