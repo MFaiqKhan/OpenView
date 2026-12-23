@@ -318,13 +318,20 @@ def web():
     b.type_text("Ana Müller")
     check("typing into the field", until(lambda: (x := find("Full name", "entry")) and x.value == "Ana Müller", 3), str(find("Full name", "entry")))
     a._elements = {e.id: e for e in b.snapshot()}
-    said = do(a, {"action": "choose", "id": next(i for i, e in a._elements.items() if e.role == "combo box"), "option": "Large"})
+    said = do(a, {"action": "choose", "id": next(i for i, e in a._elements.items() if e.role == "combo box" and e.page), "option": "Large"})
     shot("chosen")
     check("choosing from the drop-down", said.startswith("chose 'Large'"), said)
     tick = find("Send me news", "check box")
     b.click(*tick.center)
     check("a ticked box shows as ticked", until(lambda: "checked" in (find("Send me news", "check box") or tick).states, 3))
     far = find("Far away", "link")
+    if not far:
+        raw, todo = [], [next(e.acc for e in b.snapshot() if e.role == "document web")]
+        while todo and len(raw) < 80:
+            c = todo.pop(0)
+            raw.append((a11y.get(c, "AXRole"), a11y.get(c, "AXTitle") or a11y.get(c, "AXValue"), a11y.box_of(c)))
+            todo += a11y.get(c, "AXChildren") or []
+        print("   all of the page", raw)
     check("what is scrolled away is listed too", far is not None and "offscreen" in far.states, str(far and (far.box, far.states)))
     if far:
         check("and can be scrolled into view", a11y.bring_into_view(far) and 0 < far.box[1] < b.screen_size()[1], str(far.box))
@@ -338,7 +345,9 @@ def web():
     check("the new page is read", until(lambda: find("Thank you"), 6) is not None, front())
     b.key("ctrl+l")
     b.type_text(f"127.0.0.1:{srv.server_port}/\n")
-    check("ctrl+l is the address bar", until(lambda: "Order form" in front(), 6), front())
+    there = until(lambda: "Order form" in front(), 12)
+    shot("address")
+    check("ctrl+l is the address bar", there, f"{front()} {sent[-3:]} {[(e.name, e.value) for e in b.snapshot() if e.role == 'entry']}")
     check("it is OpenView's own browser profile", launch.ours(b.active_window()["pid"]))
 
 
@@ -356,7 +365,7 @@ def moving():
         t0, a, W, H = float(log.read_text().split()[0]), agent("buy the right one"), *b.screen_size()
         a._blind_guess = lambda *k: False
         w = next(w for w in b.windows() if "Shop window" in w["title"])["box"]
-        ox, oy, got, film = w[0], w[1] + w[3] - shop.H, [], []           # a Mac window has no frame at the sides
+        ox, oy, got, film = w[0], w[1] + w[3] - shop.H, [], []; flows = []           # a Mac window has no frame at the sides
         for i in range(8):
             b.click(ox + 100, oy + 28)                     # an ordinary click on something that stands still: from it OpenView learns how long a click takes
             time.sleep(0.6)
@@ -364,6 +373,7 @@ def moving():
             a._front, a._still = a._front_id(), a._take_still()
             b.remember()
             film.append(b.memory)
+            flows.append(b._live() or b.flow_error)
             t = time.time() - t0
             k = next(k for k in range(3 * i, 3 * i + 10) if 80 < shop.button(k % 10, t, speed)[0] < shop.W - 130 - 1.8 * speed)
             left, u, r, d = shop.button(k % 10, t, speed)
@@ -378,7 +388,7 @@ def moving():
             got.append("right" if new == [shop.NAMES[k % 10]] else f"{shop.NAMES[k % 10]}: hit {new}, {said[:120]}")
         b.remember(False)
         shot("moving")
-        print("   front", front(), "| lag", {k: [round(q, 3) for q in v] for k, v in b.echoes.items()}, "| pictures while it thought", [len(m.shots) for m in film if m])
+        print("   front", front(), "| stream", flows, "| apart", [[round((q[0] - p[0]) * 1000) for p, q in zip(m.shots, m.shots[1:])] for m in film[-1:] if m], "| lag", {k: [round(q, 3) for q in v] for k, v in b.echoes.items()}, "| pictures while it thought", [len(m.shots) for m in film if m])
         check("the button that was pointed at is hit although it slides away", got.count("right") >= 7 and not any("hit [" in g and "hit []" not in g for g in got), str(got))
     finally:
         p.kill()

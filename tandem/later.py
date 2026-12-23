@@ -243,7 +243,7 @@ def following(rule: dict, after: float) -> float:
 
 
 # ---------- what is said ----------
-_A = r"(?:(?:set|start|make|create|give|put on|run|add|begin|i need|i want)(?: me)?(?: up)? )?"
+_A = r"(?:(?:set|said|sat|start|make|create|give|put on|run|add|begin|i need|i want)(?: me)?(?: up)? )?"
 TIMER = [re.compile(rx, re.I) for rx in (
     rf"{_A}(?:an? |the |another |my )?(?:(?P<name>(?!{NUM}[ -]{UNIT})[\w' -]{{2,30}}?) )?(?:timer|countdown)(?: for| of| to| with|,|:)?(?: about)? (?P<d>{DUR})(?: (?:for|called|named)(?: the| my)? (?P<name2>.{{2,40}}))?",
     rf"{_A}(?:an? |the |another )?(?P<d>{DUR})(?: (?P<name>[\w']{{2,20}}))? (?:timer|countdown)(?: (?:for|called|named)(?: the| my)? (?P<name2>.{{2,40}}))?",

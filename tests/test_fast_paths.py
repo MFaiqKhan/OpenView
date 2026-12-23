@@ -281,7 +281,8 @@ class Loading(FakeBackend):
     def loading(self): return self.pressed is not None and time.time() - self.pressed < self.slow
 
     def frame(self):
-        v = (40 if int((time.time() - self.pressed) * 20) % 2 else 200) if self.loading() else 120     # a spinner that blinks
+        self.looks = getattr(self, "looks", 0) + 1
+        v = (40 if self.looks % 2 else 200) if self.loading() else 120     # a spinner that has gone on at every look
         return np.full((40, 64, 3), v, np.uint8), time.time()
 
     def snapshot(self, max_elems=400):

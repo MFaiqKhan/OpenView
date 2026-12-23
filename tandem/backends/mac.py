@@ -11,14 +11,18 @@ import time
 from urllib.parse import unquote, urlsplit
 
 import AppKit as AK
+import CoreMedia as CM
 import numpy as np
+import objc
 import Quartz as Q
 import ScreenCaptureKit as SC
 from PIL import Image
 
 from .. import a11y
 from ..mac_keys import CODES, FLAGS, FN, FN_KEYS, MEDIA, code_of, on_mac
+from .base import LONGEST
 from .polled import Polled
+from .sent import Sent, SentFilm
 
 BUTTONS = {"left": (Q.kCGMouseButtonLeft, Q.kCGEventLeftMouseDown, Q.kCGEventLeftMouseUp, Q.kCGEventLeftMouseDragged),
            "right": (Q.kCGMouseButtonRight, Q.kCGEventRightMouseDown, Q.kCGEventRightMouseUp, Q.kCGEventRightMouseDragged),
@@ -58,8 +62,75 @@ def _wait(call, seconds: float = 10.0):
     return got[0]
 
 
-class MacDesktop(Polled):
+class Flow(AK.NSObject, protocols=[objc.protocolNamed("SCStreamOutput"), objc.protocolNamed("SCStreamDelegate")]):
+    """The pictures that macOS sends by itself, each with the time at which the screen showed it. One picture at a time takes now 20 and
+    now 90 ms, which is too uneven to tell how fast something moves. Still screens send nothing."""
+
+    @objc.python_method
+    def begin(self, b, what):
+        self.b, self.newest, self.dead, self.what = b, None, "", what
+        (W, H), conf = b.screen_size(), SC.SCStreamConfiguration.alloc().init()
+        conf.setWidth_(W)
+        conf.setHeight_(H)
+        conf.setShowsCursor_(False)
+        conf.setPixelFormat_(Q.kCVPixelFormatType_32BGRA)
+        conf.setMinimumFrameInterval_(CM.CMTimeMake(1, 60))
+        conf.setQueueDepth_(5)
+        self.sender = SC.SCStream.alloc().initWithFilter_configuration_delegate_(what, conf, self)
+        good, why = self.sender.addStreamOutput_type_sampleHandlerQueue_error_(self, SC.SCStreamOutputTypeScreen, None, None)
+        if not good:
+            self.dead = str(why)
+            return
+        self.sender.startCaptureWithCompletionHandler_(lambda e: e is not None and self.ended(str(e)))
+
+    @objc.python_method
+    def ended(self, why):
+        self.dead = why
+
+    @objc.python_method
+    def show(self, what):
+        """Another window of OpenView is there now, or one is gone."""
+        self.what = what
+        self.sender.updateContentFilter_completionHandler_(what, lambda e: None)
+
+    @objc.python_method
+    def close(self):
+        self.dead = "closed"
+        self.sender.stopCaptureWithCompletionHandler_(lambda e: None)
+
+    def stream_didStopWithError_(self, stream, e):
+        self.ended(str(e))
+
+    def stream_didOutputSampleBuffer_ofType_(self, stream, sample, kind):
+        if self.dead:
+            return
+        try:
+            img = CM.CMSampleBufferGetImageBuffer(sample)
+            if img is None:              # nothing has changed
+                return self.b._came(None)
+            now, ts = time.monotonic(), CM.CMTimeGetSeconds(CM.CMSampleBufferGetPresentationTimeStamp(sample))       # the same clock
+            from ..aim import Still
+            self.newest = Still(rows(img), ts=ts if now - 0.5 < ts <= now else now)
+            self.b._came(self.newest)
+        except Exception as e:  # noqa: BLE001  then the screen is asked for its pictures one by one
+            self.ended(repr(e))
+
+
+def rows(img) -> np.ndarray:
+    """The picture of a stream as RGB rows."""
+    Q.CVPixelBufferLockBaseAddress(img, Q.kCVPixelBufferLock_ReadOnly)
+    try:
+        w, h, row = Q.CVPixelBufferGetWidth(img), Q.CVPixelBufferGetHeight(img), Q.CVPixelBufferGetBytesPerRow(img)
+        return np.frombuffer(Q.CVPixelBufferGetBaseAddress(img).as_buffer(row * h), np.uint8).copy().reshape(h, row)[:, :w * 4].reshape(h, w, 4)[:, :, 2::-1]
+    finally:
+        Q.CVPixelBufferUnlockBaseAddress(img, Q.kCVPixelBufferLock_ReadOnly)
+
+
+class MacDesktop(Sent, Polled):
     name = "desktop"
+    ECHOES = 0.008, 0.16
+    flow = None              # the stream, while the model thinks and in the moment of a click
+    flow_error = ""          # why there was none
     overlay_hidden = True
     _busy = staticmethod(time.thread_time)       # the system makes the picture, OpenView only waits for it
 
@@ -72,6 +143,7 @@ class MacDesktop(Polled):
         self._moved: list[tuple[float, float, float]] = []       # the user's own mouse
         self._typed: list[float] = []                            # when the user pressed a key; never which one
         self._source = Q.CGEventSourceCreate(Q.kCGEventSourceStateHIDSystemState)
+        self._takers, self._takers_lock = [], threading.Lock()
         self._loop, self._last, self._shown, self._filter, self._down = None, None, None, (0.0, None, None), None
 
     def start(self, restore=True, remember=True):
@@ -87,7 +159,7 @@ class MacDesktop(Polled):
         return self
 
     def stop(self):
-        super().stop()
+        self.remember(False)
         if self._loop is not None:
             Q.CFRunLoopStop(self._loop)
             self._loop = None
@@ -143,6 +215,63 @@ class MacDesktop(Polled):
             f = SC.SCContentFilter.alloc().initWithDisplay_excludingWindows_(screen, own)
             self._filter = time.monotonic(), f, now
         return f
+
+    def _live(self) -> bool:
+        f = self.flow
+        if f is not None and f.dead:
+            self.flow_error, self.flow = f.dead, None
+        return self.flow is not None and self.flow.newest is not None
+
+    def _came(self, still):
+        """A new picture (None: nothing has changed)."""
+        m = self.memory
+        if m is not None and time.monotonic() - m.begin > LONGEST:
+            return self.remember(False)
+        if still is not None:
+            if m is not None:
+                from ..lead import shrink
+                m.add(still.ts, lambda: shrink(still.pixels))
+            for take in tuple(self._takers):
+                take(still)
+
+    def _watch(self, take, on: bool = True):
+        with self._takers_lock:
+            self._takers = [t for t in self._takers if t != take] + ([take] if on else [])
+
+    @staticmethod
+    def _still(sample):
+        return sample
+
+    def remember(self, on: bool = True):
+        self._live()
+        if on and self.flow is None and self.flow_error in ("", "closed"):
+            try:
+                self.flow = Flow.alloc().init()
+                self.flow.begin(self, self._what())
+            except Exception as e:  # noqa: BLE001
+                self.flow, self.flow_error = None, repr(e)
+        if on and self.flow is None:
+            return super().remember(True)            # one by one
+        from ..lead import Memory
+        self.memory = Memory() if on else None
+        if not on and self.flow is not None:
+            self.flow.close()
+            self.flow = None
+
+    def look(self):
+        if self._live():
+            f, what = self.flow, self._what()
+            if what is f.what and (p := f.newest) is not None:
+                return p.ts, p.pixels
+            f.show(what)
+            f.newest = None                          # the one it has shows OpenView's own window
+        return super().look()
+
+    def film(self):
+        return SentFilm(self) if self._live() else super().film()
+
+    def _echo(self, x, y, way=None, since=None):
+        return Sent._echo(self, x, y, way) if self._live() else Polled._echo(self, x, y, way, since)
 
     def snap(self, box=None):
         W, H = self.screen_size()
@@ -401,9 +530,9 @@ class MacDesktop(Polled):
         self._post(e)
 
     def click(self, x, y, button="left", count=1, steps=1, duration=0.0, add=False):
-        by, t0 = self.hurry, time.monotonic()
-        if not by:
-            self._echo(x, y)
+        by, t0, live = self.hurry, time.monotonic(), self._live()
+        if live or not by:
+            self._echo(x, y, self.way if by else None)
         at = self.aim(x, y)
         self.move(*at, steps, duration)
         time.sleep(0.02)
@@ -413,7 +542,7 @@ class MacDesktop(Polled):
             self.button(button, False, n, FLAGS["cmd"] if add else 0, at)
             if count > 1:
                 time.sleep(0.04)
-        if by:
+        if by and not live:
             self._echo(x, y, self.way, t0)
 
     def scroll(self, x, y, dy: int):

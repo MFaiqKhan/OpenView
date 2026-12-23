@@ -488,8 +488,8 @@ class AgentTest(unittest.TestCase):
     def test_a_screen_that_says_it_is_busy_is_waited_for(self):
         class Loads(Page):
             def frame(self):
-                t = time.time() - self.t0 if self.t0 else -1
-                return (np.full((40, 64, 3), int(t * 20) % 2 * 90 + 40, np.uint8), time.time()) if 0 <= t < 1.4 else super().frame()
+                t, self.looks = time.time() - self.t0 if self.t0 else -1, getattr(self, "looks", 0) + 1
+                return (np.full((40, 64, 3), self.looks % 2 * 90 + 40, np.uint8), time.time()) if 0 <= t < 1.4 else super().frame()
         b = Loads(self.search, [(0, 90, [el(1, "label", "Loading results")]), (1.4, 160, self.new)])
         brain = Slow(by_screen(("Loading", {"action": "wait"}), ("Open first", {"action": "done", "summary": "end"}), ("Search", {"action": "click", "id": 1})), 0.2)
         a, r = go(b, brain)

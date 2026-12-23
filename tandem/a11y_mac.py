@@ -433,6 +433,8 @@ def snapshot(windows: list[dict], screen: tuple[int, int] = (1280, 800), max_ele
 
     def seen(box, page, pane):
         """(the part that shows, is it scrolled away?) or None"""
+        if page and pane and box and min(box[2:]) == 1 < max(box[2:]) and (box[1] in (pane[1], pane[1] + pane[3] - 1, pane[1] + pane[3]) or box[0] in (pane[0], pane[0] + pane[2] - 1, pane[0] + pane[2])):
+            return box, True         # Chrome puts everything that is scrolled away at the edge, one point high
         if not box or box[2] <= 1 or box[3] <= 1:
             return None
         x, y, w, h = box
