@@ -204,7 +204,8 @@ class Sandbox:
             argv += ["--profile", str(self.home / ".tandem-firefox"), *(["--new-window"] if len(args) < 2 else [])]
             args = args or ("about:blank",)
         elif key == "chrome":
-            argv += [f"--user-data-dir={self.home / '.tandem-chrome'}", *CHROME_FLAGS, "--disable-gpu"]
+            argv += [f"--user-data-dir={self.home / '.tandem-chrome'}", *CHROME_FLAGS, "--disable-gpu",
+                     "--simulate-outdated-no-au=Tue, 31 Dec 2099 23:59:59 GMT"]   # an old Chrome opens a page about itself after a while and takes the focus
         log = open(self.dir / f"{key}.log", "a")
         self.apps.append(subprocess.Popen(argv + list(args), env=self.app_env(tk), cwd=self.home,
                                           stdout=log, stderr=subprocess.STDOUT, start_new_session=True))

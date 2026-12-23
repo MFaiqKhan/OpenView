@@ -74,7 +74,7 @@ try:
         r = Agent(b, Script(), home=str(sb.home), launcher=sb.launch, options=Options(done_check=False), sandbox=True).run("write the release notes into the box on the page")
         return " / ".join(str(x.get("outcome") or x.get("gate")) for x in r["steps_detail"])
     for browser in [x for x in sys.argv[1:] if x in ("firefox", "chrome")] or ["firefox", "chrome"]:
-        sb.launch(browser, f"http://127.0.0.1:{srv.server_address[1]}/?{browser}", *(["--simulate-outdated-no-au=Tue, 31 Dec 2099 23:59:59 GMT"] if browser == "chrome" else []))      # an old Chrome opens a page about itself after a while
+        sb.launch(browser, f"http://127.0.0.1:{srv.server_address[1]}/?{browser}")
         t0, box = time.time(), None
         while time.time() - t0 < 40 and (box is None or browser not in (b.active_window() or {}).get("app", "").lower()):
             time.sleep(0.5)
