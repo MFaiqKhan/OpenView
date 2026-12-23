@@ -354,3 +354,4 @@ def Brain_init(self):
     self.url = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
     self._key, self.who, self.other, self.name, self.gemini = self._gkey, "Gemini", True, "gemini", True
     self._route, self._busy, self.routes, self.switches = {"name": "gemini"}, [], [], []
+    self._twins, self._ailing, self._pace = {}, {}, {}

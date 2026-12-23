@@ -83,6 +83,138 @@ class Case(unittest.TestCase):
         return [got.get(i) for i in range(len(ask))]
 
 
+class SlowTest(Case):
+    """23 December 2026: a free service took up to 33 s for an answer while two others with the same model were saved. Only a refusal went on
+    to the next one."""
+
+    def setUp(self):
+        super().setUp()
+        mock.patch.object(cloud, "HERE", ()).start()             # the stand-ins count as services on the internet
+        mock.patch.object(cloud, "LATE", 0.3).start()
+
+    def pair(self, a, b, models=("x/deepseek-v4.1-flash-1214-free", "deepseek-v4.1-flash"), pictures=(False, False)):
+        a, b = self.service(a), self.service(b)
+        for n, s, m, p in zip("ab", (a, b), models, pictures):
+            cloud.save_extra(n, s.base, m, p, "key-" + n)
+            time.sleep(0.002)
+        (cloud.services_dir() / "last-ok").unlink(missing_ok=True)
+        return cloud.make_brain("cloud"), a, b
+
+    @staticmethod
+    def ask(brain):
+        t = time.time()
+        said, seconds = brain._chat([{"role": "user", "content": "OBS"}])
+        return said, seconds, time.time() - t
+
+    def test_the_same_model_is_known_by_other_names(self):
+        same = ("deepseek/deepseek-v4.1-flash-1214-free", "deepseek-v4.1-flash", "deepseek/deepseek-v4.1-flash:free", "DeepSeek-V4.1-Flash")
+        self.assertEqual({cloud.kin(m) for m in same}, {"deepseek-v4.1-flash"})
+        for a, b in (("deepseek-v4.1-flash", "deepseek-v4-pro"), ("claude-opus-5-5", "claude-opus-5"), ("qwen/qwen3.8-27b", "qwen3.8-7b"), ("gpt-4o", "gpt-4o-mini")):
+            self.assertNotEqual(cloud.kin(a), cloud.kin(b))
+        self.assertEqual(cloud.kin("gpt-4o-2024-08-06"), "gpt-4o")
+
+    def test_a_quick_answer_asks_nobody_else(self):
+        brain, a, b = self.pair(lambda n, body: says("one"), lambda n, body: says("two"))
+        self.assertEqual([self.ask(brain)[0] for _ in range(3)], ["one"] * 3)
+        time.sleep(0.4)
+        self.assertEqual(len(b.asked), 0)
+
+    def test_the_second_one_answers_for_a_slow_one_and_then_goes_first(self):
+        gone = []
+
+        def slow(n, body):
+            gone.append(a.cut(5))
+            return says("one")
+        brain, a, b = self.pair(slow, lambda n, body: says("two"))
+        said, seconds, took = self.ask(brain)
+        self.assertEqual((said, brain.name), ("two", "a"))
+        self.assertLess(took, 1.5)
+        self.assertGreater(seconds, 0.3)
+        self.assertEqual(self.ask(brain)[0], "two")
+        self.assertEqual((brain.name, brain.model), ("b", "deepseek-v4.1-flash"))         # twice in a row: it is asked first now
+        self.assertEqual([r["name"] for r in brain.routes], ["a"])
+        n = len(a.asked)
+        said, _, took = self.ask(brain)
+        self.assertEqual(said, "two")
+        self.assertLess(took, 0.3)
+        self.assertEqual(len(a.asked), n)                                                 # and the slow one is left alone
+        soon(lambda: len(gone) == 2)
+        self.assertEqual(gone, [True, True])                                              # its lines were cut: nobody waited for these
+        self.assertEqual((cloud.services_dir() / "last-ok").read_text().strip(), "b")     # the next start begins there as well
+
+    def test_one_that_is_known_to_be_quicker_is_asked_sooner(self):
+        brain, a, b = self.pair(lambda n, body: a.cut(5) and None or says("one"), lambda n, body: says("two"))
+        brain._go_first = lambda *x: None
+        first, then = self.ask(brain)[2], self.ask(brain)[2]
+        self.assertGreater(first, 0.3)
+        self.assertLess(then, 0.28)
+
+    def test_never_another_model_and_never_one_that_sees_differently(self):
+        for models, pictures in ((("m-large", "m-small"), (False, False)), (("m", "m"), (True, False)), (("m", "m"), (False, True))):
+            with self.subTest(models=models, pictures=pictures):
+                brain, a, b = self.pair(lambda n, body: time.sleep(0.6) or says("one"), lambda n, body: says("two"), models, pictures)
+                self.assertEqual(self.ask(brain)[0], "one")
+                self.assertEqual(len(b.asked), 0)
+
+    def test_a_second_one_that_fails_does_no_harm(self):
+        for bad in (lambda n, body: no(402), lambda n, body: no(401), lambda n, body: None):
+            with self.subTest(), mock.patch.object(cloud, "pause", lambda s, real=cloud.pause: real(min(s, 0.02))):
+                brain, a, b = self.pair(lambda n, body: time.sleep(0.8) or says("one"), bad)
+                self.assertEqual(self.ask(brain)[0], "one")
+                n = len(b.asked)
+                self.assertEqual(self.ask(brain)[0], "one")
+                self.assertEqual((len(b.asked), brain.name), (n, "a"))                    # not asked again for a while
+
+    def test_a_first_one_that_is_full_does_not_hold_up_the_answer(self):
+        with mock.patch.object(cloud, "pause", lambda s, real=cloud.pause: real(min(s, 1.5))):
+            brain, a, b = self.pair(lambda n, body: no(429), lambda n, body: says("two"))
+            said, _, took = self.ask(brain)
+            self.assertEqual(said, "two")
+            self.assertLess(took, 1.2)
+
+    def test_a_refusal_goes_on_as_before(self):
+        brain, a, b = self.pair(lambda n, body: no(402), lambda n, body: says("two"))
+        self.assertEqual((self.ask(brain)[0], brain.name), ("two", "b"))
+        brain, a, b = self.pair(lambda n, body: no(402), lambda n, body: no(401))
+        self.assertRaises(cloud.CloudError, self.ask, brain)
+
+    def test_a_dropped_question_drops_both(self):
+        gone = []
+        brain, a, b = self.pair(lambda n, body: gone.append(a.cut(5)) or says(), lambda n, body: gone.append(b.cut(5)) or says())
+        q, end = wire.Question(), []
+
+        def run():
+            with q:
+                try:
+                    self.ask(brain)
+                except BaseException as e:  # noqa: BLE001
+                    end.append(type(e).__name__)
+        t = threading.Thread(target=run, daemon=True)
+        t.start()
+        soon(lambda: a.asked and b.asked)
+        t0 = time.time()
+        q.drop()
+        t.join(3)
+        self.assertLess(time.time() - t0, 0.5)
+        self.assertEqual(end, ["Dropped"])
+        soon(lambda: len(gone) == 2)
+        self.assertEqual(gone, [True, True])
+        self.assertEqual(brain.name, "a")
+
+    def test_it_can_be_switched_off(self):
+        for name, value in (("TANDEM_SECOND", "off"), ("TANDEM_ONLY_SERVICE", "1")):
+            with self.subTest(name), mock.patch.dict(os.environ, {name: value, "TANDEM_SERVICE": "a"}):
+                brain, a, b = self.pair(lambda n, body: time.sleep(0.6) or says("one"), lambda n, body: says("two"))
+                self.assertEqual(self.ask(brain)[0], "one")
+                self.assertEqual(len(b.asked), 0)
+
+    def test_two_questions_at_once(self):
+        brain, a, b = self.pair(lambda n, body: a.cut(5) and None or says("one"), lambda n, body: time.sleep(0.1) or says("two"))
+        got = self.together(*[lambda: self.ask(brain)[0]] * 4)
+        self.assertEqual(got, ["two"] * 4)
+        self.assertEqual((brain.name, len(brain.switches)), ("b", 1))
+
+
 class DroppedTest(Case):
     """Nobody waits for the answer any more: the screen changed (the question was asked early), the user said something else, or stopped."""
 

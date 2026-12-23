@@ -12,6 +12,8 @@
 - "Update release" was refused until words that nobody had asked for stood on the page: quotation marks were paired wrongly, and text
   that a request only mentions ("the line about ...", "remove ...") counted as text to write.
 - Of a long text box, only the first 400 characters were compared before it was sent.
+- **A slow model service no longer holds everything up.** If you have the same model saved at two services and the first has not answered
+  after 3 seconds, the second is asked too, and the first good answer counts. If the second is sooner twice in a row, it goes first.
 - "Set a timer" is understood when the speech model hears "said a timer".
 
 ## 0.3.0 (23 December 2026)

@@ -7,9 +7,11 @@ the folders OpenView may use. Speech stays local: only the words it heard are se
 from __future__ import annotations
 
 import contextlib
+import copy
 import getpass
 import json
 import os
+import queue
 import re
 import sys
 import threading
@@ -44,6 +46,10 @@ HIDDEN = 16              # tokens of thinking that are still none: some services
 SETTING = re.compile(r"param|field|propert|argument|setting|support(ed|s)\b|not support\b|permitted|unrecogni", re.I)    # a refusal that is about one
 UNCLEAR = 3              # a refusal that says nothing is put down to the setting left out only after so many in a row: some gateways refuse now and then
 FORGET = 14 * 24 * 3600  # what a service could not do is tried again after two weeks
+LATE = 3.0               # no answer after so many seconds (twice that if the model is to think first): the same model at the next saved service is asked, too
+SOONER = 2               # so often in a row the other one was sooner: from now on it is asked first
+HERE = "localhost", "127.0.0.1"      # a model server on this computer
+AILING = 120             # seconds: one that could not answer is not asked as the second one for so long
 
 _ENV: dict[str, str] = {}
 
@@ -180,6 +186,14 @@ def extra_services() -> list[dict]:
         if key_file.exists() and key_file.read_text().strip() or s["kind"] == "anthropic" and s["auth"] == "profile":
             out.append({**s, "key_file": key_file})
     return sorted(out, key=lambda s: (s["added"], s["name"]))
+
+
+def kin(model: str) -> str:
+    """The model without its owner, its price and its date: "deepseek/deepseek-v4.1-flash-1214-free" is deepseek-v4.1-flash."""
+    m = model.lower().rsplit("/", 1)[-1]
+    while (n := re.sub(r"(?:[:-]free|-\d{4}(?:-?\d{2}-?\d{2})?|-latest)$", "", m)) != m:
+        m = n
+    return m
 
 
 def known(who: str, model: str) -> dict:
@@ -364,6 +378,7 @@ class DeepSeek(Brain):
     def __init__(self, model: str = "deepseek", key: str | None = None, temperature: float = 0.0, first: str | None = None):
         super().__init__(model=model, temperature=temperature)
         self.switches, self._busy = [], []
+        self._twins, self._ailing, self._pace = {}, {}, {}      # by name: the brain that asks there as the second one; when it last could not answer; seconds for an answer
         names, extras = [] if key else order(first), {e["name"]: e for e in extra_services()}
         routes = [extras.get(n) or {"name": n, "main": True, "model_arg": model} for n in names]       # a saved extra, or the main key in its own settings
         self._use(routes[0] if routes else {"name": "given" if key else main_name(), "main": True, "model_arg": model}, key)
@@ -391,7 +406,7 @@ class DeepSeek(Brain):
         self._route, self.name, self.model, self.sees, self.kind = r, r["name"], model, sees, kind
         self.url, self.who, self.other, self._key, self._claude, self._full, self.effort = url, who, who != "DeepSeek", key, None, 0.0, "low"
         at = host(url)
-        self.local = at in ("localhost", "127.0.0.1")
+        self.local = at in HERE
         self.gemini = maker == "gemini" or at == "generativelanguage.googleapis.com"
         self.groq = maker == "groq" or at == "api.groq.com"
         self.openrouter = maker == "openrouter" or at == "openrouter.ai"
@@ -454,9 +469,11 @@ class DeepSeek(Brain):
     def notice(self) -> str:
         if self.local:
             return f"Using {self.model} at {self.who}, a model server on this computer: nothing leaves the PC."
+        second = self._second()
         what = "the text and picture of the window in front" if self.sees else "the text of the window in front"
         return (f"Using the cloud model {self.model} at {self.who}: your task, {what}, the titles of the open windows, and file names are sent there. " +
                 ("That service is not DeepSeek itself: it can read all of this, and so can whoever runs the model for it. " if self.other else "") +
+                (f"When it is slow, {second.who} is asked the same with the same model (TANDEM_SECOND=off stops that). " if second else "") +
                 "Hide windows with --blackout-app or --blackout-title. Without --model deepseek everything stays on this computer.")
 
     def _tell_busy(self, text: str):
@@ -631,13 +648,129 @@ class DeepSeek(Brain):
             d = use.get(name)
             return d.get(key) if isinstance(d, dict) else None
         thought = part("completion_tokens_details", "reasoning_tokens") or use.get("reasoning_tokens") or 0
-        self.calls.append({"t": round(seconds, 3), "prompt_tokens": use.get("prompt_tokens"), "out_tokens": use.get("completion_tokens"),
+        self.calls.append({"t": round(seconds, 3), "who": line.who, "prompt_tokens": use.get("prompt_tokens"), "out_tokens": use.get("completion_tokens"),
                            "cached_tokens": use.get("prompt_cache_hit_tokens", part("prompt_tokens_details", "cached_tokens")), "thought_tokens": thought})
         word = self._word(line, body)
         if isinstance(thought, (int, float)) and thought > HIDDEN and word is not None:
             self._next_word((line.who, body["model"]), word)
 
+    # ---------- a second service when the first is slow ----------
+    # 23 December 2026, four tasks on a real desktop: a free service took 4 to 33 s for an answer that it had given in 1 to 2 s some days
+    # before, two thirds of the whole time, while two more services with the same model were saved. A refusal went on to the next one, slowness never.
+    _sooner = 0
+
+    def _paced(self, at: tuple, seconds: float):
+        """How long an answer takes there, lately."""
+        self._pace[at] = seconds if at not in self._pace else 0.7 * self._pace[at] + 0.3 * seconds
+
+    def _second(self) -> "DeepSeek | None":
+        """The same model at another saved service. Never another model: it could be a worse one, and nobody would know."""
+        if self.local or self.name in ("", "given") or os.environ.get("TANDEM_SECOND", "").lower() in ("0", "off"):
+            return None
+        with self._one_service:
+            best = None
+            for r in self.routes:
+                if time.monotonic() - self._ailing.get(r["name"], -1e9) < AILING:
+                    continue
+                if (t := self._twins.get(r["name"])) is None:
+                    if not r.get("main") and (kin(r["model"]) != kin(self.model) or r["pictures"] != self.sees and "TANDEM_API_PICTURES" not in os.environ):
+                        continue
+                    t = copy.copy(self)
+                    t.routes, t.switches, t._busy, t._wire, t.on_busy, t._facts, t._doubt, t._claude = [], [], [], None, None, None, None, None
+                    t._one_service = threading.RLock()
+                    try:
+                        t._use(r)
+                    except (CloudError, OSError):
+                        continue
+                    self._twins[r["name"]] = t
+                if t.local or kin(t.model) != kin(self.model) or t.sees != self.sees:
+                    continue
+                pace = self._pace.get((t.who, t.model), LATE)
+                if best is None or pace < best[0]:
+                    best = pace, t
+            if best is None:
+                return None
+            best[1].think = self.think
+            return best[1]
+
     def _chat(self, messages, schema=None, timeout=90):
+        """The answer of the service in use, or of the second one if that is sooner. Whichever is not needed any more is cut off."""
+        other = self._second()
+        if other is None:
+            return self._chat_first(messages, schema, timeout)
+        came, t0, late, asked = queue.SimpleQueue(), time.monotonic(), LATE * (2 if self.think else 1), len(self.switches)
+        waits: dict = {}
+
+        def ask(who, what):
+            def run():
+                with q:
+                    try:
+                        came.put((who, what(messages, schema, timeout), None))
+                    except BaseException as e:  # noqa: BLE001  handed on to the one who waits
+                        came.put((who, None, e))
+            q = waits[who] = Question()
+            threading.Thread(target=run, daemon=True, name="openview-asks").start()
+
+        def gone(who):
+            if (q := waits.pop(who, None)) is not None:
+                q.drop()
+        first = self.who, self.model
+        there, here = self._pace.get((other.who, other.model)), self._pace.get(first)
+        if there is not None and here is not None and there < here / 2:
+            late = min(late, max(LATE / 3, 2 * there))         # known to be much quicker: it is asked sooner
+        ask("first", self._chat_first)
+        error, opened, tried = None, False, False
+        try:
+            while True:
+                still_wanted()
+                try:
+                    who, said, e = came.get(timeout=0.03)
+                except queue.Empty:
+                    since = time.monotonic() - t0
+                    if not opened and since > late / 2 and other.kind != "anthropic":
+                        opened = True
+                        other.ready()                      # its line is open when it is needed
+                    if not tried and since > late:
+                        tried = True
+                        ask("second", other._chat_once)
+                    continue
+                gone(who)
+                if e is None:
+                    break
+                if who == "second":
+                    self._ailing[other.name] = time.monotonic()
+                else:
+                    error = e
+                if not waits:
+                    raise error or e
+        finally:
+            for w in list(waits):
+                gone(w)
+        took = time.monotonic() - t0
+        if who == "first":
+            self._sooner = 0
+            return said
+        self._paced(first, took)                           # it would have taken longer still
+        self._sooner += 1
+        if self._sooner >= SOONER:
+            self._go_first(other, asked)
+        return said[0], took
+
+    def _go_first(self, other: "DeepSeek", asked: int):
+        """The second service was sooner again: from now on it is the first one, and the slow one stands by."""
+        with self._one_service:
+            self._sooner, r, was, old = 0, other._route, self.who, self._route
+            if len(self.switches) != asked or not any(x is r for x in self.routes):
+                return                                      # another question has changed the service meanwhile
+            self._twins.pop(r["name"], None)
+            other._hang_up()
+            self.routes = [x for x in self.routes if x is not r] + [old]
+            self._use(r)
+            self.switches.append({"t": time.time(), "from": was, "to": self.who, "why": "sooner"})
+            self._noted = False
+        print(f"openview: {self.who} answers sooner than {was}; going on with {self.model} there", file=sys.stderr, flush=True)
+
+    def _chat_first(self, messages, schema=None, timeout=90):
         while True:
             asked = len(self.switches)
             try:
@@ -713,6 +846,7 @@ class DeepSeek(Brain):
             r = self._post(line, body, timeout)
             r = r if isinstance(r, dict) else {}
             self._bill(line, body, r, time.time() - t1)
+            self._paced((line.who, body["model"]), time.time() - t1)
             text = ((r.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
             if r.get("error") and not text:      # some gateways answer 200 and put the failure into the reply
                 said = r["error"].get("message") if isinstance(r["error"], dict) else r["error"]

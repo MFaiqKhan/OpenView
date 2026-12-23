@@ -461,6 +461,8 @@ More than one service can be saved. Each has its own key, which goes only to its
 .venv/bin/openview key --name numes --delete
 ```
 
+When the one in use is only slow (no answer after 3 seconds, or 6 when the model is to think first), the same question also goes to the next saved service **with the same model**, and the first good answer counts. If the second service is sooner twice in a row, it is asked first from then on. So your screen can reach both services, and a slow step can be paid twice. It is never another model, and `TANDEM_SECOND=off` switches it off.
+
 A request the service rejects as malformed is not passed on to the next one. Benchmark runs (`TANDEM_SERVICE=numes`) stay on the one service they name.
 
 #### Other model services: Claude, Gemini, OpenAI, OpenRouter and more
