@@ -1,0 +1,71 @@
+"""The parts of the Mac version that need no Mac."""
+import plistlib
+
+import pytest
+
+from tandem import mac
+from tandem.mac_keys import code_of, on_mac
+
+
+@pytest.mark.parametrize("said, app, typing, keys", [
+    ("ctrl+s", "textedit", False, "cmd s"), ("ctrl+c", "terminal", False, "ctrl c"), ("ctrl+shift+c", "terminal", False, "cmd c"), ("ctrl+c", "iterm2", False, "ctrl c"),
+    ("Home", "textedit", True, "cmd left"), ("shift+End", "textedit", True, "shift cmd right"), ("ctrl+Home", "textedit", True, "cmd up"), ("ctrl+Left", "textedit", True, "alt left"),
+    ("alt+Left", "google chrome", False, "cmd ["), ("alt+Left", "google chrome", True, "alt left"), ("F5", "firefox", True, "cmd r"), ("ctrl+l", "google chrome", False, "cmd l"),
+    ("F2", "finder", False, "return"), ("Return", "finder", True, "return"), ("Return", "finder", False, "cmd down"), ("Delete", "finder", False, "cmd backspace"),
+    ("alt+F4", "textedit", False, "cmd w"), ("cmd+space", "", False, "cmd space"), ("cmd+shift+g", "textedit", True, "shift cmd g"), ("control+a", "", False, "ctrl a"),
+    ("ctrl+Tab", "google chrome", False, "ctrl tab"), ("ctrl+pagedown", "google chrome", False, "ctrl pagedown"), ("alt+Tab", "", False, "cmd tab"), ("a", "", False, "a")])
+def test_keys(said, app, typing, keys):
+    assert on_mac(said, app, typing) == keys.split()
+
+
+def test_codes():
+    assert code_of("a") == (0, False) and code_of("+") == (24, True)
+    with pytest.raises(ValueError):
+        code_of("nokey")
+
+
+def test_programs(tmp_path):
+    def app(folder, name, **d):
+        (tmp_path / folder / f"{name}.app/Contents").mkdir(parents=True)
+        (tmp_path / folder / f"{name}.app/Contents/Info.plist").write_bytes(plistlib.dumps(d))
+    app("Applications", "Google Chrome", CFBundleIdentifier="com.google.Chrome", CFBundleURLTypes=[{"CFBundleURLSchemes": ["http", "https"]}])
+    app("Applications/Utilities", "Terminal", CFBundleIdentifier="com.apple.Terminal")
+    app("Applications", "Helper", LSBackgroundOnly=True)
+    (tmp_path / "Applications/Broken.app/Contents").mkdir(parents=True)
+    (tmp_path / "Applications/Broken.app/Contents/Info.plist").write_text("no plist")
+    got = {p["name"]: p for p in mac.programs([str(tmp_path / "Applications")])}
+    assert set(got) == {"Google Chrome", "Terminal"}
+    assert got["Google Chrome"]["links"] and not got["Google Chrome"]["terminal"] and got["Terminal"]["terminal"]
+
+
+def test_what_the_tools_say():
+    assert mac.level(lambda *a: "output volume:44, input volume:50, alert volume:100, output muted:true\n") == (44, True)
+    assert mac.level(lambda *a: "output volume:missing value, output muted:missing value\n") is None
+    batt = "Now drawing from 'AC Power'\n -InternalBattery-0 (id=1)\t85%; charging; 1:20 remaining present: true\n"
+    assert mac.battery(lambda *a: batt) == "The battery is at 85 percent, and it is charging."
+    assert mac.battery(lambda *a: batt.replace("charging;", "discharging;")) == "The battery is at 85 percent."
+    assert mac.battery(lambda *a: "Now drawing from 'AC Power'\n") == "This computer has no battery."
+
+
+def test_a_shell_that_waits():
+    from tandem import shells
+    ps = """  10     1    10 ??           0 /System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal
+  11    10    11 ttys001     12 login
+  12    11    12 ttys001     12 -zsh
+  21    10    21 ttys002     23 login
+  22    21    22 ttys002     23 -zsh
+  23    22    23 ttys002     23 vim
+"""
+    assert shells.running(10, mac.stats(ps)) == [{"shell": "zsh", "pid": 12, "runs": None}, {"shell": "zsh", "pid": 22, "runs": "vim"}]
+
+
+def test_the_command_that_starts_a_program():
+    assert mac.open_with("/A/X.app", ["/f.txt"]) == ["open", "-a", "/A/X.app", "/f.txt"]
+    assert mac.open_with("/A/X.app", (), ["--p"], own_copy=True) == ["open", "-n", "-a", "/A/X.app", "--args", "--p"]
+
+
+@pytest.mark.parametrize("line, what", [("diskutil eraseDisk APFS X disk2", "a disk"), ("sudo diskutil apfs deleteContainer disk1", "a disk"), ("diskutil list", ""), ("diskutil info disk1", ""),
+                                        ("tmutil deletelocalsnapshots /", "the backups"), ("tmutil listbackups", ""), ("rm -rf ~/Movies", "the whole folder Movies")])
+def test_what_is_never_run(line, what):
+    from tandem.wipes import destroys
+    assert destroys(line, "/Users/me") == what

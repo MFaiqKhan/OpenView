@@ -1809,6 +1809,9 @@ def chime():
             import winsound
             winsound.MessageBeep()
             return
+        if sys.platform == "darwin":
+            subprocess.Popen(["afplay", "/System/Library/Sounds/Glass.aiff"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return
         f = next((p for p in (Path("/usr/share/sounds/freedesktop/stereo") / n for n in ("alarm-clock-elapsed.oga", "complete.oga")) if p.exists()), None)
         if f is not None and shutil.which("pw-play"):
             subprocess.Popen(["pw-play", str(f)], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

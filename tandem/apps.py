@@ -116,6 +116,11 @@ def _windows() -> list[App]:
     return list(out.values())
 
 
+def _mac() -> list[App]:
+    from . import mac
+    return [App(p["name"], [p["path"]], {n for x in (p["name"], p["other"], p["id"].rsplit(".", 1)[-1]) if (n := _tidy(x))}, p["kinds"], p["name"].lower(), p["terminal"], p["links"]) for p in mac.programs()]
+
+
 def shown_name(window: dict) -> str:
     """A window's program as people call it: "org.mozilla.firefox" -> "Firefox", "google-chrome" -> "Google Chrome"."""
     name = re.sub(r"\.exe$", "", str(window.get("app") or window.get("cls") or ""), flags=re.I)
@@ -128,7 +133,7 @@ def installed(fresh: bool = False) -> list[App]:
     global _found
     if fresh or not _found[1]:
         with _looking:
-            _found = (time.time(), _windows() if osp.WINDOWS else _linux())
+            _found = (time.time(), _windows() if osp.WINDOWS else _mac() if osp.MAC else _linux())
     elif time.time() - _found[0] > 60 and not _looking.locked():
         old = _found[1]
         _found = (time.time(), old)
@@ -141,6 +146,8 @@ def _usual(kind: str, hit: list[App]) -> App | None:
     """The one of these programs that the user's desktop opens for this kind of thing, if it says so (only for terminals)."""
     if kind != "TerminalEmulator" or osp.WINDOWS:
         return None
+    if osp.MAC:
+        return next((a for a in hit if a.name == "Terminal"), None)
     try:
         said = re.search(r"^TerminalApplication=(\S+)", (Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "kdeglobals").read_text("utf-8", "replace"), re.M)
     except OSError:

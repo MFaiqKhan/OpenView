@@ -158,6 +158,8 @@ def clipboard_tools() -> tuple[list[str], list[str]] | None:
     """Commands that read and write the clipboard here, or None."""
     if sys.platform == "win32":
         return None
+    if sys.platform == "darwin":
+        return ["pbpaste"], ["pbcopy"]
     if shutil.which("wl-paste") and shutil.which("wl-copy"):
         return ["wl-paste", "--no-newline"], ["wl-copy"]
     if shutil.which("xclip"):

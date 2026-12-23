@@ -233,15 +233,13 @@ def untrash(spot: str, path: str):
         note.unlink()
 
 
-def _trash_mac(path: str):  # not tested: written from Apple's documentation of ~/.Trash
-    top = trash_dir()
-    name, n = os.path.basename(path.rstrip("/")), 1
-    stem, ext = os.path.splitext(name)
-    while os.path.lexists(top / name):
-        n += 1
-        name = f"{stem} {n}{ext}"
-    relocate(path, top / name)
-    return str(top / name)
+def _trash_mac(path: str):
+    """The system does it, so the file can be put back from the Dock too, and a file on another disk goes to that disk's own trash."""
+    import AppKit as AK
+    ok, now, err = AK.NSFileManager.defaultManager().trashItemAtURL_resultingItemURL_error_(AK.NSURL.fileURLWithPath_(os.path.abspath(path)), None, None)
+    if not ok:
+        raise OSError(1, str(err.localizedDescription() if err is not None else "not moved to the trash"), path)
+    return str(now.path()) if now is not None else None
 
 
 def _trash_windows(path: str):

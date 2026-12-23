@@ -15,6 +15,7 @@ import json
 import os
 import select
 import socket
+import sys
 import ssl
 import threading
 import time
@@ -114,7 +115,7 @@ class _Line:
         self.took, self.used, self.fresh = time.monotonic() - t0, time.monotonic(), True
         with contextlib.suppress(OSError):
             # the network may change under an open line (another Wi-Fi, a VPN, the computer slept): what nobody confirms for 8 s is lost
-            self.c.sock.setsockopt(socket.IPPROTO_TCP, *((5, LOST) if os.name == "nt" else (socket.TCP_USER_TIMEOUT, LOST * 1000)))
+            self.c.sock.setsockopt(socket.IPPROTO_TCP, *((5, LOST) if os.name == "nt" else (0x80, LOST) if sys.platform == "darwin" else (socket.TCP_USER_TIMEOUT, LOST * 1000)))
 
     def open(self) -> bool:
         """Can it still be used? A line on which something comes without a question was closed at the other end."""

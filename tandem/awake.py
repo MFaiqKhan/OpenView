@@ -2,10 +2,12 @@
 
 A locked screen stops OpenView (it cannot see or reach the desktop any more), so a long task done while the
 user is away ended with "screen-locked". Linux: org.freedesktop.ScreenSaver.Inhibit on the session bus (KDE,
-GNOME, Xfce ...); the hold also ends when OpenView exits. Windows: SetThreadExecutionState.
+GNOME, Xfce ...); the hold also ends when OpenView exits. Windows: SetThreadExecutionState. Mac: caffeinate.
 """
 from __future__ import annotations
 
+import os
+import subprocess
 import sys
 import threading
 
@@ -27,6 +29,8 @@ class Awake:
                     import ctypes
                     ES_CONTINUOUS, ES_SYSTEM_REQUIRED, ES_DISPLAY_REQUIRED = 0x80000000, 0x00000001, 0x00000002
                     ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED)
+                elif sys.platform == "darwin":
+                    self.cookie = subprocess.Popen(["caffeinate", "-di", "-w", str(os.getpid())], stdin=subprocess.DEVNULL)      # ends with OpenView
                 else:
                     from gi.repository import Gio, GLib
                     if self._bus is None:
@@ -48,6 +52,9 @@ class Awake:
                 if sys.platform == "win32":
                     import ctypes
                     ctypes.windll.kernel32.SetThreadExecutionState(0x80000000)
+                elif sys.platform == "darwin":
+                    self.cookie.terminate()
+                    self.cookie.wait(2)
                 elif self.cookie is not None:
                     from gi.repository import Gio, GLib
                     self._bus.call_sync("org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver",

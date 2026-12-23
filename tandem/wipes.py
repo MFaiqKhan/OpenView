@@ -19,7 +19,7 @@ SYSTEM = {"bin", "boot", "dev", "etc", "home", "lib", "lib32", "lib64", "libx32"
 DEEPER = re.compile(r"/(usr|boot|home|mnt|media|Users|Volumes|System|run/media|media/[^/]+|run/media/[^/]+)/[^/]+|/var/(lib|home|mnt|db)|/lib(64)?/modules|/etc/(ssh|ssl|pam\.d|systemd)|/run/media")
 SHARED = {"/opt", "/srv", "/usr/local", "/mnt", "/media", "/run/media"}        # giving these to oneself is ordinary, deleting them is not
 DRIVES = re.compile(r"/(mnt|media|Volumes)/[^/]+|/media/[^/]+/[^/]+|/run/media(/[^/]+){0,2}")
-NAMES = ("Documents", "Desktop", "Downloads", "Pictures", "Videos", "Music", "OneDrive", ".config", ".local", ".ssh", ".gnupg", ".mozilla", ".thunderbird", ".var")
+NAMES = ("Documents", "Desktop", "Downloads", "Pictures", "Videos", "Movies", "Music", "OneDrive", ".config", ".local", ".ssh", ".gnupg", ".mozilla", ".thunderbird", ".var")
 MAIN = {*(x.lower() for x in NAMES), ".local/share", "appdata", "appdata/roaming", "appdata/local", "library", "library/application support"}
 WINDOWS = re.compile(r"[a-z]:(/(users(/[^/]+)?|program files( \(x86\))?|programdata|windows(/.*)?)?)?/?", re.I)
 UNKNOWN = re.compile(r"\$\{?\w+(\[[@*]\])?\}?|\$\{?env:\w+\}?|%\w+%|\$\(\u2026\)")
@@ -58,6 +58,9 @@ ALWAYS = [(re.compile(rx, re.I), what) for rx, what in (
     (r":\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:", "the running system"),
     (r"\bformat\s+[a-z]:|\b(diskpart|clear-disk|format-volume|initialize-disk|remove-partition)\b|\bcipher\s+/w", "a disk"),
     (r"\b(vssadmin|wbadmin)\b[^|;&\n]{0,300}\bdelete\b|\bwmic\b[^|;&\n]{0,300}\bshadowcopy\b[^|;&\n]{0,300}\bdelete\b", "the backups"),
+    (r"\bdiskutil\b[^|;&\n]{0,60}\b(erase(disk|volume|cd|optical)?|zerodisk|randomdisk|secureerase|partitiondisk|reformat|delete(container|volume|volumegroup))\b|\bnewfs_\w+\s[^|;&\n]{0,300}/dev/|"
+     r"\basr\b[^|;&\n]{0,300}--erase", "a disk"),
+    (r"\btmutil\s+(delete|deletelocalsnapshots|deleteinprogress)\b", "the backups"),
     (r"\bbcdedit\b|\breg\s+delete\s+hk(lm|ey_local)|\bremove-item\b[^|;\n]{0,300}\bhk(lm|ey_local_machine):", "the system"),
 )]
 # without one of these words there is nothing to take apart

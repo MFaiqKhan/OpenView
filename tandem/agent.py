@@ -1192,7 +1192,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                 over = None
                 continue
             over = over or now
-            if front != was and now - over >= 0.4 or now - over >= (1.0 if code else 4.0):
+            if front != was and now - over >= 0.4 or now - over >= (1.0 if code else 8.0 if osp.MAC else 4.0):
                 return None, code
         return None, None
 
@@ -1226,7 +1226,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
             return False
         classes, ours = APP_CLASSES[kind][1], getattr(self.launcher, "ours", None)
         if kind == "browser" and "browser" not in app.lower():   # named: Chrome is not Firefox
-            classes = ("firefox",) if "firefox" in app.lower() else ("msedge",) if "edge" in app.lower() else ("chrome", "chromium")
+            classes = ("firefox",) if "firefox" in app.lower() else ("msedge", "microsoft edge") if "edge" in app.lower() else ("safari",) if "safari" in app.lower() else ("chrome", "chromium")
         return any(c in (w["app"] or "").lower() for c in classes) and (kind != "browser" or ours is None or ours(w["pid"]))
 
     def _files_by_number(self, ids: list) -> list[str]:
@@ -3972,10 +3972,10 @@ def recent_files(home: str, roots: list[str], since: float, limit: int = 8) -> l
 
 COMBO = re.compile(r"^(ctrl|alt|shift|super)(\+(ctrl|alt|shift|super))*\+[A-Za-z0-9]+$", re.I)
 APP_CLASSES = {  # names the model may use -> parts of the window class
-    "files": (("file manager", "files", "dolphin", "file explorer", "explorer"), ("dolphin", "nautilus", "thunar", "explorer.exe")),
-    "editor": (("text editor", "editor", "mousepad", "notepad", "kate"), ("mousepad", "kate", "kwrite", "notepad")),
-    "browser": (("browser", "web browser", "firefox", "chrome", "google chrome", "chromium", "edge", "microsoft edge"),
-                ("firefox", "chrome", "chromium", "msedge")),
+    "files": (("file manager", "files", "dolphin", "file explorer", "explorer", "finder"), ("dolphin", "nautilus", "thunar", "explorer.exe", *(("finder",) if osp.MAC else ()))),
+    "editor": (("text editor", "editor", "mousepad", "notepad", "kate", "textedit"), ("mousepad", "kate", "kwrite", "notepad", "textedit")),
+    "browser": (("browser", "web browser", "firefox", "chrome", "google chrome", "chromium", "edge", "microsoft edge", "safari"),
+                ("firefox", "chrome", "chromium", "msedge", "microsoft edge", "safari")),
 }
 STOPWORDS = {"file", "files", "folder", "folders", "this", "that", "with", "from", "into", "open", "save", "called",
              "named", "name", "text", "make", "move", "copy", "delete", "rename", "create", "write", "page", "everywhere",

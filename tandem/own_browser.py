@@ -13,11 +13,11 @@ import subprocess
 import time
 from urllib.parse import quote
 
-from . import osp
+from . import mac, osp
 from .osp import os
 from .safety import CONFIRM, Decision
 
-NAMES = {"chrome": "Chrome", "chromium": "Chromium", "firefox": "Firefox", "edge": "Edge"}
+NAMES = {"chrome": "Chrome", "chromium": "Chromium", "firefox": "Firefox", "edge": "Edge", **({"safari": "Safari"} if osp.MAC else {})}
 ABOUT = re.compile(r"\b(chrome|chromium|firefox|microsoft edge|browser|tabs?)\b", re.I)
 NEW_TAB = re.compile(r"\b(new|another|separate|fresh|second)\s+(\w+\s+){0,3}(tab|window)\b", re.I)
 OPEN_TAB = re.compile(r"\b(current|currently open|this|same|existing|active|my|(already|the) open(ed)?)\s+(\w+\s+){0,3}tab\b"
@@ -39,7 +39,7 @@ BLIND = ("This window cannot be read: the browser was started without it. Here y
 def kind_of(app: str) -> str:
     """Which browser a window class belongs to, or nothing."""
     app = (app or "").lower()
-    return next((k for k, cls in (("edge", "msedge"), ("edge", "microsoft-edge"), ("chromium", "chromium"), ("chrome", "chrome"), ("firefox", "firefox"))
+    return next((k for k, cls in (("edge", "msedge"), ("edge", "microsoft-edge"), ("edge", "microsoft edge"), ("safari", "safari"), ("chromium", "chromium"), ("chrome", "chrome"), ("firefox", "firefox"))
                  if cls in app), "")
 
 
@@ -57,6 +57,8 @@ def default_kind() -> str:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\https\UserChoice") as k:
                 said = winreg.QueryValueEx(k, "ProgId")[0].lower()
             return "edge" if "msedge" in said else "firefox" if "firefox" in said else "chrome" if "chrome" in said else "edge"
+        if osp.MAC:
+            return kind_of(mac.default_browser()) or "safari"
         said = subprocess.run(["xdg-settings", "get", "default-web-browser"], capture_output=True, text=True, timeout=5).stdout
         return kind_of(said) or "firefox"
     except (OSError, subprocess.SubprocessError):
@@ -69,6 +71,9 @@ def profile_root(kind: str) -> str:
         base = {"chrome": ("LOCALAPPDATA", "Google/Chrome/User Data"), "edge": ("LOCALAPPDATA", "Microsoft/Edge/User Data"),
                 "chromium": ("LOCALAPPDATA", "Chromium/User Data"), "firefox": ("APPDATA", "Mozilla/Firefox")}[kind]
         return os.path.join(os.environ.get(base[0]) or "C:/", base[1])
+    if osp.MAC:
+        return os.path.expanduser("~/Library/" + {"chrome": "Application Support/Google/Chrome", "edge": "Application Support/Microsoft Edge", "chromium": "Application Support/Chromium",
+                                                  "firefox": "Application Support/Firefox", "safari": "Safari"}[kind])
     conf = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
     if kind == "firefox":
         old = os.path.expanduser("~/.mozilla/firefox")
@@ -78,7 +83,7 @@ def profile_root(kind: str) -> str:
 
 def profiles(kind: str) -> dict[str, list[str]]:
     """Folder of each Chrome profile -> the names it has. Read here only, never sent to the model."""
-    if kind == "firefox":
+    if kind in ("firefox", "safari"):
         return {}
     try:
         with open(os.path.join(profile_root(kind), "Local State"), encoding="utf-8") as f:
@@ -283,7 +288,7 @@ class OwnBrowser:
         so not one button in it can be read and every click would be a guess (21 December 2026: an X thread went in
         circles). Close it the clean way, so it keeps its tabs, switch the desktop's accessibility on for later starts,
         and let it start again from here, readable. Once per session; TANDEM_FIX_BROWSER=off turns it off."""
-        if osp.WINDOWS or os.environ.get("TANDEM_FIX_BROWSER", "auto") == "off" or getattr(self.launcher, "fixed_access", False):
+        if osp.WINDOWS or osp.MAC or os.environ.get("TANDEM_FIX_BROWSER", "auto") == "off" or getattr(self.launcher, "fixed_access", False):
             return False
         try:
             from . import a11y_linux

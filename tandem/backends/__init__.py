@@ -5,6 +5,9 @@ def desktop_class():
     if sys.platform == "win32":
         from .windows import WindowsDesktop
         return WindowsDesktop
+    if sys.platform == "darwin":
+        from .mac import MacDesktop
+        return MacDesktop
     if os.environ.get("XDG_SESSION_TYPE") == "x11" or not os.environ.get("WAYLAND_DISPLAY"):
         from .x11desktop import X11Desktop
         return X11Desktop

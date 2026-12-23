@@ -120,8 +120,8 @@ def called(name: str, windows: list[dict], loose: bool = False, closing: bool = 
     key = re.sub(r"^(the|my)\s+", "", name.lower().strip())
     key = ALIASES.get(key, key)
     cls = next((c for names, c in APP_CLASSES.values() if key in names and key == "browser" or key in names and key in ("file manager", "text editor")), None)
-    if cls is None and key in ("chrome", "firefox", "edge"):
-        cls = {"chrome": ("chrome", "chromium"), "firefox": ("firefox",), "edge": ("edge",)}[key]
+    if cls is None and key in ("chrome", "firefox", "edge", "safari"):
+        cls = {"chrome": ("chrome", "chromium"), "firefox": ("firefox",), "edge": ("edge",), "safari": ("safari",)}[key]
     if cls is not None:
         return [w for w in windows if any(c in (w.get("app") or "").lower() for c in cls)]
     app = apps.exact(key)
@@ -208,6 +208,8 @@ def _sound(q: dict, b, run=_run, which=shutil.which) -> str:
             for _ in range(n):
                 b.key(key)
         return f"Volume {q['to']} percent." if "to" in q else "Louder." if q["by"] > 0 else "Quieter."
+    if osp.MAC:
+        return _sound_mac(q, run)
     now = level(run, which)
     if now is None:
         return "NOT done: I cannot reach the sound settings of this computer."
@@ -226,6 +228,21 @@ def _sound(q: dict, b, run=_run, which=shutil.which) -> str:
         mute(False)
     got = level(run, which)
     return f"Volume {got[0] if got else want} percent."
+
+
+def _sound_mac(q: dict, run=_run) -> str:
+    from . import mac
+    op, now = q["op"], mac.level(run)
+    if now is None:
+        return "NOT done: this loudspeaker has a volume control of its own, which I cannot reach."
+    if op in ("mute", "unmute"):
+        mac.mute(op == "mute", run)
+        return "Muted." if op == "mute" else f"The sound is on, volume {now[0]} percent."
+    want = max(0, min(100, q["to"] if "to" in q else now[0] + q["by"]))
+    mac.set_level(want, run)
+    if now[1] and want >= now[0]:
+        mac.mute(False, run)
+    return f"Volume {(mac.level(run) or (want,))[0]} percent."
 
 
 # ---------- music and videos ----------
@@ -247,7 +264,7 @@ def _players(bus) -> list[tuple[str, str]]:
 
 def _media(q: dict, b, bus=None) -> str:
     op = q["op"]
-    if osp.WINDOWS:
+    if osp.WINDOWS or osp.MAC:
         b.key({"pause": "playpause", "play": "playpause", "next": "medianext", "previous": "mediaprevious"}[op])
         return {"pause": "Paused.", "play": "Playing.", "next": "Next one.", "previous": "The one before."}[op]
     from gi.repository import Gio, GLib
@@ -281,6 +298,9 @@ def battery(base: str = "/sys/class/power_supply") -> str:
         if not ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(p)) or p.flag & 128 or p.percent > 100:
             return "This computer has no battery."
         return f"The battery is at {p.percent} percent{', and it is charging' if p.ac == 1 and p.percent < 100 else ''}."
+    if osp.MAC:
+        from . import mac
+        return mac.battery()
     for d in sorted(Path(base).glob("*")) if Path(base).is_dir() else ():
         try:
             if (d / "type").read_text().strip() != "Battery" or (d / "scope").exists() and (d / "scope").read_text().strip() == "Device":     # not the one in the mouse

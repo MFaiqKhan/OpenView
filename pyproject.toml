@@ -13,10 +13,12 @@ license-files = ["LICENSE", "tandem/silero_vad.LICENSE.txt"]
 authors = [{ name = "Muhammad Faiq Khan" }]
 keywords = ["computer-use", "voice", "agent", "kde", "wayland", "windows", "accessibility", "local-llm"]
 # PyGObject, GStreamer, GTK 3 and gtk-layer-shell come from the distribution (see README)
-dependencies = ["numpy", "pillow", "comtypes>=1.4.8; sys_platform == 'win32'"]
+dependencies = ["numpy", "pillow", "comtypes>=1.4.8; sys_platform == 'win32'",
+                "pyobjc-framework-Cocoa>=11; sys_platform == 'darwin'", "pyobjc-framework-Quartz>=11; sys_platform == 'darwin'",
+                "pyobjc-framework-ApplicationServices>=11; sys_platform == 'darwin'", "pyobjc-framework-ScreenCaptureKit>=11; sys_platform == 'darwin'"]
 
 [project.optional-dependencies]
-voice = ["onnxruntime>=1.20", "sounddevice>=0.5; sys_platform == 'win32'"]     # onnxruntime also reads text in pictures
+voice = ["onnxruntime>=1.20", "sounddevice>=0.5; sys_platform == 'win32' or sys_platform == 'darwin'"]     # onnxruntime also reads text in pictures
 phone = ["segno>=1.6", "cryptography>=42"]
 claude = ["anthropic>=0.80"]     # only for Claude models (Anthropic's own SDK)
 live = ["google-genai>=3.0"]     # only for --model live (the screen as a live video, Gemini Live)

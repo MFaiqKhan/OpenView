@@ -1,9 +1,10 @@
-"""What goes on in the terminals of a window, from /proc (Linux): does a shell wait for a command, or does a program run?
+"""What goes on in the terminals of a window, from /proc (Linux) or ps (Mac): does a shell wait for a command, or does a program run?
 
 The kernel knows which program of a terminal gets the keys. Only names and numbers of processes are read, never text."""
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 SHELLS = {"bash", "zsh", "fish", "sh", "dash", "ksh", "mksh", "tcsh", "csh", "nu", "xonsh", "elvish", "ash"}
@@ -12,6 +13,9 @@ SHELLS = {"bash", "zsh", "fish", "sh", "dash", "ksh", "mksh", "tcsh", "csh", "nu
 def _stats() -> dict[int, tuple[str, int, int, int, int]]:
     """pid -> name, parent, process group, terminal, the group that has the terminal's keys."""
     out = {}
+    if sys.platform == "darwin":
+        from . import mac
+        return mac.stats()
     try:
         names = os.listdir("/proc")
     except OSError:

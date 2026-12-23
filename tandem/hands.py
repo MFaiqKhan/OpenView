@@ -17,8 +17,8 @@ from .safety import OFFICE_APPS, orders_in
 from .textedit import closest_line, find_all, keeps_original, line_changes, line_span, pick_option, real_breaks, to_append, whole_words
 
 TRASH = "the trash"
-EDITOR_CLASSES = ("mousepad", "kate", "kwrite", "notepad")
-FILES_CLASSES = ("dolphin", "nautilus", "thunar", "explorer.exe")
+EDITOR_CLASSES = ("mousepad", "kate", "kwrite", "notepad", "textedit")
+FILES_CLASSES = ("dolphin", "nautilus", "thunar", "explorer.exe", *(("finder",) if osp.MAC else ()))
 ENCODINGS = ("utf-8", "cp1252", "utf-16") if osp.WINDOWS else ("utf-8",)   # what Notepad may save a file in
 # about places in a text. "All" and "every" alone are not: "fix the date in every open file, then add Bob" names no place
 EVERYWHERE = re.compile(r"\b(everywhere|throughout|(every|each|all|both)( the| of the)? (places?|occurrences?|instances?|mentions?|times?|spots?))\b", re.I)
@@ -133,7 +133,7 @@ class Hands:
         if not c and a is not None:
             c = next((str(w["app"] or "").lower() for w in self.b.windows() if w["active"]), "")
         return "files" if any(x in c for x in FILES_CLASSES) else "editor" if any(x in c for x in EDITOR_CLASSES) else \
-            "browser" if any(x in c for x in ("firefox", "chrom", "msedge")) else c
+            "browser" if any(x in c for x in ("firefox", "chrom", "msedge", "microsoft edge", "safari")) else c
 
     def _carry_on(self, t0: float, heard: int) -> bool:
         """False as soon as the user stops it, speaks or takes the mouse."""
@@ -146,7 +146,7 @@ class Hands:
         def there():
             return self._front_kind() == "files" and base.lower() in self._front_title().lower()
         for _ in range(2):  # a forgotten dialog of the file manager would swallow the keys
-            if self._front_kind() == "files" and not re.search(r"dolphin|files|thunar", self._front_title(), re.I):
+            if self._front_kind() == "files" and not osp.MAC and not re.search(r"dolphin|files|thunar", self._front_title(), re.I):
                 self.b.key("Escape")
                 time.sleep(0.3)
         if self._front_kind() != "files":
@@ -907,10 +907,43 @@ class Hands:
             return 'use save_as with the new file name, so that the original stays as it is'
         return "key ctrl+s saves it" if self._open_file() else "use save_as with the full path"
 
+    def _save_panel(self, path: str) -> str:
+        """The Mac's Save dialog: the folder goes into "Go to Folder", the name into the field that has the keys at first. "" when it was sent off."""
+        def wait(done, seconds):
+            t = time.time()
+            while time.time() - t < seconds and not self.stop_event.is_set():
+                if (got := done()):
+                    return got
+                time.sleep(0.1)
+            return None
+
+        def panel():
+            return a11y.file_dialog(self.b.scope_pids(), fresh=True)
+        had = os.path.exists(path)
+        self.b.key("cmd+alt+shift+s")
+        if wait(panel, 5) is None:
+            self.b.key("ctrl+s")                    # a page that was never saved
+            if wait(panel, 5) is None:
+                return "error: the Save dialog did not open. Look at the screen"
+        time.sleep(0.3)
+        self.b.key("ctrl+a")
+        self.b.type_text(os.path.basename(path))
+        self.b.key("cmd+shift+g")
+        time.sleep(0.6)
+        self.b.key("ctrl+a")
+        self.b.type_text(os.path.dirname(path))
+        time.sleep(0.4)
+        self.b.key("Return")
+        time.sleep(0.6)
+        self.b.key("Return")
+        return "the Save dialog asks whether to replace the file. Look at the screen" if had else ""
+
     def _open_file(self) -> str | None:
         """The file shown in the text editor in front (from its window title)."""
         if self._front_kind() != "editor":
             return None
+        if osp.MAC:                                   # its title is only the name; the system tells the whole path
+            return (self.b.active_window() or {}).get("doc") or None
         m = re.match(r"^\*?\s*(.+?)\s+[-—]\s+[\w ]+$", self._front_title())
         p = m.group(1).strip() if m else ""
         return self._abs_path(p) if osp.is_path(p) else self._known_file(p)
@@ -937,6 +970,9 @@ class Hands:
             return "error: no text editor is open"
         if self._open_file() == path:
             self.b.key("ctrl+s")
+        elif osp.MAC:
+            if (said := self._save_panel(path)):
+                return said
         else:
             had = os.path.exists(path)
             self.b.key("ctrl+shift+s")

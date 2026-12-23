@@ -144,9 +144,9 @@ NOT_BUYING = re.compile(r"^\W*((order(ed)? by|order:)|(sort|alphabetical|display
 # a row in a list of mails: "Your Order #567 Has Shipped! support@shop.com"
 TOLD = re.compile(r"\b(has|have|had|was|were|is|are)( now)?( been)? (shipped|sent|delivered|placed|received|confirmed|paid|due|ready|on (its|the) way)\b|\S@\S+\.\w", re.I)
 DOES = re.compile(r"\W*(pay|buy|place|complete|confirm|submit|send|order|book|donate|subscribe|delete|erase|wipe|empty|checkout|check out|purchase|accept|agree|yes|ok|continue)\b", re.I)
-EDITORS = ("mousepad", "kate", "kwrite", "notepad", "gedit", "text-editor", "texteditor")
+EDITORS = ("mousepad", "kate", "kwrite", "notepad", "gedit", "text-editor", "texteditor", "textedit")
 OFFICE_APPS = ("libreoffice", "soffice", "gimp", "inkscape", "onlyoffice", "wps", "winword", "excel", "powerpnt", "krita", "okular")
-FILE_APPS = ("dolphin", "nautilus", "thunar", "nemo", "pcmanfm", "explorer.exe")
+FILE_APPS = ("dolphin", "nautilus", "thunar", "nemo", "pcmanfm", "explorer.exe", *(("finder",) if osp.MAC else ()))
 TRASH_NAMES = re.compile(r"\b(move to (the )?(trash|wastebin|bin)|delete)\b", re.I)
 DELETE_NAMES = re.compile(r"\b(delete permanently|permanently delete|empty trash|empty bin|erase|wipe|"
                           r"delete forever|delete account|format (the |this )?(disk|drive|partition|volume|card|usb|device))\b|^\s*format\s*(\.\.\.|…)?\s*$", re.I)   # a button called just "Format", not "Format Code"
@@ -170,7 +170,7 @@ CONSOLE_APPS = re.compile(r"python|node|irb|ghci|psql|mysql|sqlite|bash|zsh|fish
 TERMINALS = ("alacritty", "konsole", "kitty", "foot", "wezterm", "terminal", "xterm", "terminator", "tilix", "ghostty", "yakuake", "powershell", "pwsh", "cmd.exe", "conhost", "wt.exe",
              "ptyxis", "kgx", "gnome.console", "guake", "rxvt", "cosmicterm", "cosmic-term", "warp", "terminology", "tabby", "blackbox", "openconsole", "mintty", "git-bash")
 # What is typed here is started: on Windows the address bar of the file manager, the Run box and the Start menu, on Linux KRunner and its like
-STARTERS = ("explorer.exe", "searchhost.exe", "searchapp.exe", "startmenuexperiencehost.exe", "powertoys") if osp.WINDOWS else \
+STARTERS = ("explorer.exe", "searchhost.exe", "searchapp.exe", "startmenuexperiencehost.exe", "powertoys") if osp.WINDOWS else ("spotlight", "alfred", "raycast", "launchbar") if osp.MAC else \
            ("krunner", "plasmashell", "gnome-shell", "rofi", "wofi", "fuzzel", "dmenu", "bemenu", "tofi", "albert", "ulauncher", "kickoff", "walker", "gmrun", "xfce4-appfinder", "xfrun4", "lxqt-runner", "cinnamon", "synapse")
 ONLY_STARTERS = tuple(x for x in STARTERS if x not in ("explorer.exe", "plasmashell", "gnome-shell", "cinnamon"))     # these are nothing else than that
 # what is no name of a program: signs of a command line or an address, and what ends the session
@@ -206,7 +206,7 @@ CONFIRM_CMDS = [
 
 TOKENS = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+\.[\w.-]+|https?://[^\s'\"<>]+|www\.[^\s'\"<>]+|(?<![\w-])[\w-]+\.(?:com|net|org|io|ru|xyz|info|biz|co)\b[^\s'\"<>]*"
                     r"|(?:~|/|\b[A-Za-z]:\\)[\w.\\/-]{3,}|\b\d{6,}\b", re.I)
-EGRESS_APPS = ("firefox", "chrome", "chromium", "google-chrome", "msedge", "brave", "opera", "vivaldi", "outlook", "olk.exe", "whatsapp", "discord", "slack", "telegram",
+EGRESS_APPS = ("firefox", "chrome", "chromium", "google-chrome", "msedge", "microsoft edge", "safari", "brave", "opera", "vivaldi", "outlook", "olk.exe", "whatsapp", "discord", "slack", "telegram",
                "thunderbird", "signal", "teams")
 
 
@@ -215,7 +215,7 @@ IN_TEXT = re.compile(r"(?:^|\s|=|[\"'])(~/[^\s\"']*|~(?=\s|$)|/[^\s\"']+)" if no
                      r"(?:^|\s|=|[\"'])(~[\\/][^\s\"']*|~(?=\s|$)|[A-Za-z]:[\\/][^\s\"']*|\\\\[^\s\"']+|%\w+%[^\s\"']*|/(?=\w{2,})[^\s\"']+/[^\s\"']*)")
 # what opens other doors: keys, saved logins. Their text would go to the model, so even a command that only reads is asked about
 PRIVATE_FILES = re.compile(r"(^|[\s/\\\"'=:])(\.ssh|\.gnupg|\.aws|\.kube|\.netrc|\.pgpass|\.git-credentials|\.password-store|id_(rsa|ed25519|ecdsa|dsa)|etc/g?shadow-?|kwalletd|"
-                           r"\.config[/\\](tandem|gh|gcloud)|login data|key4\.db|logins\.json|[\w. -]+\.(kdbx?|ppk|p12|pfx|jks|keystore)|wallet\.dat)(?=[\s/\\\"';|&-]|$)", re.I)
+                           r"\.config[/\\](tandem|gh|gcloud)|library[/\\]keychains|openview[/\\]config|login data|key4\.db|logins\.json|[\w. -]+\.(kdbx?|ppk|p12|pfx|jks|keystore)|wallet\.dat)(?=[\s/\\\"';|&-]|$)", re.I)
 _PUBLIC = re.compile(r"(?<!\S)\S+\.pub\b")          # the half of a key that everybody may see
 STARTS = re.compile(r"\.(exe|msi|msix|bat|cmd|ps1|vbs|vbe|jse|wsf|hta|scr|com|pif|reg|appimage|run|sh|desktop|jar)[. ]*$", re.I)      # opened, these run
 _KEYS = r"\W*((ctrl|control|strg|ctl)\+(alt\+)?(shift\+|umschalt\+|maj\+|may\u00fas\+)?\w)?\W*"           # the key behind the name in a menu

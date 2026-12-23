@@ -9,6 +9,7 @@ import re
 import sys
 
 WINDOWS = sys.platform == "win32"
+MAC = sys.platform == "darwin"
 
 
 def slashes(p):
@@ -78,7 +79,7 @@ def known_folders() -> dict[str, str]:
 
 def user_dirs(home: str) -> list[str]:
     """The user's own folders under Linux, as the desktop calls them: "Téléchargements", "Dokumente". Not the home folder itself, which stands there for a folder that was switched off."""
-    if WINDOWS:
+    if WINDOWS or MAC:           # a Mac shows them in the user's language, but on the disk they have their English names
         return []
     out = []
     for conf in dict.fromkeys((_os.path.join(_os.environ.get("XDG_CONFIG_HOME") or _os.path.join(home, ".config"), "user-dirs.dirs"), _os.path.join(home, ".config", "user-dirs.dirs"))):
@@ -119,7 +120,7 @@ def short(p: str, home: str) -> str:
 
 
 def _fold(p: str) -> str:
-    return slashes(p).lower() if WINDOWS else p
+    return slashes(p).lower() if WINDOWS else p.lower() if MAC else p
 
 
 def same(a: str, b: str) -> bool:
@@ -127,7 +128,7 @@ def same(a: str, b: str) -> bool:
 
 
 def inside(p: str, folder: str) -> bool:
-    """Is p below this folder? Both must be full paths; Windows does not tell capitals from small letters."""
+    """Is p below this folder? Both must be full paths; Windows and the Mac do not tell capitals from small letters."""
     return _fold(p).startswith(_fold(folder).rstrip("/") + "/")
 
 
@@ -138,6 +139,8 @@ def data_dir() -> "_os.PathLike":
         return Path(_os.environ["TANDEM_DATA"])
     if WINDOWS:
         return Path(_os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local") / "Tandem"
+    if MAC and not _os.environ.get("XDG_DATA_HOME"):
+        return Path.home() / "Library/Application Support/OpenView"
     return Path(_os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / "tandem"
 
 
@@ -145,6 +148,8 @@ def config_dir():
     from pathlib import Path
     if WINDOWS:
         return Path(_os.environ.get("APPDATA") or Path.home() / "AppData/Roaming") / "Tandem"
+    if MAC and not _os.environ.get("XDG_CONFIG_HOME"):
+        return Path.home() / "Library/Application Support/OpenView/config"
     return Path(_os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "tandem"
 
 

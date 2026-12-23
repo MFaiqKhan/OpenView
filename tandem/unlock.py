@@ -20,12 +20,13 @@ import subprocess
 import sys
 import threading
 
+from . import mac
 from .osp import config_dir
 
 FILE = config_dir() / "phone-unlock.json"
 WRONG_LIMIT = 5
 ITERATIONS = 300_000
-WINDOWS = sys.platform == "win32"
+WINDOWS, MAC = sys.platform == "win32", sys.platform == "darwin"
 
 
 # ---------------- the PIN ----------------
@@ -68,7 +69,7 @@ def clear_pin(reason: str = ""):
 
 def enabled() -> bool:
     d = _read()
-    return bool(d.get("hash")) and not WINDOWS
+    return bool(d.get("hash")) and not WINDOWS and not MAC
 
 
 def off_reason() -> str:
@@ -125,6 +126,8 @@ def locked() -> bool | None:
             return not u.SwitchDesktop(desk)
         finally:
             u.CloseDesktop(desk)
+    if MAC:
+        return mac.locked()
     try:
         out = subprocess.run(["gdbus", "call", "--session", "-d", "org.freedesktop.ScreenSaver", "-o", "/ScreenSaver",
                               "-m", "org.freedesktop.ScreenSaver.GetActive"], capture_output=True, text=True, timeout=5)
@@ -147,6 +150,8 @@ def lock() -> tuple[bool, str]:
     if WINDOWS:
         import ctypes
         return (bool(ctypes.windll.user32.LockWorkStation()), "")
+    if MAC:
+        return mac.lock()
     sid = _session_id()
     r = subprocess.run(["loginctl", "lock-session", *([sid] if sid else [])], capture_output=True, text=True, timeout=10)
     return r.returncode == 0, r.stderr.strip()
@@ -155,6 +160,8 @@ def lock() -> tuple[bool, str]:
 def unlock() -> tuple[bool, str]:
     if WINDOWS:
         return False, "Windows does not let any program unlock it. Use Keep awake so it does not lock while you are away."
+    if MAC:
+        return False, "macOS does not let any program unlock it. Use Keep awake so it does not lock while you are away."
     sid = _session_id()
     if not sid:
         return False, "Could not find your login session."

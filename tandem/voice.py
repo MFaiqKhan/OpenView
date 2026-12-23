@@ -196,8 +196,8 @@ class StreamingVAD:
         return float(np.asarray(out).reshape(-1)[-1])
 
 
-def _windows_mic(name: str | None, stopped: threading.Event, off: threading.Event):
-    """The microphone on Windows, through PortAudio (the sounddevice package)."""
+def _portaudio_mic(name: str | None, stopped: threading.Event, off: threading.Event):
+    """The microphone on Windows and the Mac, through PortAudio (the sounddevice package)."""
     import sounddevice as sd
     q: queue.Queue = queue.Queue(maxsize=200)
     device = int(name) if name and name.isdigit() else name
@@ -250,7 +250,7 @@ class _Playing:
 
 
 class Mic:
-    """pw-record (PipeWire) to 16 kHz mono float chunks; on Windows PortAudio. source=path plays a WAV file instead (tests)."""
+    """pw-record (PipeWire) to 16 kHz mono float chunks; on Windows and the Mac PortAudio. source=path plays a WAV file instead (tests)."""
 
     def __init__(self, source: str | None = None, realtime: bool = True):
         self.source = source
@@ -295,10 +295,10 @@ class Mic:
                         time.sleep(dt)
                 yield x[i:i + CHUNK]
             return
-        if sys.platform == "win32":
+        if sys.platform in ("win32", "darwin"):
             while not self.stopped.is_set():
                 yield from self._wait_for_on()
-                yield from _windows_mic(self.source, self.stopped, self.off)
+                yield from _portaudio_mic(self.source, self.stopped, self.off)
             return
         args = ["pw-record", "--rate", str(SR), "--channels", "1", "--format", "s16", "--latency", "32ms"]
         if self.source:
@@ -762,8 +762,8 @@ class Listener(threading.Thread):
 
 
 class Speaker:
-    """Local TTS with Kokoro in a node process; plays with pw-play, on Windows with winsound.
-    Without Node.js or Kokoro the voice that is part of Windows speaks; on Linux OpenView then only writes."""
+    """Local TTS with Kokoro in a node process; plays with pw-play, on Windows with winsound, on the Mac with afplay.
+    Without Node.js or Kokoro the voice that is part of Windows or macOS speaks; on Linux OpenView then only writes."""
 
     def __init__(self, voice: str = "af_heart", listener: Listener | None = None, speed: float = 1.05, sink: str | None = None):
         self.listener = listener
@@ -835,6 +835,25 @@ class Speaker:
             return None
         return {"ok": True, "audio_s": time.time() - t0}
 
+    def _say_mac(self, text: str) -> dict | None:
+        """The voice that is part of macOS."""
+        t0 = time.time()
+        self.hush.clear()
+        self._polite()
+        try:
+            self.play_proc = subprocess.Popen(["say", "-r", str(round(180 * self.speed)), "-f", "-"], stdin=subprocess.PIPE, text=True, encoding="utf-8")
+            self.play_proc.stdin.write(text)
+            self.play_proc.stdin.close()
+        except OSError:
+            return None
+        while self.play_proc.poll() is None:
+            if self.listener is not None:
+                self.listener.mute(0.5)
+            if self.hush.is_set() or time.time() - t0 > 120:
+                self.play_proc.terminate()
+            time.sleep(0.05)
+        return {"ok": True, "audio_s": time.time() - t0}
+
     def _kept(self, text: str) -> Path | None:
         """Where the sound of a phrase that comes again and again is kept."""
         return osp.data_dir() / "voice" / (f"{self.voice}-{self.speed:.2f}-" + re.sub(r"\W+", "-", text.lower()).strip("-")[:60] + ".wav") if text in AGAIN else None
@@ -850,7 +869,7 @@ class Speaker:
         if self.listener is not None:
             self.listener.mute(seconds + 0.4)
         self.play_proc = _Playing(path) if sys.platform == "win32" else \
-            subprocess.Popen(["pw-play", *(["--target", self.sink] if getattr(self, "sink", None) else []), path], stderr=subprocess.DEVNULL)
+            subprocess.Popen(["afplay", path] if sys.platform == "darwin" else ["pw-play", *(["--target", self.sink] if getattr(self, "sink", None) else []), path], stderr=subprocess.DEVNULL)
         self.play_proc.wait()
 
     def _again(self, text: str) -> dict | None:
@@ -881,7 +900,7 @@ class Speaker:
         with self.lock:
             self.hush.clear()
             if self.proc is None:
-                self.last = (self._say_windows(text) if sys.platform == "win32" else None) or {}
+                self.last = (self._say_windows(text) if sys.platform == "win32" else self._say_mac(text) if sys.platform == "darwin" else None) or {}
                 return self.last or None
             if (done := self._again(text)) is not None:
                 return done

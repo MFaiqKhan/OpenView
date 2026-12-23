@@ -23,7 +23,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import osp
+from . import mac, osp
 from .osp import os, shown
 
 DATA = osp.data_dir()
@@ -54,6 +54,10 @@ def _is_subvolume(p: Path) -> bool:
 def _clone(src: Path, dst: Path, share: str = "auto") -> bool:
     """Copy a file or a whole folder with its dates and rights. share="always": only if the copy can share
     its data with the original, so that it costs no space. False if something could not be read."""
+    if osp.MAC:
+        if share == "always" and not src.is_dir():
+            return mac.clone(str(src), str(dst))
+        return subprocess.run(["cp", "-ac", "--", str(src), str(dst)], capture_output=True).returncode == 0        # -c: shares the data where the disk can
     if not osp.WINDOWS:
         return subprocess.run(["cp", "-a", f"--reflink={share}", "--", str(src), str(dst)], capture_output=True).returncode == 0
     if share == "always":

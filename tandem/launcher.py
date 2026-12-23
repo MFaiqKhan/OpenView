@@ -9,7 +9,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import apps, osp
+from . import apps, mac, osp
 from .agent import DATA
 from .osp import os
 import time
@@ -25,15 +25,20 @@ APPS = {  # name -> candidates, first installed wins
 if osp.WINDOWS:
     APPS = {"text editor": [["notepad.exe"]], "file manager": [["explorer.exe"]], "firefox": [["firefox.exe"]], "chrome": [["chrome.exe"]],
             "edge": [["msedge.exe"]], "browser": [["msedge.exe"], ["chrome.exe"], ["firefox.exe"]]}
+elif osp.MAC:
+    APPS = {"text editor": [["TextEdit.app"]], "file manager": [["Finder.app"]], "firefox": [["Firefox.app"]], "chrome": [["Google Chrome.app"], ["Chromium.app"]],
+            "edge": [["Microsoft Edge.app"]], "safari": [["Safari.app"]], "browser": [["Google Chrome.app"], ["Firefox.app"], ["Microsoft Edge.app"], ["Safari.app"]]}
 if os.environ.get("TANDEM_BROWSER", "").lower() in ("chrome", "google chrome", "chromium"):   # "browser" means Chrome
     APPS["browser"] = APPS["chrome"] + [c for c in APPS["browser"] if c not in APPS["chrome"]]
 ALIASES = {"microsoft edge": "edge", "explorer": "file manager", "editor": "text editor", "notepad": "text editor", "mousepad": "text editor", "kate": "text editor",
            "files": "file manager", "dolphin": "file manager", "file explorer": "file manager",
-           "web browser": "browser", "google chrome": "chrome", "chromium": "chrome"}
+           "textedit": "text editor", "finder": "file manager", "web browser": "browser", "google chrome": "chrome", "chromium": "chrome"}
 
 
 def find_program(name: str) -> str | None:
     """Full path of an installed program. On Windows most are not on the search path but in a list of their own."""
+    if osp.MAC:
+        return mac.program_path(name)
     if not osp.WINDOWS:
         return shutil.which(name)
     import winreg
@@ -72,6 +77,8 @@ class DesktopLauncher:
         key = ALIASES.get(key, key)
         if key not in APPS:
             return self._other(app, args)
+        if osp.MAC:
+            return self._mac(key, args, profile)
         argv = next(([p, *c[1:]] if osp.WINDOWS else list(c) for c in APPS[key] if (p := find_program(c[0]))), None)
         if argv is None:
             raise ValueError(f"no {key} installed")
@@ -93,6 +100,29 @@ class DesktopLauncher:
                 argv += [f"--user-data-dir={prof}-{'edge' if 'edge' in os.path.basename(argv[0]).lower() else 'chrome'}", *CHROME_FLAGS]
         return argv + ROOMY.get(os.path.basename(argv[0]).lower(), []) + list(args)
 
+    def _mac(self, key: str, args: tuple[str, ...], profile: str) -> list[str]:
+        app = next((p for c in APPS[key] if (p := find_program(c[0]))), None)
+        if app is None:
+            raise ValueError(f"no {key} installed")
+        name = os.path.basename(app).removesuffix(".app").lower()
+        if key == "text editor":
+            return mac.open_with(app, args, mac.TEXTEDIT)
+        if key == "file manager":
+            return mac.open_with(app, args or (os.path.expanduser("~"),))
+        if name == "safari":                              # it knows no second profile: the user's own or none
+            if not self.my_browser:
+                raise ValueError("Safari is always the user's own browser. Use Chrome or Firefox, or let the user allow their own browser")
+            return mac.open_with(app, args)
+        if self.my_browser:
+            return mac.open_with(app, args, [] if name == "firefox" else ["--force-renderer-accessibility", *([f"--profile-directory={profile}"] if profile else []),
+                                                                         *(["--restore-last-session"] if self.restore else [])])
+        prof = DATA / "browser-profile"
+        prof.mkdir(parents=True, exist_ok=True)
+        if name == "firefox":
+            (prof / "user.js").write_text(FIREFOX_PREFS)
+            return mac.open_with(app, (), ["--profile", str(prof), *(["--new-window"] if len(args) < 2 else []), *(args or ("about:blank",))], own_copy=True)
+        return mac.open_with(app, (), [f"--user-data-dir={prof}-{'edge' if 'edge' in name else 'chrome'}", *CHROME_FLAGS, *args], own_copy=True)
+
     @staticmethod
     def _other(app: str, args: tuple[str, ...]) -> list[str]:
         """Any other installed program. What goes with it is one file or one web address, never an option, and nothing
@@ -110,6 +140,8 @@ class DesktopLauncher:
             if not (os.path.exists(a) if "://" not in a else hit.links and re.match(r"https?://", a, re.I)):
                 raise ValueError(f"text must be the full path of a file that exists{' or a web address' if hit.links else ''}, not {a[:80]!r}. Leave it out to just open {hit.name}")
         roomy = ROOMY.get(os.path.basename(hit.argv[0]).lower(), []) if hit.terminal and len(hit.argv) == 1 else []
+        if osp.MAC:
+            return mac.open_with(hit.argv[0], [os.path.abspath(a) if "://" not in a else a for a in args])
         return hit.argv + roomy + [os.path.abspath(a) if "://" not in a else a for a in args]
 
     def ours(self, pid: int) -> bool:
@@ -123,6 +155,8 @@ class DesktopLauncher:
                 from .win32 import command_line
                 said = command_line(pid)   # "" if Windows does not say: then only what was started from here counts
                 return str(DATA / "browser-profile").lower() in said.lower() if said else any(p.pid == pid for p in self.started)
+            if osp.MAC:
+                return str(DATA / "browser-profile") in mac.command_line(pid)
             return str(DATA / "browser-profile") in Path(f"/proc/{pid}/cmdline").read_text()
         except OSError:
             return False
@@ -153,7 +187,7 @@ def own_scope(argv: list[str]) -> list[str]:
     terminal closed, a test run over) systemd kills the program without letting it close: browsers and editors
     then say next time that they "did not close properly" and offer to restore. In its own scope it lives on."""
     import shutil
-    if osp.WINDOWS or os.environ.get("TANDEM_NO_SCOPE") or not shutil.which("systemd-run") \
+    if osp.WINDOWS or osp.MAC or os.environ.get("TANDEM_NO_SCOPE") or not shutil.which("systemd-run") \
             or not os.environ.get("XDG_RUNTIME_DIR") or not argv \
             or not os.path.exists(os.path.join(os.environ["XDG_RUNTIME_DIR"], "systemd", "private")):
         return argv     # no user systemd here (a walled test desktop, a container): start it as before
