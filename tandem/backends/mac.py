@@ -24,8 +24,10 @@ BUTTONS = {"left": (Q.kCGMouseButtonLeft, Q.kCGEventLeftMouseDown, Q.kCGEventLef
            "right": (Q.kCGMouseButtonRight, Q.kCGEventRightMouseDown, Q.kCGEventRightMouseUp, Q.kCGEventRightMouseDragged),
            "middle": (Q.kCGMouseButtonCenter, Q.kCGEventOtherMouseDown, Q.kCGEventOtherMouseUp, Q.kCGEventOtherMouseDragged)}
 MINE = 0x4F70656E        # written into every event that OpenView makes
+from ..safety import SYSTEM_ASKS  # noqa: E402
+
 NOT_PROGRAMS = {"window server", "dock", "control center", "controlcenter", "notification center", "notificationcenter", "spotlight", "wallpaper", "systemuiserver",
-                "screencaptureui", "textinputmenuagent", "universalaccessauthwarn"}
+                "screencaptureui", "textinputmenuagent"}
 
 
 def missing() -> list[str]:
@@ -177,14 +179,21 @@ class MacDesktop(Polled):
         return int(b["X"]), int(b["Y"]), int(b["Width"]), int(b["Height"])
 
     def _describe(self, w, front: int) -> dict:
-        pid, name = int(w["kCGWindowOwnerPID"]), str(w.get("kCGWindowOwnerName") or "")
+        pid, name = int(w["kCGWindowOwnerPID"]), "macOS asks" if self._asks(w) else str(w.get("kCGWindowOwnerName") or "")
         return {"id": int(w["kCGWindowNumber"]), "title": str(w.get("kCGWindowName") or "") or name, "app": name.lower(), "cls": bundle_of(pid) or name.lower(), "pid": pid,
                 "box": self._box(w), "active": int(w["kCGWindowNumber"]) == front}
 
     def _is_window(self, w) -> bool:
         x, y, width, height = self._box(w)
+        if self._asks(w):
+            return width > 60 and height > 40
         return w.get("kCGWindowLayer") == 0 and w["kCGWindowOwnerPID"] not in self.own_pids and width > 60 and height > 40 and w.get("kCGWindowAlpha", 1) > 0.05 \
             and str(w.get("kCGWindowOwnerName") or "").lower() not in NOT_PROGRAMS
+
+    @staticmethod
+    def _asks(w) -> bool:
+        """A question of macOS itself ("Allow ... to find devices on local networks?"). It lies over all programs, whichever has the keys."""
+        return bundle_of(int(w["kCGWindowOwnerPID"])) in SYSTEM_ASKS or str(w.get("kCGWindowOwnerName") or "").lower() in SYSTEM_ASKS
 
     def windows(self):
         """Back to front, like a pile."""
@@ -196,6 +205,8 @@ class MacDesktop(Polled):
         """The window in front of the program that gets the keys. A program can be in front without a window: then none is."""
         if not ws:
             return 0
+        if (asks := next((w for w in ws if self._asks(w)), None)) is not None:
+            return int(asks["kCGWindowNumber"])
         pid = a11y.front_pid()
         if not pid or pid in self.own_pids:
             return int(ws[0]["kCGWindowNumber"])

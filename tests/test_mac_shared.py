@@ -101,3 +101,24 @@ def test_other_windows_of_the_packaged_app(monkeypatch):
     assert app.command("settings")[1:] == ["-m", "tandem.cli", "settings"]
     monkeypatch.setattr(app.sys, "frozen", True, raising=False)
     assert app.command("phone", "--window")[1:] == ["phone", "--window"]
+
+
+@pytest.mark.parametrize("action, name, asks", [
+    ("click", "Allow", True), ("click", "Open", True), ("click", "OK", True), ("click", "Open System Settings", True), ("click", "Don\u2019t Allow", False), ("click", "Don't Allow", False),
+    ("click", "Cancel", False), ("click", "Move to Trash", False), ("key", "", True)])
+def test_a_question_of_macos_is_answered_by_the_user(action, name, asks):
+    from tandem.elements import Element
+    from tandem.safety import CONFIRM, Gate, Ledger
+    el = Element(1, "button", name, (10, 10, 80, 30), "macos asks", 1, set(), [], None, None, "macOS asks", 0) if name else None
+    d = Gate(Ledger("open chrome"), "/home/me").decide({"action": action, "id": 1, "keys": "Return"} if name else {"action": "key", "keys": "Return"}, el, None, "macos asks", [el] if el else [], "macOS asks")
+    assert (d.kind == CONFIRM) == asks, d
+
+
+def test_a_long_computer_name(tmp_path, monkeypatch):
+    """GitHub's Mac has a name of 67 letters; a certificate takes 64."""
+    pytest.importorskip("cryptography")
+    from tandem import phone
+    monkeypatch.setattr(phone, "CERT", tmp_path / "cert.pem")
+    monkeypatch.setattr(phone, "KEY", tmp_path / "key.pem")
+    monkeypatch.setattr(phone.socket, "gethostname", lambda: "x" * 70)
+    assert phone.certificate("127.0.0.1").count(":") == 31

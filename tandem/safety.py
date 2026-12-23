@@ -21,6 +21,10 @@ from .osp import os
 from pathlib import Path
 
 ALLOW, CONFIRM, BLOCK = "allow", "confirm", "block"
+# the programs that show macOS's own questions, and the answers that give nothing away
+SYSTEM_ASKS = {"com.apple.usernotificationcenter", "usernotificationcenter", "com.apple.coreservicesuiagent", "com.apple.coreservices.uiagent", "coreservicesuiagent",
+               "com.apple.securityagent", "securityagent", "com.apple.accessibility.universalaccessauthwarn", "universalaccessauthwarn"}
+GIVES_NOTHING = re.compile(r"^(don.?t|do not|deny|cancel|not now|later|close|no\b|move to (the )?(trash|bin))", re.I)
 
 
 @dataclass
@@ -1395,6 +1399,9 @@ class Gate:
         text = action.get("text") or ""
         keys = canon_keys(action.get("keys") or "")
         app_l = kin(app)
+        if app_l == "macos asks" and (a in ("click", "double_click", "choose") and not GIVES_NOTHING.match(name.strip()) and role not in ("static", "text", "image") or
+                                      a == "key" and not re.fullmatch(r"escape|(shift\+)?tab", keys, re.I) or a == "type"):
+            return Decision(CONFIRM, f"answers a question of macOS{f' with {name.strip()[:40]!r}' if name.strip() else ''}", "settings")
         terminal = any(x in app_l for x in TERMINALS)
         launcher = a in ("type", "key") and any(x in app_l for x in STARTERS) and \
             ((target or focused).role not in ("list item", "table cell", "tree item", "icon") if (target or focused) is not None else not osp.WINDOWS)
@@ -1563,7 +1570,7 @@ class Gate:
             if keys in ("ctrl+c", "ctrl+x", "ctrl+shift+c", "ctrl+insert"):
                 self.clipboard_app = app_l or None
 
-        if a == "choose" and role == "combo box" and ("systemsettings" in app_l or app_l.startswith("kcm")):
+        if a == "choose" and role == "combo box" and (app_l.replace(" ", "").startswith("systemsettings") or "systemsettings" in app_l or app_l.startswith("kcm")):
             return Decision(CONFIRM, "changing system settings", "settings")
 
         # ---- clicks ----
@@ -1633,7 +1640,7 @@ class Gate:
                 return Decision(CONFIRM, f"'{name}' may pay with the card that is saved here ({card})", "purchase")
             if UPLOAD_NAMES.search(name) and any(x in app_l for x in EGRESS_APPS) and not any(x in app_l for x in MAIL_APPS):
                 return Decision(CONFIRM, f"'{name}' may upload a file", "egress")
-            if ("systemsettings" in app_l or app_l.startswith("kcm")) and role in CONTROLS and \
+            if (app_l.replace(" ", "").startswith("systemsettings") or "systemsettings" in app_l or app_l.startswith("kcm")) and role in CONTROLS and \
                     not re.match(r"\s*(cancel|back|close|reset|search|find|show|help|no|more|about)\b", name, re.I):
                 return Decision(CONFIRM, "changing system settings", "settings")
 

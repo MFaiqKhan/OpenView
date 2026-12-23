@@ -486,6 +486,7 @@ class WindowsAndProgramsTest(unittest.TestCase):
         self.assertTrue(all(0 <= y <= 400 for _, y in spots) and spots, spots)
 
 
+@unittest.skipIf(sys.platform in ("win32", "darwin"), "PipeWire")
 class MicrophoneTest(unittest.TestCase):
     @POSIX
     def test_it_comes_back_after_the_sound_server_did(self):

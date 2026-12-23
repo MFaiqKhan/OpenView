@@ -181,6 +181,8 @@ def window(title: str, body, buttons=(), scroll=False, closed=None):
         parts.append(stack(*buttons, across=True))
     whole = stack(*parts, gap=18)
     whole.setEdgeInsets_((20, 20, 20, 20))
+    for v in parts:                           # a stack lets a wide part run over its edge
+        v.trailingAnchor().constraintLessThanOrEqualToAnchor_constant_(whole.trailingAnchor(), -20).setActive_(True)
     style = K.NSWindowStyleMaskTitled | K.NSWindowStyleMaskClosable | K.NSWindowStyleMaskMiniaturizable
     w = K.NSWindow.alloc().initWithContentRect_styleMask_backing_defer_(((0, 0), whole.fittingSize()), style, K.NSBackingStoreBuffered, False)
     w.setReleasedWhenClosed_(False)
@@ -388,7 +390,7 @@ def ask(name: str):
 def welcome_window() -> int:
     """0: go on and start OpenView. 1: closed."""
     app, out, rows, marks = _start(), [1], [], {}
-    for name in allowed():
+    for name in (n for n in PANES if n in allowed()):
         marks[name] = (text("", width=80), button("Allow…", lambda n=name: ask(n)))
         rows.append((name, stack(stack(*marks[name], across=True), text(WHY[name], small=True), gap=4), None))
     hint = text("", small=True, width=420)

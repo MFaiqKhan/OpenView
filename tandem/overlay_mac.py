@@ -7,6 +7,7 @@ See overlay.py for the messages."""
 from __future__ import annotations
 
 import json
+import os
 import queue
 import subprocess
 import sys
@@ -116,12 +117,16 @@ class IslandView(AK.NSView):
         self.isl.over(None)
 
     def mouseDown_(self, e):
+        if os.environ.get("TANDEM_DEBUG"):
+            print("down", self._at(e), e.clickCount(), self.isl.hit(self._at(e)), file=sys.stderr, flush=True)
         self.isl.down(self._at(e), e.clickCount())
 
     def mouseDragged_(self, e):
         self.isl.dragged()
 
     def mouseUp_(self, e):
+        if os.environ.get("TANDEM_DEBUG"):
+            print("up", self._at(e), self.isl._down, pointer(), file=sys.stderr, flush=True)
         self.isl.up(self._at(e))
 
     def rightMouseDown_(self, e):

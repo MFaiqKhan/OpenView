@@ -18,6 +18,7 @@ import json
 import os
 import secrets
 import socket
+import socketserver
 import ssl
 import subprocess
 import sys
@@ -99,7 +100,7 @@ def certificate(ip: str) -> str:
         ok = False
     if not ok:
         key = ec.generate_private_key(ec.SECP384R1())
-        name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, f"OpenView on {socket.gethostname()}")])
+        name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, f"OpenView on {socket.gethostname()}"[:64])])
         now = time.time()
         import datetime as dt
         alt = [x509.DNSName("localhost"), x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]
@@ -653,6 +654,11 @@ class Phone:
 
         class Server(ThreadingHTTPServer):
             daemon_threads = True
+
+            def server_bind(self):
+                """The ordinary one also looks up this computer's name on the network, which nobody needs and can take seconds."""
+                socketserver.TCPServer.server_bind(self)
+                self.server_name, self.server_port = str(self.server_address[0]), self.server_address[1]
 
             def handle_error(self, request, client_address):
                 """A phone that goes away in the middle of an answer is nothing to write down."""

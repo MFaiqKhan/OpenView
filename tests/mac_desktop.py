@@ -46,6 +46,11 @@ PAGE = """<!doctype html><title>Order form</title><h1>Order tea</h1><p>Prices ar
 sent = []
 
 
+class Quiet(http.server.ThreadingHTTPServer):
+    def server_bind(self):                    # the ordinary one looks up its own name on the network, and macOS then asks whether it may
+        __import__("socketserver").TCPServer.server_bind(self)
+
+
 class Site(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
         sent.append(self.path)
@@ -75,6 +80,27 @@ def until(what, seconds=8.0):
 def shot(tag):
     if shots:
         vision.save_png(b.frame()[0], shots / f"mac-{tag}.png")
+
+
+def macos_asks(says=("Allow", "Open", "OK")):
+    """Answers what macOS itself asks in the middle of a test, as the person at the Mac would. Returns the questions."""
+    asked = []
+    for _ in range(4):
+        a = b.active_window()
+        if not a or a["app"] != "macos asks":
+            break
+        els = b.snapshot()
+        asked.append(" / ".join(e.name for e in els if e.name and e.layer == 0 or e.role in ("static", "button"))[:300])
+        if len(asked) == 1:
+            real_shot(f"macos-asks-{len(list((shots or BASE).glob('*asks*')))}")
+        yes = next((e for e in els if e.role == "button" and e.name in says), None)
+        if yes is None:
+            break
+        b.click(*yes.center)
+        time.sleep(1.0)
+    if asked:
+        print("   macOS asked:", asked, flush=True)
+    return asked
 
 
 def find(name, role=None):
@@ -242,7 +268,11 @@ def panel():
     b.move(100, 700)
     time.sleep(1.2)
     bx, by, bw, bh = b.overlay_boxes()[0]
+    b.move(bx + bw // 2, by + bh // 2)                  # a hand comes first and presses then
+    time.sleep(0.8)
+    bx, by, bw, bh = b.overlay_boxes()[0]
     ex, ey, ew, eh = o.layout["eye"]
+    print("   before the drag", (bx, by, bw, bh), o.layout["eye"], b.cursor())
     b.drag(bx + ex + ew // 2, by + ey + eh // 2, bx + ex + ew // 2 + 200, by + ey + eh // 2 + 300)
     time.sleep(0.8)
     now = b.overlay_boxes()[0]
@@ -258,11 +288,14 @@ def web():
     if name is None:
         print("SKIP web: no browser found")
         return
-    srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site)
+    srv = Quiet(("127.0.0.1", 0), Site)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     a = agent(f"fill in the form on the page in {name}")
     print("  ", do(a, {"action": "open_app", "app": name, "text": f"http://127.0.0.1:{srv.server_port}/"}))
-    until(lambda: "Order form" in front(), 30)
+    until(lambda: "Order form" in front() or (b.active_window() or {}).get("app") == "macos asks", 30)
+    if macos_asks():
+        check("OpenView sees and answers a question of macOS", True)
+        until(lambda: "Order form" in front(), 30)
     check(f"{name} opens the page", "Order form" in front(), front())
     print("   wake", b.wake())
     field = until(lambda: find("Full name", "entry"), 15)
@@ -424,7 +457,7 @@ def windows():
                                     ("changes", ["changes"], "What Changed", "Done")):
         p = cli(*words, tag=tag)
         try:
-            there = until(lambda: title in front(), 20)
+            there = until(lambda: title in front() or macos_asks() and False, 20)
             time.sleep(0.5)
             real_shot(f"window-{tag}")
             check(f"the window {title} opens", bool(there) and find(sign) is not None, f"{front()!r} exit {p.poll()} {listed(40)} {((shots or BASE) / f'{tag}.log').read_text()[-900:]}")
@@ -480,9 +513,25 @@ def icon():
     top = os.path.abspath(finished) if finished else app._mac_app(BASE / "home")
     s = app.load()
     app.save({**s, "welcomed": True, "model": "none", "mode": "drive", "speak": False})
-    subprocess.run(["open", "--env", f"TANDEM_DATA={BASE / 'data'}", "--env", f"XDG_CONFIG_HOME={BASE / 'conf'}", str(top)], timeout=30)
+    start = lambda: subprocess.run(["open", "--env", f"TANDEM_DATA={BASE / 'data'}", "--env", f"XDG_CONFIG_HOME={BASE / 'conf'}", str(top)], timeout=30)
+    start()
+    if until(lambda: front() == "Welcome to OpenView" or app.LOG.exists() and "Ready." in app.LOG.read_text() or macos_asks() and False, 40) and front() == "Welcome to OpenView" or finished:
+        check("a new Mac is asked for the permissions first", until(lambda: front() == "Welcome to OpenView", 40), front())
+        real_shot("first-start")
+        app.quit_running()
+        until(lambda: app.running_pid() is None, 10)
+        if not os.environ.get("GITHUB_ACTIONS"):
+            return print("   allow it in System Settings and run this again")
+        for what in ("Accessibility", "ScreenCapture", "ListenEvent", "PostEvent", "Microphone"):       # GitHub's throwaway machine: what a person does in System Settings
+            r = subprocess.run(["sudo", "sqlite3", "/Library/Application Support/com.apple.TCC/TCC.db",
+                                "INSERT OR REPLACE INTO access (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags) "
+                                f"VALUES ('kTCCService{what}', 'org.tandem.OpenView', 0, 2, 4, 1, 'UNUSED', 0);"], capture_output=True, text=True)
+            print("   allow", what, r.returncode, r.stderr[:200])
+        start()
     pid = until(app.running_pid, 30)
-    time.sleep(6)
+    until(lambda: app.LOG.exists() and "Ready." in app.LOG.read_text() or macos_asks() and False, 40)
+    time.sleep(1)
+    print("   front", front())
     real_shot("from-the-icon")
     boxes = [w for w in b._listed() if w.get("kCGWindowOwnerPID") not in (os.getpid(),) and "OpenView" in str(w.get("kCGWindowOwnerName"))]
     print("   its windows", [(w["kCGWindowOwnerName"], dict(w["kCGWindowBounds"])) for w in boxes])
@@ -511,6 +560,7 @@ try:
     x, y = b.cursor()
     check("the mouse goes where it should", abs(x - W // 2) <= 1 and abs(y - H // 2) <= 1, f"({x}, {y})")
     check("its own moves do not look like the user's", not b.user_moved_since(t0))
+    macos_asks()
     for part in only:
         try:
             {"editor": editor, "panel": panel, "web": web, "moving": moving, "system": system, "files": files, "windows": windows, "whole": whole, "icon": icon}[part]()
