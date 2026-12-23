@@ -1,5 +1,5 @@
 # The Mac side on a real Mac. No model and no key are used. Until there is a Mac version this runs on the branch `macos` only.
-# What it saw (text and pictures of the test machine's screen) goes to the branches `mac-results`, `mac-results-tests` and `mac-results-app`.
+# What it saw (text and pictures of the test machine's screen) goes to the branches `mac-results`, `mac-results-intel`, `mac-results-tests` and `mac-results-app`.
 name: mac
 
 on:
@@ -21,14 +21,15 @@ jobs:
       matrix:
         include:
           - {what: desktop, on: macos-latest, branch: mac-results}
-          - {what: offline, on: macos-15, branch: mac-results-tests}
+          - {what: desktop, on: macos-15-intel, branch: mac-results-intel}         # Macs with Apple's own chip are often all taken
+          - {what: offline, on: macos-15-intel, branch: mac-results-tests}
           - {what: app, on: macos-15, branch: mac-results-app}
-    name: ${{ matrix.what }}
+    name: ${{ matrix.what }} ${{ matrix.on }}
     runs-on: ${{ matrix.on }}
     env:
       PYTHONUTF8: "1"
       TANDEM_DEBUG: "1"
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

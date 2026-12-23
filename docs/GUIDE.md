@@ -98,6 +98,20 @@ python -m venv --system-site-packages .venv && .venv/bin/pip install -e '.[voice
 ```
 </details>
 
+### macOS
+
+New: so far it has only run on GitHub's Macs, not yet on one that somebody uses. Needs macOS 14 or newer and Python 3.12 or newer.
+
+```bash
+git clone -b macos https://github.com/MFaiqKhan/OpenView.git && cd OpenView
+bash scripts/install-mac.sh          # packages into .venv, OpenView.app into ~/Applications; asks for no password
+```
+
+Open **OpenView** (Cmd+Space, type OpenView). Its first window has a button for each permission macOS wants: Accessibility, Screen & System Audio
+Recording, Microphone. Switch OpenView on there, then start it again. The stop key is Cmd+Shift+Esc. Where this guide says Ctrl or Meta, a Mac
+uses Cmd. Without Node.js the voice of macOS speaks. `bash scripts/install-mac.sh --uninstall` takes it away again. What is missing or untested:
+[KNOWN_ISSUES.md](../KNOWN_ISSUES.md#macos).
+
 ### Windows
 
 New, and not yet run on a real Windows PC. Needs Python 3.12 or newer and a model: a cloud key, or Ollama with `qwen3.5:4b`.
