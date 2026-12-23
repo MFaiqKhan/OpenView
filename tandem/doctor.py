@@ -50,7 +50,7 @@ def mac_checks():
         from .backends.mac import missing
         need = missing()
     except ImportError as e:
-        yield "the Mac's own interfaces", False, f"pip install pyobjc-framework-Cocoa pyobjc-framework-Quartz pyobjc-framework-ScreenCaptureKit ({e})", True
+        yield "the Mac's own interfaces", False, f"pip install 'pyobjc-framework-Cocoa<13' 'pyobjc-framework-Quartz<13' 'pyobjc-framework-ScreenCaptureKit<13' ({e})", True
         return
     for name in ("Accessibility", "Screen & System Audio Recording"):
         yield f"allowed: {name}", name not in need, f"System Settings > Privacy & Security > {name}: switch OpenView on (in a terminal: the terminal program)", True

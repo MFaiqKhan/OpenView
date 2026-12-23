@@ -68,12 +68,27 @@ def check(name, cond, extra=""):
     print(("PASS " if cond else "FAIL ") + name, extra, flush=True)
 
 
+answering, answered = False, []
+
+
 def until(what, seconds=8.0):
-    t = time.time()
+    """Waits for it. A question of macOS that comes in between ("... is an app downloaded from the Internet") lies over everything:
+    it is answered, and the waiting starts anew. On a slow Mac it comes minutes after the program was asked for."""
+    global answering
+    t, looked = time.time(), 0.0
     while time.time() - t < seconds:
         got = what()
         if got:
             return got
+        if not answering and time.time() - looked > 1:
+            looked = time.time()
+            if any(b._asks(w) for w in b._listed()):
+                answering = True
+                try:
+                    if macos_asks():
+                        t = time.time()
+                finally:
+                    answering = False
         time.sleep(0.1)
     return what()
 
@@ -87,7 +102,9 @@ def macos_asks(says=("Allow", "Open", "OK")):
     """Answers what macOS itself asks in the middle of a test, as the person at the Mac would. Returns the questions."""
     asked = []
     for _ in range(4):
-        until(lambda: not any(b._asks(w) and b._only_waits(w) for w in b._listed()), 90)       # "Verifying ..."
+        t = time.time()
+        while time.time() - t < 240 and any(b._asks(w) and b._only_waits(w) for w in b._listed()):       # "Verifying ..."
+            time.sleep(0.5)
         a = b.active_window()
         if not a or a["app"] != "macos asks":
             break
@@ -102,6 +119,7 @@ def macos_asks(says=("Allow", "Open", "OK")):
         time.sleep(1.0)
     if asked:
         print("   macOS asked:", asked, flush=True)
+        answered.append(asked)
     return asked
 
 
@@ -295,7 +313,7 @@ def web():
     a = agent(f"fill in the form on the page in {name}")
     print("  ", do(a, {"action": "open_app", "app": name, "text": f"http://127.0.0.1:{srv.server_port}/"}))
     until(lambda: "Order form" in front() or (b.active_window() or {}).get("app") == "macos asks", 90)
-    if macos_asks():
+    if macos_asks() or answered:
         check("OpenView sees and answers a question of macOS", True)
         until(lambda: "Order form" in front(), 30)
     check(f"{name} opens the page", "Order form" in front(), front())

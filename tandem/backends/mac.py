@@ -11,12 +11,16 @@ import time
 from urllib.parse import unquote, urlsplit
 
 import AppKit as AK
-import CoreMedia as CM
 import numpy as np
 import objc
 import Quartz as Q
 import ScreenCaptureKit as SC
 from PIL import Image
+
+try:
+    import CoreMedia as CM
+except ImportError as e:         # pyobjc 13.0 and 13.1 cannot load it: then the screen is asked for its pictures one by one
+    CM, NO_STREAM = None, str(e)
 
 from .. import a11y
 from ..mac_keys import CODES, FLAGS, FN, FN_KEYS, MEDIA, code_of, on_mac
@@ -68,6 +72,8 @@ class Flow(AK.NSObject, protocols=[objc.protocolNamed("SCStreamOutput"), objc.pr
 
     @objc.python_method
     def begin(self, b, what):
+        if CM is None:
+            raise OSError(NO_STREAM)
         self.b, self.newest, self.dead, self.what = b, None, "", what
         (W, H), conf = b.screen_size(), SC.SCStreamConfiguration.alloc().init()
         conf.setWidth_(W)

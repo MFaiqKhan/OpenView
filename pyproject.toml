@@ -14,9 +14,9 @@ authors = [{ name = "Muhammad Faiq Khan" }]
 keywords = ["computer-use", "voice", "agent", "kde", "wayland", "windows", "accessibility", "local-llm"]
 # PyGObject, GStreamer, GTK 3 and gtk-layer-shell come from the distribution (see README)
 dependencies = ["numpy", "pillow", "comtypes>=1.4.8; sys_platform == 'win32'",
-                "pyobjc-framework-Cocoa>=11; sys_platform == 'darwin'", "pyobjc-framework-Quartz>=11; sys_platform == 'darwin'",
-                "pyobjc-framework-ApplicationServices>=11; sys_platform == 'darwin'", "pyobjc-framework-ScreenCaptureKit>=11; sys_platform == 'darwin'",
-                "pyobjc-framework-AVFoundation>=11; sys_platform == 'darwin'", "pyobjc-framework-CoreMedia>=11; sys_platform == 'darwin'"]
+                "pyobjc-framework-Cocoa>=11,<13; sys_platform == 'darwin'", "pyobjc-framework-Quartz>=11,<13; sys_platform == 'darwin'",
+                "pyobjc-framework-ApplicationServices>=11,<13; sys_platform == 'darwin'", "pyobjc-framework-ScreenCaptureKit>=11,<13; sys_platform == 'darwin'",
+                "pyobjc-framework-AVFoundation>=11,<13; sys_platform == 'darwin'", "pyobjc-framework-CoreMedia>=11,<13; sys_platform == 'darwin'"]
 
 [project.optional-dependencies]
 voice = ["onnxruntime>=1.20", "sounddevice>=0.5; sys_platform == 'win32' or sys_platform == 'darwin'"]     # onnxruntime also reads text in pictures
