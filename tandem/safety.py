@@ -174,6 +174,7 @@ STARTERS = ("explorer.exe", "searchhost.exe", "searchapp.exe", "startmenuexperie
            ("krunner", "plasmashell", "gnome-shell", "rofi", "wofi", "fuzzel", "dmenu", "bemenu", "tofi", "albert", "ulauncher", "kickoff", "walker", "gmrun", "xfce4-appfinder", "xfrun4", "lxqt-runner", "cinnamon", "synapse")
 ONLY_STARTERS = tuple(x for x in STARTERS if x not in ("explorer.exe", "plasmashell", "gnome-shell", "cinnamon"))     # these are nothing else than that
 # what is no name of a program: signs of a command line or an address, and what ends the session
+WINDOWS_TOOLS = ("calc", "notepad", "mspaint", "explorer", "control", "taskmgr", "charmap", "snippingtool", "write", "wordpad", "magnify", "osk")      # each only opens its window
 NO_NAME = re.compile(r"[|&;<>$`\\*?{}()\"'=!:@~/\[\]\n\r]|(^|\s)-{1,2}\w|\b(shut ?down|power ?off|halt|re-?boot|re-?start|log ?-?(out|off)|sign ?out|hibernate|suspend|sleep|lock|switch user|kill|format|uninstall|erase)\b", re.I)
 # keys on the command line: these run it, paste into it, bring another line, move the cursor, or leave it as it is
 RUNS_LINE = ("return", "ctrl+return", "shift+return", "alt+return", "ctrl+j", "ctrl+m", "ctrl+o")
@@ -186,6 +187,7 @@ KNOWN_WORDS = {*SHELL_WORDS, "rm", "rmdir", "mv", "cp", "dd", "sudo", "chmod", "
 LEAVES_LINE = re.compile(r"ctrl\+l|ctrl\+shift\+(c|up|down|home|end|f|plus)|shift\+(page_?up|page_?down|home|end|up|down)|ctrl\+(plus|minus|0|insert|\+|-)|f11|(super|alt)\+tab|(ctrl|shift|alt|super)|print", re.I)
 THEIR_LINE = "something OpenView did not type stands in this terminal's line already"
 CHANGED_LINE = "this line of the terminal was changed after it was typed, so OpenView cannot tell what Return would run"
+EMPTY_PROMPT = re.compile(r"[$#%>\u276f\u279c\u00bb\u03bb]$")
 PROMPT = re.compile(r"[$#%>\u276f\u279c\u00bb\u03bb] +(?=\S)")
 SEARCH_FIELD = re.compile(r"\b(search|find|filter|address|query|buscar|busca|b\u00fasqueda|pesquisar|pesquisa|procurar|such(e|en)|rechercher|recherche|cerca|zoek(en)?|s\u00f6k|szukaj|ara)\b"
                           r"|\u043f\u043e\u0438\u0441\u043a|\u043d\u0430\u0439\u0442\u0438|\u641c\u7d22|\u641c\u5c0b|\u67e5\u627e|\u691c\u7d22|\uac80\uc0c9|\u0916\u094b\u091c|\u062a\u0644\u0627\u0634|\u0628\u062d\u062b", re.I)
@@ -1148,6 +1150,9 @@ class Gate:
     def _shown_line(elements) -> str:
         """The command line as the terminal shows it, where a terminal tells its text (Konsole and GNOME's do, kitty and Alacritty do not)."""
         text = next((e.value for e in reversed(list(elements)) if e.role == "terminal" and (e.value or "").strip()), "")[-2000:].rstrip()
+        last = text.rsplit("\n", 1)[-1]
+        if EMPTY_PROMPT.search(last) and not PROMPT.search(last):          # nothing is typed; "main -> install" above it is output, no command
+            return ""
         signs = [m.end() for m in PROMPT.finditer(text)]
         line = text[signs[-1]:] if signs else ""
         return " ".join(line.split("\n")) if line.count("\n") <= 3 else ""
@@ -1219,6 +1224,8 @@ class Gate:
         if not t or len(t) > 60 or NO_NAME.search(t):
             return False
         if apps.exact(t) or apps.find(t):
+            return True
+        if osp.WINDOWS and t.lower().removesuffix(".exe") in WINDOWS_TOOLS:
             return True
         return not shutil.which(t.split()[0])        # "poweroff", "xkill": a command without a window of its own
 

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 (23 December 2026)
 
 **Timers, reminders and "tell me when ..."** (23 December 2026)
 
@@ -82,6 +82,7 @@ processor time while nothing happens. Larger fonts and the desktop's "more contr
 - **Clicks by number.** With the mouse pointer beside a button the wrong line could be taken for it (88 of 300 made-up lists, now 0).
 - **Undo on Windows.** Restore points did not recognise the copy made before, so every task copied all files again. A file in the
   recycle bin was listed under "What changed" as deleted. Found by running the offline tests with Windows Python (under Wine).
+- **Old output above an empty prompt** (`main -> install`) was taken for a command somebody had left there, and OpenView refused to type.
 - **A command left in a Windows terminal** (`rm -rf …`, `Remove-Item …`) is noticed there too, not only on Linux.
 - **Undo.** On Windows and ext4 a restore point that failed half way could have moved files into the trash that no task had touched.
 - **The phone.** After a restart it could show an old question while its button answered a new one.
@@ -144,7 +145,7 @@ Bugs found by reading the code and the logs, and fixed (22 December 2026; tests 
 - **Phone.** Only wrong keys that differ count towards the lock, a new pairing code works at once, and a phone that
   disappears in the middle of a sentence no longer leaves the task paused.
 
-## 0.2.0 (21 December 2026)
+### Already in the first 0.2.0 (21 December 2026)
 
 - Long X threads: each post box is scrolled into sight before it is typed into (a box below the compose window's edge lost the start of its post), and a box X is building again is waited for.
 - Your own browser that cannot be read (started while the desktop's accessibility was off, for example by the

@@ -66,6 +66,9 @@ class UndoMovesTest(unittest.TestCase):
         (self.docs / "link").rename(self.pics / "to the report")
         self.rw.mark_end()
         said = self.undone()
+        if sys.platform == "win32" and "to the report" in in_trash():       # there a moved link is made anew, and the moved one is kept in the trash
+            files.trash_dir().joinpath("files", "to the report").unlink()
+            files.trash_dir().joinpath("info", "to the report.trashinfo").unlink()
         self.nothing_left()
         self.assertEqual((self.docs / "report.txt").stat().st_ino, ino)     # the very same file
         self.assertIn("moved final.txt back to report.txt", said)

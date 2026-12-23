@@ -12,6 +12,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 TMP = tempfile.mkdtemp(prefix="tandem-test-", dir=os.environ.get("TANDEM_TEST_DIR"))
 os.environ["TANDEM_DATA"] = os.path.join(TMP, "data")
+os.environ["XDG_CONFIG_HOME"] = os.path.join(TMP, "config")  # settings and keys of these tests, never the user's own
 os.environ["XDG_DATA_HOME"] = os.path.join(TMP, "share")   # the trash of these tests, never the user's own
 
 from tandem import agent as agent_mod, files, osp  # noqa: E402

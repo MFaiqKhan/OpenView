@@ -233,6 +233,12 @@ class HalfLineTest(unittest.TestCase):
         w.task("check how much disk space is free", types("df -h", True), {"action": "key", "keys": "ctrl+u"}, types("df -h", True), DONE)
         self.assertEqual(w.backend.ran, ["df -h"])
 
+    def test_output_above_an_empty_prompt_is_no_line_somebody_left(self):
+        """Windows CI, 23 December 2026: "main -> main" of an old push, and Windows has a main.cpl: it refused to type."""
+        for shown in ("me$ git push\n  a..b  ls -> ls\nme$", "PS C:\\Users\\me> git push\n  a..b  ls -> ls\nPS C:\\Users\\me>", "~ \u276f x\n a -> ls\n~ \u276f"):
+            self.assertEqual(Gate._shown_line([el(1, "terminal", "t", app="konsole", value=shown)]), "", shown)
+        self.assertEqual(Gate._shown_line([el(1, "terminal", "t", app="konsole", value="a -> ls\nme$ rm -rf x >")]), "rm -rf x >")
+
     def test_a_line_the_person_left_in_a_terminal_that_shows_nothing(self):
         w = World(False)
         w.backend.line = "rm -rf ~/Documents/work "

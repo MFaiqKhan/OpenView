@@ -238,7 +238,7 @@ class RealCopyTest(Base):
 
         def stats(root, *more):
             out = real(root, *more)
-            if str(root).removeprefix("\\\\?\\") == str(self.root):
+            if os.path.samefile(root, self.root):
                 out["cloud.docx"] = mock.Mock(st_mode=out["cloud.docx"].st_mode, st_size=99, st_mtime_ns=1, st_ctime_ns=1, st_ino=7, st_file_attributes=0x400000 | 0x20)
             return out
         with mock.patch.object(rewind, "_stats", stats), mock.patch.object(rewind.shutil, "copy2", wraps=rewind.shutil.copy2) as copy:

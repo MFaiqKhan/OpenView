@@ -148,14 +148,15 @@ class Rules(unittest.TestCase):
 
 class Drawing(unittest.TestCase):
     def shots(self):
-        now = time.time()
+        start = time.time()
         for z, theme in ((1.0, "dark"), (1.5, "light")):
             for name, msgs, on in (("rest", (), False), ("open", ({"mic": True, "sees": "Reads Firefox. Goes to DeepSeek."},), True), ("no mic", ({"mic": None},), True),
                                    ("works", ({"busy": True, "state": "acting", "text": "click button 'Search'"},), True),
-                                   ("timer", ({"busy": True, "timer": {"until": now + 60, "total": 100}, "state": "acting", "text": "Playing"},), False),
+                                   ("timer", ({"busy": True, "timer": {"until": start + 60, "total": 100}, "state": "acting", "text": "Playing"},), False),
                                    ("asks", ({"busy": True, "keys": {"yes": "Win+Shift+Enter", "no": "Win+Shift+Backspace"}}, {"confirm": {"id": 1, "text": LONG, "seconds": 60, "yes": "Buy it", "no": "Don't buy"}}), False),
                                    ("done", ({"state": "done", "text": "I put 3 files into Papers and checked that they are there, all of them readable."}, {"can_undo": True, "changes": 1234}), False)):
                 m, a = Shown(), IslandArt(z)
+                now = time.time()          # each its own: on a slow computer the last ones came before the pointer had
                 for d in msgs:
                     m.handle(d, now)
                 if on:

@@ -177,7 +177,7 @@ def _pdf(path: str) -> tuple[str, str]:
         raise Unreadable("reading this PDF took too long; open it in a window") from None
     if r.returncode:
         raise Unreadable("this PDF is damaged or protected by a password")
-    pages = r.stdout.decode("utf-8", "replace").split("\f")
+    pages = r.stdout.decode("utf-8", "replace").replace("\r\n", "\n").split("\f")
     if len(pages) > 1 and not pages[-1].strip():
         pages.pop()
     # wide gaps keep the columns apart, but nobody needs forty spaces for that
