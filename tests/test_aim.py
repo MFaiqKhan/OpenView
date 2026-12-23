@@ -205,6 +205,7 @@ class Screen:
     def __init__(self, *shots, boxes=None):
         self.shots, self.boxes, self.n = list(shots), boxes, 0
 
+    def lag(self): return 0.05
     def screen_size(self): return W, H
     def active_window(self): return {"id": "w1"}
     def windows(self): return [{"id": "w1", "box": self.boxes or (0, 0, W, H)}]

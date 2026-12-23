@@ -124,3 +124,48 @@ def test_a_long_computer_name(tmp_path, monkeypatch):
     monkeypatch.setattr(phone, "KEY", tmp_path / "key.pem")
     monkeypatch.setattr(phone.socket, "gethostname", lambda: "x" * 70)
     assert phone.certificate("127.0.0.1").count(":") == 31
+
+
+class Menu:
+    """A Mac's drop-down: a click opens it, the arrow keys move the mark over what can be chosen, Return takes it."""
+    names, off = ["Small", "Medium", "Large", "Extra large"], ()
+
+    def __init__(self, slow=0):
+        self.now, self.mark, self.open, self.slow, self.typed = 0, 0, False, slow, []
+
+    def menu_open(self):
+        return self.open
+
+    def click(self, *a):
+        self.slow -= 1
+        self.open, self.mark = self.slow < 0, self.now
+
+    def key(self, k):
+        if not self.open:
+            return
+        step = {"Down": 1, "Up": -1}.get(k)
+        if step:
+            m = self.mark + step
+            while m in self.off:
+                m += step
+            self.mark = m if 0 <= m < len(self.names) else self.mark
+        else:
+            self.now, self.open = self.mark if k == "Return" else self.now, False
+
+    def type_text(self, t):
+        self.typed.append(t)
+        self.mark = self.names.index(t)
+
+
+@pytest.mark.parametrize("off, at, want, typed", [((), 0, "Large", False), ((), 3, "Medium", False), ((1,), 0, "Large", True)])
+def test_a_drop_down_is_chosen_from_its_menu(monkeypatch, off, at, want, typed):
+    import threading
+    from types import SimpleNamespace as NS
+    from tandem import hands
+    m = Menu()
+    m.off, m.now = off, at
+    me = NS(b=m, stop_event=threading.Event(), _click_el=m.click)
+    monkeypatch.setattr(hands.a11y, "options", lambda el: (m.names, m.names[m.now]))
+    pick = next(c for c in vars(hands).values() if hasattr(c, "_choose_from_menu"))._choose_from_menu
+    said = pick(me, NS(name="Size", app="chrome"), m.names, at, m.names.index(want))
+    assert said.startswith(f"chose {want!r}") and not m.open and bool(m.typed) == typed

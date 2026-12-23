@@ -29,7 +29,7 @@ jobs:
     env:
       PYTHONUTF8: "1"
       TANDEM_DEBUG: "1"
-    timeout-minutes: 35
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -42,7 +42,7 @@ jobs:
         if: matrix.what == 'desktop'
         run: |
           set -o pipefail
-          perl -e 'alarm 960; exec @ARGV' python tests/mac_desktop.py out 2>&1 | tee out/desktop.txt
+          perl -e 'alarm 1680; exec @ARGV' python tests/mac_desktop.py out 2>&1 | tee out/desktop.txt
       - name: offline tests
         if: matrix.what == 'offline'
         run: |

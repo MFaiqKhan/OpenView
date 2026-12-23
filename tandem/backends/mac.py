@@ -345,6 +345,10 @@ class MacDesktop(Sent, Polled):
             todo += a11y.get(el, "AXChildren") or []
         return False
 
+    def menu_open(self) -> bool:
+        """Is a menu or the list of a drop-down open? They lie in a layer of their own."""
+        return any(w.get("kCGWindowLayer") == Q.CGWindowLevelForKey(Q.kCGPopUpMenuWindowLevelKey) and w["kCGWindowOwnerPID"] not in self.own_pids for w in self._listed())
+
     def windows(self):
         """Back to front, like a pile."""
         ws = [w for w in self._listed() if self._is_window(w)]

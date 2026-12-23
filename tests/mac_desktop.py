@@ -65,10 +65,10 @@ class Site(http.server.BaseHTTPRequestHandler):
 
 def check(name, cond, extra=""):
     ok.append((name, bool(cond)))
-    print(("PASS " if cond else "FAIL ") + name, extra, flush=True)
+    print(("PASS " if cond else "FAIL ") + name, extra, f"[{time.time() - START:.0f} s]", flush=True)
 
 
-answering, answered = False, []
+answering, answered, START = False, [], time.time()
 
 
 def until(what, seconds=8.0):

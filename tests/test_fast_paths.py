@@ -383,7 +383,9 @@ class BackgroundPartsTest(unittest.TestCase):
         ov = FakeOverlay(answer=True)
         pv = background.Preview(FakeBackend([]), ov, every=0.02)
         pv.start()
-        time.sleep(0.15)
+        t0 = time.time()
+        while pv.sent < 2 and time.time() - t0 < 5:
+            time.sleep(0.02)
         pv.stop()
         self.assertGreater(pv.sent, 1)
         self.assertEqual(ov.sent[-1], {"preview": None})

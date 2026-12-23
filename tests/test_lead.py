@@ -386,6 +386,11 @@ class MemoryTest(unittest.TestCase):
         self.assertLess(shots[0][0], 0.1)
 
     def test_a_large_screen_does_not_keep_the_processor_busy(self):
+        t = time.time()
+        for _ in range(5):
+            time.sleep(0.02)
+        if os.environ.get("CI") and time.time() - t > 0.15:
+            self.skipTest("this computer is too busy to keep time")
         m, small, asked = lead.Memory(every=0.03), np.zeros((2, 2), np.uint8), []
 
         def slow():

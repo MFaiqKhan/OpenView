@@ -542,6 +542,8 @@ class Hands:
         if now == opts[i]:
             return f"{el.name!r} is set to {now!r} already"
         self._into_view(el)
+        if osp.MAC:
+            return self._choose_from_menu(el, opts, opts.index(now) if now in opts else -1, i)
         if not a11y.focus(el):
             if not el.page and not osp.WINDOWS:         # the arrow keys would go to another field (GTK's file dialogs)
                 return self._choose_split(el, opts[i])
@@ -564,6 +566,36 @@ class Hands:
         if el.page and self._from_drawn_list(el, opts[i]):
             self._last_app = el.app
             return f"chose {opts[i]!r} in {el.name!r}"
+        return f"error: {el.name!r} still shows {a11y.options(el)[1]!r}, not {opts[i]!r}"
+
+    def _choose_from_menu(self, el, opts: list, at: int, i: int) -> str:
+        """A Mac's drop-down is a menu: it opens with the present choice marked, the arrow keys only move the mark, and Return takes it.
+        What cannot be chosen is stepped over, so the value is compared at the end, and the second try types the name instead."""
+        def wait(done, seconds):
+            t = time.time()
+            while time.time() - t < seconds and not self.stop_event.is_set():
+                if done():
+                    return True
+                time.sleep(0.05)
+            return False
+        for by_name in (at < 0, True):
+            self._click_el(el)
+            if not wait(self.b.menu_open, 3):
+                continue
+            time.sleep(0.15)
+            if by_name:
+                self.b.type_text(opts[i])
+            else:
+                for _ in range(abs(i - at)):
+                    self.b.key("Down" if at < i else "Up")
+            time.sleep(0.15)
+            self.b.key("Return")
+            if wait(lambda: a11y.options(el)[1] == opts[i], 2):
+                self._last_app = el.app
+                return f"chose {opts[i]!r} in {el.name!r}"
+            if self.b.menu_open():
+                self.b.key("Escape")                 # nothing is left open over the page
+                wait(lambda: not self.b.menu_open(), 1)
         return f"error: {el.name!r} still shows {a11y.options(el)[1]!r}, not {opts[i]!r}"
 
     def _from_drawn_list(self, el, want: str) -> bool:
@@ -933,10 +965,13 @@ class Hands:
         self.b.key("ctrl+a")
         self.b.type_text(os.path.dirname(path))
         time.sleep(0.4)
-        for _ in range(4):                              # a slow Mac still looks for folders with this name, and Return does nothing yet
+        there = lambda: (now := a11y.typing_in(self.b.scope_pids())) is not None and now != os.path.dirname(path)  # noqa: E731
+        for _ in range(10):                             # a slow Mac still looks for folders with this name, and Return does nothing yet
             self.b.key("Return")
-            if wait(lambda: a11y.typing_in(self.b.scope_pids()) != os.path.dirname(path), 1.5):
+            if wait(there, 1.5):
                 break
+        else:
+            return "error: the Save dialog did not go to that folder. Look at the screen"
         time.sleep(0.6)
         self.b.key("Return")
         return "the Save dialog asks whether to replace the file. Look at the screen" if had else ""
@@ -1003,7 +1038,7 @@ class Hands:
             if had:
                 return "the Save dialog asks whether to replace the file. Look at the screen"
         t, seen = time.time(), None
-        while time.time() - t < 4:
+        while time.time() - t < (10 if osp.MAC else 4):
             time.sleep(0.1)
             try:
                 st = os.stat(path)   # a program cannot save a file while it is being read: look inside only when it is quiet
