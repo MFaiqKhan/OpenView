@@ -344,14 +344,14 @@ class BeforeTest(unittest.TestCase):
         """Something lies over its button in one picture, and beside it there is an equal one, further away than it can have come."""
         g, where = strip(240, 0)
         x, y = where(2)
-        shots = []
+        shots, t0 = [], time.monotonic() - 0.4           # (one clock for all: drawing them can take longer than the time between them)
         for i in range(1, 9):
             g2, w2 = strip(240, 0.03 * i)
             if i == 4:
                 g2[290:360, round(w2(2)[0]) - 70:round(w2(2)[0]) + 70] = 250
                 paste(g2, CARDS[2][90:150, 0:130], round(w2(2)[0]) - 67 + 44, 290)        # an equal button, 44 pixels beside it
-            shots.append(aim.Still(g2, ts=time.monotonic() + 0.03 * i - 0.4))
-        now = aim.Still(g, ts=time.monotonic() - 0.4)
+            shots.append(aim.Still(g2, ts=t0 + 0.03 * i))
+        now = aim.Still(g, ts=t0)
 
         class Film:
             def next(self, timeout): return shots.pop(0) if shots else None

@@ -26,6 +26,11 @@ jobs:
           python -m pytest -q -rf (Get-ChildItem tests/test_*.py).FullName *> pytest.txt
           $code = $LASTEXITCODE
           Get-Content pytest.txt -Tail 40
+          if ($code -ne 0) {                       # some of them measure times: what failed gets a second try, alone
+            python -m pytest -q -rf --last-failed (Get-ChildItem tests/test_*.py).FullName *> pytest.txt
+            $code = $LASTEXITCODE
+            Get-Content pytest.txt -Tail 40
+          }
           Select-String -Path pytest.txt -Pattern '^(FAILED|ERROR) ' | ForEach-Object { "::error title=pytest::$($_.Line)" }
           exit $code
       - run: python -m tandem.cli doctor

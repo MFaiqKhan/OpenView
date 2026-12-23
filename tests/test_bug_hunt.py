@@ -878,6 +878,16 @@ class WhereItIsTest(unittest.TestCase):
         finally:
             os.chdir(was)
 
+    def test_the_folder_where_programs_keep_their_files_is_not_your_own(self):
+        """A new file in AppData counted as one in the home folder and was made without a question."""
+        from tandem import osp, safety
+        home = os.path.realpath(tempfile.mkdtemp(dir=TMP))
+        with mock.patch.dict(os.environ, {"HOME": home, "USERPROFILE": home}):
+            for windows, mac, hidden in ((True, False, "AppData"), (False, True, "Library")):
+                with mock.patch.object(osp, "WINDOWS", windows), mock.patch.object(osp, "MAC", mac):
+                    self.assertFalse(safety._new_in_home(os.path.join(home, hidden, "x.txt")))
+                    self.assertTrue(safety._new_in_home(os.path.join(home, "Notes", "x.txt")))
+
     @POSIX
     def test_a_home_folder_behind_a_link(self):
         """OpenView asked whether it may change a copy that it had made itself a moment before."""

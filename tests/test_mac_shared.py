@@ -1,5 +1,6 @@
 """The parts of the Mac version that need no Mac."""
 import plistlib
+import sys
 
 import pytest
 
@@ -71,6 +72,7 @@ def test_what_is_never_run(line, what):
     assert destroys(line, "/Users/me") == what
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="file rights and links of a Mac")
 def test_the_small_app(tmp_path, monkeypatch):
     from tandem import app
     ran = []
@@ -83,6 +85,7 @@ def test_the_small_app(tmp_path, monkeypatch):
     assert app._mac_app(tmp_path) == top and len(ran) == 2          # unchanged: the permissions stay
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="file rights and links of a Mac")
 def test_start_at_login_on_a_mac(tmp_path, monkeypatch):
     from tandem import app
     monkeypatch.setattr(app, "MAC", True)

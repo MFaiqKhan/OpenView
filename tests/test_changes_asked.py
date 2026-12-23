@@ -24,7 +24,7 @@ class World:
         for name, text in (("budget.txt", "rent 900\nfood 240\n"), ("letter.txt", "Dear Sara\n"), ("scan.pdf", "%PDF 1")):
             (self.docs / name).write_text(text)
         (self.docs / "Old").mkdir()
-        time.sleep(0.01)
+        time.sleep(0.05)
         self.brain, self.ov, self.said = FakeBrain([self.work, *more]), FakeOverlay(), []
         self.s = Session(FakeBackend(), self.brain, self.home, lambda *a: None, [str(self.docs)], Options(speed="fast", done_check=False), overlay=self.ov, log=lambda t: None)
         self.s.speaker = types.SimpleNamespace(say=lambda *t: self.said.append(" ".join(x for x in t if x)), busy=lambda: False, stop=lambda: None)
@@ -44,13 +44,13 @@ class World:
         while (self.s.running() or self.s.result is not None) and time.time() - t0 < t:
             if not self.s.running():
                 self.s._finish()
-            time.sleep(0.01)
+            time.sleep(0.05)
         self.counted()
 
     def counted(self, t=3):
         t0 = time.time()
         while self.shown() is None and time.time() - t0 < t:
-            time.sleep(0.01)
+            time.sleep(0.05)
 
     def shown(self):
         """What the island's button says: the last count that was sent."""
@@ -112,7 +112,7 @@ def test_words_that_name_no_changed_file_are_a_task_for_the_model(world):
 
 def test_a_file_the_user_changed_since_is_left_alone(world):
     world.task()
-    time.sleep(0.01)
+    time.sleep(0.05)
     (world.docs / "budget.txt").write_text("rent 950\nfood 240\nmine 5\n")
     world.s.brain = NoCalls()
     assert "changed after the task" in world.hear("OpenView, put budget.txt back.")
@@ -122,7 +122,7 @@ def test_a_file_the_user_changed_since_is_left_alone(world):
 def test_a_change_of_the_user_in_another_file_does_not_make_this_one_stay(world):
     """The first version told "I left letter.txt as it is" although it had just been put back: budget.txt was the one that stayed."""
     world.task()
-    time.sleep(0.01)
+    time.sleep(0.05)
     (world.docs / "budget.txt").write_text("mine\n")
     world.s.brain = NoCalls()
     assert world.hear("OpenView, put the letter back.") == "letter.txt is as it was before the task."
@@ -131,7 +131,7 @@ def test_a_change_of_the_user_in_another_file_does_not_make_this_one_stay(world)
 
 def test_several_go_back_together_and_each_that_stayed_says_why(world):
     world.task()
-    time.sleep(0.01)
+    time.sleep(0.05)
     (world.docs / "budget.txt").write_text("mine\n")
     rw = world.s.last_rewind
     every = W.gather(rw)
@@ -142,7 +142,7 @@ def test_several_go_back_together_and_each_that_stayed_says_why(world):
 
 def test_two_files_that_fit_open_the_list_instead_of_guessing(world):
     (world.docs / "Old/letter.txt").write_text("old\n")
-    time.sleep(0.01)
+    time.sleep(0.05)
     world.brain.script = [lambda: ((world.docs / "Old/letter.txt").write_text("new\n"), world.work())[1]]
     world.task()
     with mock.patch.object(app_mod, "launch") as go:

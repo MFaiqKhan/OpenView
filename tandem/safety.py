@@ -967,7 +967,8 @@ def _new_in_home(p: str) -> bool:
         rel = full.relative_to(home)
     except (ValueError, OSError):
         return False
-    return not full.exists() and not any(part.startswith(".") for part in rel.parts)
+    hidden = "appdata" if osp.WINDOWS else "library" if osp.MAC else ""        # where programs keep their own files; the dot is Linux's way to say so
+    return not full.exists() and not any(part.startswith(".") for part in rel.parts) and rel.parts[:1] != () and rel.parts[0].lower() != hidden
 
 
 class Gate:

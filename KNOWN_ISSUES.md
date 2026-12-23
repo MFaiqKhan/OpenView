@@ -153,5 +153,13 @@ Tested under Wine (Proton 11) and, without a model, on GitHub's Windows machine.
 
 ## macOS
 
-Nothing but the trash code exists, and that is untested. Needed: ScreenCaptureKit, CGEvent, the Accessibility API with its roles mapped to the names
-in `tandem/elements.py`, `open` for apps, TextEdit steps in `tandem/hands.py`, an NSPanel, CoreAudio.
+New, on the branch `macos`. It has only run on GitHub's Macs (macOS 26 and 15), never on a Mac that somebody uses, and no task with a model
+has run there yet. `tests/mac_desktop.py` checks TextEdit, the Save dialog, Finder, the trash, undo, the island, the settings windows and typed tasks.
+
+- **Permissions.** macOS wants two before anything works: Accessibility, and Screen & System Audio Recording (and Microphone for talking).
+  The first window asks for them. A copy of the app that was built anew counts as another program, so they have to be given again.
+- **Not signed.** Without an Apple developer account macOS warns before it opens a downloaded OpenView. Installed with
+  `scripts/install-mac.sh` it is made on your own Mac and no warning comes.
+- **Questions of macOS itself** ("... would like to access ...") are seen, and OpenView asks you before it answers one.
+- **Never tried**: a real microphone in a room, your own Chrome with its logins, several screens, other languages than English, a Retina screen.
+- **Not there on a Mac**: background mode, unlocking the screen from the phone (macOS lets no program do that), echo cancellation.
