@@ -39,6 +39,12 @@ def _act(fn) -> _Act:
     return a
 
 
+def close():
+    """As the red button does, so that what a window has to clean up is cleaned up."""
+    if (w := K.NSApplication.sharedApplication().keyWindow()) is not None:
+        w.performClose_(None)
+
+
 def later(fn, *args):
     """From another thread: do it on the window's own."""
     NSOperationQueue.mainQueue().addOperationWithBlock_(lambda: fn(*args))
@@ -308,7 +314,7 @@ def service_window() -> int:
     changed()
     window("Add a Model Service", grid([("Service", which, None), ("Address", url, None), ("API key", key, None), ("", hint, None), ("Model", model, None),
                                         ("", button("Read Its Models", ask), None), ("Send pictures", pictures, "Of the window it works in."), ("", status, None)]),
-           [button("Save", save, main=True), button("Close", lambda: app.terminate_(None))])
+           [button("Save", save, main=True), button("Close", close)])
     return _run(app)
 
 
@@ -324,7 +330,7 @@ def phone_window(new: bool = False) -> int:
     note = (f"The phone must be on the same Wi-Fi as this Mac ({ip}). It will warn that the connection is not private, because the certificate was made on this Mac: "
             f"choose Advanced, then continue. Its fingerprint:\n{fp[:47]}…\nThen add the page to your home screen. This code is a key: do not share a picture of it.")
     window("Pair Your Phone", stack(text("Scan this with your phone's camera", bold=True), view, text(note, small=True, width=380)),
-           [button("Done", lambda: app.terminate_(None), main=True), button("New Code (Unpairs Every Phone)", lambda: show(True))],
+           [button("Done", close, main=True), button("New Code (Unpairs Every Phone)", lambda: show(True))],
            closed=lambda: shutil.rmtree(folder, ignore_errors=True))
     return _run(app)
 
@@ -350,7 +356,7 @@ def changes_window(session: str | None = None) -> int:
                                            button("Put Back", lambda c=ch, d=done: d.setStringValue_("\n".join(W.put_back(rw, c, every)))), done, gap=4), None))
     if len(every) > 60:
         rows.append(("", text(f"{len(every) - 60} more: openview changes --text", small=True), None))
-    window("What Changed", stack(text(head, bold=True, width=520), *([grid(rows)] if rows else [])), [button("Done", lambda: app.terminate_(None), main=True)], scroll=bool(rows))
+    window("What Changed", stack(text(head, bold=True, width=520), *([grid(rows)] if rows else [])), [button("Done", close, main=True)], scroll=bool(rows))
     return _run(app)
 
 
