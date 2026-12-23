@@ -174,6 +174,16 @@ def _states_of(f: dict, role: str) -> set[str]:
     return out
 
 
+def typing_in(pids) -> str | None:
+    """What stands in the field that gets the keys now."""
+    pid = front_pid()
+    if pids and pid not in pids:
+        return None
+    el = get(program(pid), "AXFocusedUIElement")
+    v = get(el, "AXValue") if el is not None else None
+    return v if isinstance(v, str) else None
+
+
 def _states(acc, role: str = "") -> set[str]:
     f = many(acc)
     return _states_of(f, role or _role(f, "", False))

@@ -12,10 +12,22 @@ import sys
 import threading
 
 
+def exact_timers():
+    """macOS makes the short waits of programs in the background longer to save power; a click on something that moves then comes too late.
+    What is returned must be kept: the exact timers end with it (`relaxed`)."""
+    from Foundation import NSProcessInfo
+    return NSProcessInfo.processInfo().beginActivityWithOptions_reason_(0xFF00FFFFFF, "OpenView is working on a task")   # user initiated, latency critical
+
+
+def relaxed(activity):
+    from Foundation import NSProcessInfo
+    NSProcessInfo.processInfo().endActivity_(activity)
+
+
 class Awake:
-    def __init__(self, app: str = "OpenView", log=None):
-        self.app, self.log = app, log or (lambda t: None)
-        self.cookie = None
+    def __init__(self, app: str = "OpenView", log=None, exact: bool = False):
+        self.app, self.log, self.exact = app, log or (lambda t: None), exact      # exact: short waits, too (Mac)
+        self.cookie = self.activity = None
         self.held = False
         self._lock = threading.Lock()
         self._bus = None
@@ -31,6 +43,7 @@ class Awake:
                     ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED)
                 elif sys.platform == "darwin":
                     self.cookie = subprocess.Popen(["caffeinate", "-di", "-w", str(os.getpid())], stdin=subprocess.DEVNULL)      # ends with OpenView
+                    self.activity = exact_timers() if self.exact else None
                 else:
                     from gi.repository import Gio, GLib
                     if self._bus is None:
@@ -53,6 +66,9 @@ class Awake:
                     import ctypes
                     ctypes.windll.kernel32.SetThreadExecutionState(0x80000000)
                 elif sys.platform == "darwin":
+                    if self.activity is not None:
+                        relaxed(self.activity)
+                        self.activity = None
                     self.cookie.terminate()
                     self.cookie.wait(2)
                 elif self.cookie is not None:

@@ -933,7 +933,10 @@ class Hands:
         self.b.key("ctrl+a")
         self.b.type_text(os.path.dirname(path))
         time.sleep(0.4)
-        self.b.key("Return")
+        for _ in range(4):                              # a slow Mac still looks for folders with this name, and Return does nothing yet
+            self.b.key("Return")
+            if wait(lambda: a11y.typing_in(self.b.scope_pids()) != os.path.dirname(path), 1.5):
+                break
         time.sleep(0.6)
         self.b.key("Return")
         return "the Save dialog asks whether to replace the file. Look at the screen" if had else ""

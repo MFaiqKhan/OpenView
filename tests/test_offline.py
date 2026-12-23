@@ -2282,6 +2282,7 @@ class TypedTest(unittest.TestCase):
     @unittest.skipIf(osp.WINDOWS, "needs a Unix terminal")
     def test_output_does_not_cut_a_half_typed_line(self):
         import pty
+        import select
         import subprocess
         code = ("import sys, threading, time; sys.path.insert(0, %r); from tandem.term import Typed\n"
                 "t = Typed(); print('READY', flush=True); threading.Timer(1.0, lambda: t.log('  OpenView: done')).start()\n"
@@ -2298,13 +2299,13 @@ class TypedTest(unittest.TestCase):
         os.write(me, b"tab\n")
         time.sleep(0.5)
         os.write(me, b"\x04")
-        p.wait(5)
         out = b""
         try:
-            while chunk := os.read(me, 4096):
+            while select.select([me], [], [], 10)[0] and (chunk := os.read(me, 4096)):   # first read: a Mac does not let a program end before its text was read
                 out += chunk
         except OSError:
             pass
+        p.wait(5)
         out = out.decode()
         self.assertIn("GOT 'open the current tab'", out)
         self.assertIn("OpenView: done\r\n> open the current ", out)   # the half line is shown again below it

@@ -198,7 +198,7 @@ class Session:
         self.trust = self.access in ("normal", "full")
         self.skipped: list[str] = []
         from .awake import Awake
-        self.awake = Awake(log=lambda t: self.rec.event("awake", text=t))
+        self.awake = Awake(log=lambda t: self.rec.event("awake", text=t), exact=True)
         self._metered, self._loud, self._sound_at, self._floor = 0.0, 0.0, time.time(), None
         self.sid = time.strftime("%Y%m%d-%H%M%S")
         self.rec = Recorder("voice-" + self.sid)

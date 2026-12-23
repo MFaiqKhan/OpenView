@@ -87,6 +87,7 @@ def macos_asks(says=("Allow", "Open", "OK")):
     """Answers what macOS itself asks in the middle of a test, as the person at the Mac would. Returns the questions."""
     asked = []
     for _ in range(4):
+        until(lambda: not any(b._asks(w) and b._only_waits(w) for w in b._listed()), 90)       # "Verifying ..."
         a = b.active_window()
         if not a or a["app"] != "macos asks":
             break
@@ -293,7 +294,7 @@ def web():
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     a = agent(f"fill in the form on the page in {name}")
     print("  ", do(a, {"action": "open_app", "app": name, "text": f"http://127.0.0.1:{srv.server_port}/"}))
-    until(lambda: "Order form" in front() or (b.active_window() or {}).get("app") == "macos asks", 30)
+    until(lambda: "Order form" in front() or (b.active_window() or {}).get("app") == "macos asks", 90)
     if macos_asks():
         check("OpenView sees and answers a question of macOS", True)
         until(lambda: "Order form" in front(), 30)
@@ -344,6 +345,8 @@ def web():
 def moving():
     """Cards that slide by, all with the same button. The model points at one and thinks for a second: that one is hit, wherever it is by then."""
     import shopwindow as shop
+    from tandem import awake
+    keep = awake.exact_timers()       # as during a task
     log, speed = BASE / "shop.txt", 120.0
     p = subprocess.Popen([sys.executable, shop.__file__, str(log), str(speed)])
     try:
@@ -379,6 +382,7 @@ def moving():
         check("the button that was pointed at is hit although it slides away", got.count("right") >= 7 and not any("hit [" in g and "hit []" not in g for g in got), str(got))
     finally:
         p.kill()
+    awake.relaxed(keep)
 
 
 def system():
@@ -405,7 +409,7 @@ def system():
     put, take = router.clipboard_tools()[1], router.clipboard_tools()[0]
     subprocess.run(put, input="grüße 🍵", text=True)
     check("the clipboard", b.clipboard() == "grüße 🍵" and subprocess.run(take, capture_output=True, text=True).stdout == "grüße 🍵", repr(b.clipboard()))
-    w = Awake()
+    w = Awake(exact=True)
     w.hold()
     check("the screen is kept on", "caffeinate" in (mac.run("pmset", "-g", "assertions") or ""))
     w.release()
@@ -511,6 +515,8 @@ def whole():
 
 def spoken():
     """The voice that is part of macOS says a sentence; it goes where the microphone's sound goes, and OpenView does it. No microphone, no model."""
+    if __import__("platform").machine() == "x86_64":
+        return print("SKIP spoken: no speech model runs on an Intel Mac")
     from tandem import speech
     from tandem.brain import NoModel
     from tandem.session import Session
@@ -587,15 +593,13 @@ def icon():
     print("   its windows", [(w["kCGWindowOwnerName"], dict(w["kCGWindowBounds"])) for w in boxes])
     said = app.LOG.read_text() if app.LOG.exists() else ""
     check("it starts from its icon", bool(pid) and "Ready." in said, f"{pid} {said[-1500:]}")
-    if not pid:
+    if not pid or "Ready." not in said:
+        for f in Path(tempfile.gettempdir()).glob("openview-*.txt"):
+            print("  ", f.name, f.read_text()[-1500:])
+        print("   programs", subprocess.run("ps -axo pid,ppid,command | grep -i openview", shell=True, capture_output=True, text=True).stdout[:2000])
         print("   it said", (BASE / "app-out.txt").read_text()[-1500:] if (BASE / "app-out.txt").exists() else "nothing")
         print("   macOS said", subprocess.run(["log", "show", "--last", "3m", "--style", "compact", "--predicate", 'eventMessage CONTAINS "org.tandem.OpenView" OR eventMessage CONTAINS "OpenView.app"'],
                                               capture_output=True, text=True, timeout=60).stdout[-5000:])
-        r = subprocess.Popen([str(next((Path(top) / "Contents/MacOS").iterdir()))], env={**os.environ, "TANDEM_DATA": str(BASE / "data"), "XDG_CONFIG_HOME": str(BASE / "conf")},
-                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
-        time.sleep(8)
-        r.terminate()
-        print("   started by hand it says", r.communicate(timeout=10)[0][-2000:])
     print("   ", app.quit_running())
     check("and closes", app.running_pid() is None)
 

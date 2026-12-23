@@ -79,10 +79,9 @@ def test_the_small_app(tmp_path, monkeypatch):
     monkeypatch.setattr(app.subprocess, "run", lambda cmd, **k: ran.append(cmd[0]))
     top = app._mac_app(tmp_path)
     info = plistlib.loads((top / "Contents/Info.plist").read_bytes())
-    start = top / "Contents/MacOS" / info["CFBundleExecutable"]
-    assert start.stat().st_mode & 0o111 and "tandem.cli app" in start.read_text() and info["NSMicrophoneUsageDescription"]
-    assert ran == ["iconutil", "codesign"]
-    assert app._mac_app(tmp_path) == top and len(ran) == 2          # unchanged: the permissions stay
+    assert "tandem.cli app" in (top / "Contents/Resources/openview.applescript").read_text() and info["NSMicrophoneUsageDescription"]
+    assert ran == ["osacompile", "iconutil", "codesign"]
+    assert app._mac_app(tmp_path) == top and len(ran) == 3          # unchanged: the permissions stay
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="file rights and links of a Mac")

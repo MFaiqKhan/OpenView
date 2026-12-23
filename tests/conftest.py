@@ -26,7 +26,8 @@ NOT_ON_A_MAC = {
 def pytest_collection_modifyitems(items):
     if sys.platform != "darwin":
         return
-    from tandem import files
+    from tandem import awake, files
+    pytest.exact = awake.exact_timers()       # as during a task
     files._trash_mac = files._trash_xdg       # the system's own trash belongs to the user and can only be looked into with a permission; tests/mac_desktop.py uses it
     files.trash_dir = lambda: Path(os.environ["XDG_DATA_HOME"]) / "Trash"
     for item in items:

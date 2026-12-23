@@ -187,7 +187,7 @@ class MacDesktop(Polled):
     def _is_window(self, w) -> bool:
         x, y, width, height = self._box(w)
         if self._asks(w):
-            return width > 60 and height > 40
+            return width > 60 and height > 40 and not self._only_waits(w)
         return w.get("kCGWindowLayer") == 0 and w["kCGWindowOwnerPID"] not in self.own_pids and width > 60 and height > 40 and w.get("kCGWindowAlpha", 1) > 0.05 \
             and str(w.get("kCGWindowOwnerName") or "").lower() not in NOT_PROGRAMS
 
@@ -195,6 +195,20 @@ class MacDesktop(Polled):
     def _asks(w) -> bool:
         """A question of macOS itself ("Allow ... to find devices on local networks?"). It lies over all programs, whichever has the keys."""
         return bundle_of(int(w["kCGWindowOwnerPID"])) in SYSTEM_ASKS or str(w.get("kCGWindowOwnerName") or "").lower() in SYSTEM_ASKS
+
+    def _only_waits(self, w) -> bool:
+        """"Verifying ...": macOS looks through a downloaded program before it opens it. A bar that fills is no question."""
+        name = str(w.get("kCGWindowName") or "")
+        win = self._ax({"pid": int(w["kCGWindowOwnerPID"]), "box": self._box(w), "title": name})
+        todo = [win] if win is not None else []
+        for _ in range(40):
+            if not todo:
+                return False
+            el = todo.pop(0)
+            if a11y.get(el, "AXRole") == "AXProgressIndicator":
+                return True
+            todo += a11y.get(el, "AXChildren") or []
+        return False
 
     def windows(self):
         """Back to front, like a pile."""

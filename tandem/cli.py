@@ -431,6 +431,8 @@ def cmd_start(a):
             listener.start()
         except Exception as e:  # noqa: BLE001  the speech model is not there yet and there is no network, for example
             listener, trouble = None, "I cannot listen: the speech model did not load. Check the network and start OpenView again."
+            if MAC and "NOT_IMPLEMENTED" in str(e):       # onnxruntime is no longer made for Intel Macs, and the last one cannot run this model
+                trouble = "I cannot listen on a Mac with an Intel chip. You can type to me."
             print(f"{trouble} ({e!r})", flush=True)
     if listener is not None:
         if speaker is not None:

@@ -158,27 +158,48 @@ def desktop_entry() -> str:
             f"Exec={_exec('settings')}\n")
 
 
+def _mac_script(root, python: str) -> str:
+    """The small app itself, in AppleScript. It only starts OpenView and stays until that ends: macOS gives permissions to the program that
+    was opened, and what that one starts may use them. (A shell script that turned into Python was "Python" to macOS, and got none.)"""
+    def text(s):
+        return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    run = f"cd {shlex.quote(str(root))} && exec {shlex.quote(python)} -m tandem.cli app"
+    pid = '"${TMPDIR:-/tmp}/openview-app.pid"'
+    return "\n".join((
+        "on run", f"\tdo shell script {text(f'({run}) >/dev/null 2>"${{TMPDIR:-/tmp}}/openview-start.txt" & echo $! >{pid}')}", "end run",
+        "on reopen", f"\tdo shell script {text(f'({run}) >/dev/null 2>&1 &')}", "end reopen",        # it runs already: it shows itself again
+        "on idle", "\ttry", f"\t\tdo shell script {text(f'kill -0 $(cat {pid})')}", "\ton error", "\t\tquit", "\tend try", "\treturn 3", "end idle",
+        "on quit", "\ttry", f"\t\tdo shell script {text(f'kill -INT $(cat {pid})')}", "\tend try", "\tcontinue quit", "end quit"))
+
+
 def _mac_app(home: Path | None = None) -> Path:
     """~/Applications/OpenView.app: a small program that starts this copy of OpenView. In the packaged OpenView it is the program itself."""
     import plistlib
     if getattr(sys, "frozen", False):
         return next(p for p in Path(sys.executable).parents if p.suffix == ".app")
     top = (home or Path.home()) / "Applications" / "OpenView.app"
-    info = (plistlib.dumps({
+    about = {
         "CFBundleName": "OpenView", "CFBundleDisplayName": "OpenView", "CFBundleIdentifier": "org.tandem.OpenView", "CFBundlePackageType": "APPL",
-        "CFBundleExecutable": "OpenView", "CFBundleIconFile": "openview", "CFBundleShortVersionString": "0.3.0", "LSUIElement": True,
-        "LSArchitecturePriority": ["arm64", "x86_64"], "LSRequiresNativeExecution": True,      # it starts with a script, and for that macOS would want Rosetta
+        "CFBundleIconFile": "openview", "CFBundleShortVersionString": "0.3.0", "LSUIElement": True,
         "NSMicrophoneUsageDescription": "OpenView listens for what you ask it to do. The words are worked out on this Mac.",
-        "NSAppleEventsUsageDescription": "OpenView works in other programs for you."}))
-    run, start = top / "Contents/MacOS/OpenView", f"#!/bin/bash\ncd {shlex.quote(str(ROOT))} && exec {shlex.quote(sys.executable)} -m tandem.cli app\n"
+        "NSAppleEventsUsageDescription": "OpenView works in other programs for you."}
+    made = _mac_script(ROOT, sys.executable) + "\n-- " + json.dumps(about, sort_keys=True)
+    note, info = top / "Contents/Resources/openview.applescript", top / "Contents/Info.plist"
     with contextlib.suppress(OSError):
-        if run.read_text(encoding="utf-8") == start and (top / "Contents/Info.plist").read_bytes() == info:
+        if note.read_text(encoding="utf-8") == made:
             return top                                      # macOS ties the permissions to the app as it is: do not touch it without a reason
-    (top / "Contents/MacOS").mkdir(parents=True, exist_ok=True)
-    (top / "Contents/Resources").mkdir(exist_ok=True)
-    (top / "Contents/Info.plist").write_bytes(info)
-    run.write_text(start, encoding="utf-8")
-    run.chmod(0o755)
+    top.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as d:
+        (src := Path(d) / "openview.applescript").write_text(made, encoding="utf-8")
+        r = subprocess.run(["osacompile", "-s", "-o", str(top), str(src)], capture_output=True, text=True, timeout=120)
+        if r is not None and r.returncode:
+            raise OSError(f"the app could not be made: {r.stderr.strip()}")
+    (top / "Contents/Resources").mkdir(parents=True, exist_ok=True)
+    had = plistlib.loads(info.read_bytes()) if info.exists() else {}
+    info.write_bytes(plistlib.dumps({**{k: v for k, v in had.items() if k != "CFBundleIconName"}, **about}))
+    note.write_text(made, encoding="utf-8")
+    with contextlib.suppress(OSError):
+        (top / "Contents/Resources/Scripts/main.scpt").chmod(0o444)       # AppleScript would write into it when it ends, and a changed app loses its permissions
     with tempfile.TemporaryDirectory() as d:                # the picture in the Dock, in the sizes the system asks for
         s = Path(d) / "openview.iconset"
         s.mkdir()
@@ -410,6 +431,9 @@ def _greet() -> bool:
 
 def run_app():
     """One copy at a time; without a terminal its messages go to a log, and problems to a notification."""
+    import signal
+    if signal.getsignal(signal.SIGINT) == signal.SIG_IGN:      # what a shell starts in the background ignores Ctrl+C, and that is how it is asked to end
+        signal.signal(signal.SIGINT, signal.default_int_handler)
     try:
         LOG.parent.mkdir(parents=True, exist_ok=True)
         lock = open(LOG.parent / "app.lock", "w")
@@ -422,7 +446,6 @@ def run_app():
         pid = running_pid()
         shown = False
         if pid and pid > 0:
-            import signal
             try:
                 if not hasattr(signal, "SIGUSR1"):
                     raise OSError("no SIGUSR1 on Windows")

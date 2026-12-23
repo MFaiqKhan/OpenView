@@ -46,6 +46,19 @@ jobs:
       - name: offline tests
         if: matrix.what == 'offline'
         run: |
+          python - <<'E' | tee out/timers.txt
+          import time
+          from tandem.awake import exact_timers
+          def waits():
+              took = []
+              for _ in range(200):
+                  t = time.perf_counter(); time.sleep(0.01); took.append((time.perf_counter() - t) * 1000)
+              took.sort()
+              return f"a wait of 10 ms takes {took[100]:.1f} ms (median), {took[190]:.1f} (95 %), {took[-1]:.1f} (longest)"
+          print("as it is:     ", waits())
+          keep = exact_timers()
+          print("exact timers: ", waits())
+          E
           python -m pytest -q -rfE -n 3 --dist loadfile --timeout 60 tests/test_*.py > out/pytest.txt 2>&1 && code=0 || code=$?
           tail -40 out/pytest.txt; [ $code = 0 ] && exit 0
           # some of them measure times, and three at once are too much for this small machine: what failed gets a second try, alone
