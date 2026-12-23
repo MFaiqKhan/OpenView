@@ -41,7 +41,7 @@ jobs:
         if: matrix.what == 'desktop'
         run: |
           set -o pipefail
-          perl -e 'alarm 720; exec @ARGV' python tests/mac_desktop.py out 2>&1 | tee out/desktop.txt
+          perl -e 'alarm 960; exec @ARGV' python tests/mac_desktop.py out 2>&1 | tee out/desktop.txt
       - name: offline tests
         if: matrix.what == 'offline'
         run: |
@@ -56,6 +56,17 @@ jobs:
           python -m pip install -q pyinstaller
           bash packaging/mac/build.sh 2>&1 | tee out/build.txt
           perl -e 'alarm 240; exec @ARGV' python tests/mac_desktop.py out --app dist/OpenView.app --only icon 2>&1 | tee out/desktop.txt
+      - name: the installer
+        if: always() && matrix.what == 'app'
+        run: |
+          exec > out/install.txt 2>&1; set -ex
+          bash scripts/install-mac.sh --autostart
+          ls -R ~/Applications/OpenView.app
+          plutil -lint ~/Applications/OpenView.app/Contents/Info.plist ~/Library/LaunchAgents/org.tandem.OpenView.plist
+          codesign -v ~/Applications/OpenView.app
+          .venv/bin/openview doctor || true        # it says what is missing here: the permissions, a model
+          bash scripts/install-mac.sh --uninstall
+          test ! -e ~/Applications/OpenView.app; test ! -e ~/Library/LaunchAgents/org.tandem.OpenView.plist
       - uses: actions/upload-artifact@v4
         if: matrix.what == 'app'
         with:

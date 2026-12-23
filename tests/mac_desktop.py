@@ -2,7 +2,7 @@
 
 It opens its own windows on the desktop you are looking at, uses the mouse and the keyboard for about two minutes, and works only in a new
 folder of its own. Do not touch the mouse meanwhile. Your terminal needs Accessibility and Screen Recording in System Settings.
-Run: .venv/bin/python tests/mac_desktop.py [folder for pictures] [--only editor,panel,web,moving,system,files,windows,whole,icon] [--app OpenView.app]"""
+Run: .venv/bin/python tests/mac_desktop.py [folder for pictures] [--only editor,panel,web,moving,system,files,windows,whole,spoken,icon] [--app OpenView.app]"""
 import http.server
 import os
 import subprocess
@@ -21,7 +21,7 @@ from tandem.agent import Agent, Options  # noqa: E402
 from tandem.backends.mac import MacDesktop  # noqa: E402
 from tandem.launcher import DesktopLauncher, find_program  # noqa: E402
 
-args, only = sys.argv[1:], ["editor", "panel", "web", "moving", "system", "files", "windows", "whole", "icon"]
+args, only = sys.argv[1:], ["editor", "panel", "web", "moving", "system", "files", "windows", "whole", "spoken", "icon"]
 if "--only" in args:
     at = args.index("--only")
     only = args[at + 1].split(",")
@@ -509,6 +509,54 @@ def whole():
         p.kill()
 
 
+def spoken():
+    """The voice that is part of macOS says a sentence; it goes where the microphone's sound goes, and OpenView does it. No microphone, no model."""
+    from tandem import speech
+    from tandem.brain import NoModel
+    from tandem.session import Session
+    from tandem.voice import Listener, QueueMic, Speaker
+    said = []
+    t0 = time.time()
+    speech.fetch("quick")
+    print(f"   the listening model is here after {time.time() - t0:.0f} s")
+
+    def wav(text):
+        f = str(BASE / f"say-{len(list(BASE.glob('say-*')))}.wav")
+        subprocess.run(["say", "-o", f, "--file-format=WAVE", "--data-format=LEI16@16000", text], check=True, timeout=60)
+        return f
+    names = subprocess.run(["say", "-v", "?"], capture_output=True, text=True, timeout=60).stdout
+    print("   voices", names.count("en_US"), "for American English")
+    ear = QueueMic()
+    li = Listener(ear)
+    t0 = time.time()
+    s = Session(b, NoModel(), HOME, launch, [HOME], Options(speed="fast"), listener=li, log=said.append)
+    li.start()
+    threading.Thread(target=s.run, daemon=True).start()
+    try:
+        ear.play(wav("OpenView, open the calculator."))
+        ok = until(lambda: "calculator" in (b.active_window() or {}).get("app", ""), 25)
+        check("a spoken task is heard and done", ok, " / ".join(said)[-600:])
+        time.sleep(1.5)
+        ear.play(wav("The weather is nice today."))
+        time.sleep(5)
+        check("other talk does nothing", "calculator" in (b.active_window() or {}).get("app", ""), " / ".join(said)[-300:])
+        ear.play(wav("OpenView, close this window."))
+        check("and the next one", until(lambda: "calculator" not in (b.active_window() or {}).get("app", ""), 15), " / ".join(said)[-600:])
+        ear.play(wav("OpenView, set a timer for ten minutes."))
+        check("a timer by voice", until(lambda: "10 minutes. Starting now" in " ".join(said), 15), " / ".join(said)[-500:])
+    finally:
+        s.quit.set()
+        li.mic.stop()
+    v = Speaker()
+    t0 = time.time()
+    got = v._say_mac("The calculator is open.")
+    check("the voice of macOS speaks", bool(got) and 0.5 < got["audio_s"] < 20, f"{got} {time.time() - t0:.1f}s")
+    threading.Timer(1.0, v.shutup).start()
+    got = v._say_mac("This is a long sentence that nobody wants to hear to its end, because somebody said stop a moment after it had begun, and so it should end early.")
+    check("and is quiet at once when told to stop", bool(got) and got["audio_s"] < 3, str(got))
+    v.stop()
+
+
 def icon():
     """Started as a user starts it: by its icon, the small one of this folder or the finished app."""
     from tandem import app
@@ -574,7 +622,7 @@ try:
     macos_asks()
     for part in only:
         try:
-            {"editor": editor, "panel": panel, "web": web, "moving": moving, "system": system, "files": files, "windows": windows, "whole": whole, "icon": icon}[part]()
+            {"editor": editor, "panel": panel, "web": web, "moving": moving, "system": system, "files": files, "windows": windows, "whole": whole, "spoken": spoken, "icon": icon}[part]()
         except Exception:  # noqa: BLE001
             check(f"{part} runs to the end", False, traceback.format_exc()[-900:].replace("\n", " | "))
             with __import__("contextlib").suppress(Exception):
