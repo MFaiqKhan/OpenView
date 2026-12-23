@@ -34,6 +34,7 @@ from .elements import above, ends_of, fit, mark_split, name_by_label, open_list,
 from .sheets import WHOLE, Sheets, parse_ref
 from .office import Documents
 from . import files as fileops
+from . import lines_typed
 from .brain import tidy
 from .safety import ALLOW, BLOCK, CONFIRM, TERMINALS, THEIR_LINE, Decision, Gate, Ledger, asks_to_change, covered_without_judge, local_address, file_work_only, goal_implies, means_move, scan_screen
 from .textedit import keeps_original
@@ -1888,7 +1889,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                     # it would be added to what stands there: once a password ended up in the name field
                     others = [e for e in self._elements.values() if e.page and e.id != f.id and e.role in ("entry", "password text", "text")]
                     if others:
-                        return f"NOT typed: {f.name!r} is selected and holds text already. Give the id of the field you mean: " + \
+                        return f"NOT typed: {f.name!r} is selected and holds text already. Give the id of the field you mean: {f.id} for this one, " + \
                             ", ".join(f"{e.name!r} (id {e.id})" for e in others[:6])
                 if f is None or f.role not in ("entry", "text", "password text", "combo box", "editbar"):
                     fields = [e for e in self._elements.values() if e.role == "entry" and not re.search(r"address|search", e.name, re.I)]
@@ -1934,7 +1935,12 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                     typed = len(text)
             if typed is None:
                 self._clean_line(el)
-                typed = self._type(text)
+                box = self._box_of_lines(el) if "\n" in text.strip("\n") else None
+                typed = lines_typed.put(text, self._type, lambda: a11y.full_text(box.acc), self.b.key) if box is not None else self._type(text)
+                if box is not None and typed == len(text):
+                    if bad := lines_typed.wrong(text, lines_typed.settled(lambda: a11y.full_text(box.acc))):
+                        self._last_key = ""
+                        return f"typed, but the box {box.name!r} does not hold it as it was meant: {bad}. The editor may have changed it: look at the box and put it right"
             self._typed_here = el.page if el is not None else self._in_browser()
             if typed < len(text):
                 return f"typed only {typed} of {len(text)} characters, then held still (the user spoke, took the mouse or changed the window)"
@@ -2544,6 +2550,14 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         row = [e for e in self._elements.values() if e.role in ("push button", "button") and e.name and e.win == el.win and
                abs(e.center[1] - (y + h / 2)) <= max(12, h / 2) and -4 <= e.box[0] - (x + w) <= 120]
         return min(row, key=lambda e: e.box[0], default=None)
+
+    def _box_of_lines(self, el):
+        """The box that these lines go into, if it is plain text and tells what is in it."""
+        f = el if el is not None else self._focused
+        if f is None or f.acc is None or f.role not in ("entry", "text") or "rich text" in f.states or any(x in (f.app or "").lower() for x in TERMINALS):
+            return None
+        now = a11y.full_text(f.acc)
+        return f if now is not None and "\ufffc" not in now else None
 
     def _clean_line(self, el):
         """The first command OpenView types in a terminal: a half-typed one of the person must not run with it. Some terminals

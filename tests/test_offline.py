@@ -5329,6 +5329,26 @@ class FinishLineTest(unittest.TestCase):
         self.assertEqual(finish.differences(self.page(A, B, extra=side), [A, B], exact=True), [])
         self.assertEqual(finish.quoted('post "hello world from openview" now'), ["hello world from openview"])
 
+    def test_only_what_stands_in_quotes_and_is_to_be_written(self):
+        """23 December 2026: "Update release" was refused until the words between the quotes stood on the page."""
+        from tandem import finish
+        for goal, want in (('Two lines wrongly start with "- - ": the line about "Reading a page with 400 elements" and the line about "Hearing a plain command". '
+                            'Remove one "- " from each, so that they start with "- " like the line above them. Then press Update release.', []),
+                           ('Post "hello" and then "a longer text for the page"', ["a longer text for the page"]),
+                           ('Replace "the old text that is wrong" with "the new text that is right"', ["the new text that is right"]),
+                           ('A 27" screen. Post “a longer text for the page”', ["a longer text for the page"]),
+                           ('Buy a 27" screen and write to them that it is urgent', []),
+                           ('Write a post that says "OpenView is out for the Mac"', ["OpenView is out for the Mac"])):
+            self.assertEqual(finish.quoted(goal), want, goal)
+
+    def test_a_long_box_is_read_to_its_end(self):
+        from tandem import a11y, finish
+        text = "word " * 100 + "and this is how it ends"
+        e = el(1, "entry", "Release notes", app="chrome", value=text[:400], page=True, box=(100, 100, 500, 300))
+        e.acc = object()
+        with mock.patch.object(a11y, "full_text", lambda acc: text):
+            self.assertEqual(finish.differences([e], ["and this is how it ends"]), [])
+
     def test_post_is_held_back_until_the_page_is_finished(self):
         A = "first post about OpenView here"
         els = self.page(A, "", extra=[el(3, "button", "Post all", app="chrome", page=True, box=(1150, 900, 80, 30))])

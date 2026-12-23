@@ -10,7 +10,9 @@ from __future__ import annotations
 import re
 
 SKIP = re.compile(r"\bsearch\b|enter address|address and search|\boptional\b|\bmessage\b|\bchat\b", re.I)
-QUOTED = re.compile(r"\"([^\"\n]{12,600})\"|\u201c([^\u201d\n]{12,600})\u201d")
+QUOTED = re.compile(r"\"([^\"\n]*)\"|\u201c([^\u201d\n]*)\u201d")
+MENTIONED = re.compile(r"\b(?:remove|delete|replace|erase|change|cut|take out|instead of|about|press|click|open|button|link|tab|called|named|find|look(?:ing)? for|search(?:ing)? for|"
+                       r"(?:start|begin|end)(?:s|ing)? with)\s+(?:(?:the|on|this|a|line|lines|words?|text|sentence|part|button|link|tab)\s+)*$", re.I)       # what is quoted after this only says which one is meant
 
 
 def norm(s: str) -> str:
@@ -20,7 +22,27 @@ def norm(s: str) -> str:
 
 def quoted(goal: str) -> list[str]:
     """The texts the user put in quotes: they must be on the page word for word."""
-    return [a or b for a, b in QUOTED.findall(goal or "")]
+    out = []
+    for line in (goal or "").split("\n"):
+        if line.count('"') % 2:              # 5" or a lost one: what belongs together cannot be told
+            line = line.replace('"', " ")
+        end = 0
+        for m in QUOTED.finditer(line):
+            t = m[1] or m[2] or ""
+            if 12 <= len(t) <= 600 and not MENTIONED.search(line[end:m.start()]):
+                out.append(t)
+            end = m.end()
+    return out
+
+
+def whole(e) -> str:
+    """All of what is in this box: the list of elements holds only its beginning."""
+    v = e.value or ""
+    if len(v) >= 400 and e.acc is not None:
+        from . import a11y
+        full = a11y.full_text(e.acc)
+        return full if full and "\ufffc" not in full else v
+    return v
 
 
 def boxes(elements, win=None) -> list:
@@ -48,7 +70,7 @@ def differences(elements, want: list[str] | None = None, exact: bool = False, wi
     want: texts that must be on the page; exact: they are ALL the boxes of the row, in this order."""
     out = []
     every = boxes(elements, win)
-    values = [norm(e.value) for e in every]
+    values = [norm(whole(e)) for e in every]
     want = [w for w in (want or []) if norm(w)]
     for i, w in enumerate(want):
         n = sum(norm(w) in v for v in values)

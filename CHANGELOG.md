@@ -6,6 +6,13 @@
   that name at home could then be overwritten without the question. Now the home folder counts.
 - With a home folder behind a link, OpenView asked again before it changed a copy that it had just made itself.
 - Windows: a new file in `AppData`, where programs keep their own files, was made without the question that every other such place gets.
+- **Lists came out with two marks.** GitHub's text box begins the next line of a list with "- " by itself, and OpenView typed its own one
+  after it. Now it looks at what the box wrote and types only what is missing. The same goes for numbered lists and for editors that
+  repeat the indentation. Afterwards every line is compared, and the model is told which one is wrong. Tested in Firefox and Chrome.
+- "Update release" was refused until words that nobody had asked for stood on the page: quotation marks were paired wrongly, and text
+  that a request only mentions ("the line about ...", "remove ...") counted as text to write.
+- Of a long text box, only the first 400 characters were compared before it was sent.
+- "Set a timer" is understood when the speech model hears "said a timer".
 
 ## 0.3.0 (23 December 2026)
 
