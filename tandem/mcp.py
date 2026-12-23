@@ -27,7 +27,7 @@ import time
 from pathlib import Path
 
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 # what execute_action may do: the model's own actions, without the ones that end a task or run for minutes
 DIRECT = ("click", "double_click", "right_click", "select", "move_files", "copy_files", "take_back", "make_folder", "rename_file",
           "edit_text", "append_text", "save_as", "write_file", "set_cells", "fill_cells", "select_cells", "select_text", "choose",

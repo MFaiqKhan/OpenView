@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (23 December 2026)
+## 0.3.0 (23 December 2026)
 
 **Timers, reminders and "tell me when ..."** (23 December 2026)
 
@@ -149,7 +149,7 @@ Bugs found by reading the code and the logs, and fixed (22 December 2026; tests 
 - **Phone.** Only wrong keys that differ count towards the lock, a new pairing code works at once, and a phone that
   disappears in the middle of a sentence no longer leaves the task paused.
 
-### Already in the first 0.2.0 (21 December 2026)
+## 0.2.0 (21 December 2026)
 
 - Long X threads: each post box is scrolled into sight before it is typed into (a box below the compose window's edge lost the start of its post), and a box X is building again is waited for.
 - Your own browser that cannot be read (started while the desktop's accessibility was off, for example by the
