@@ -284,6 +284,9 @@ def main():
     if sys.platform == "win32":
         from .overlay_tk import main as tk_main
         return tk_main()
+    if sys.platform == "darwin":
+        from .overlay_mac import main as mac_main
+        return mac_main()
     import cairo
     import gi
     gi.require_version("Gtk", "3.0")

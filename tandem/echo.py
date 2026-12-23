@@ -96,8 +96,8 @@ class Setup:
         self.why = ""
 
     def resolve(self, wait: float = 3.0) -> dict | None:
-        if self.mode == "off" or sys.platform == "win32":
-            self.why = "off" if self.mode == "off" else "not on Windows"
+        if self.mode == "off" or sys.platform in ("win32", "darwin"):
+            self.why = "off" if self.mode == "off" else "not on Windows and the Mac"
             return None
         have = find()
         if have and not (self.mic and self.mode == "auto"):     # a chosen microphone is not what that pair listens to
@@ -131,8 +131,8 @@ class Setup:
 
 def status() -> tuple[bool, str]:
     """For openview doctor: can the user talk over OpenView?"""
-    if sys.platform == "win32":
-        return False, "not on Windows yet: the microphone is muted while OpenView speaks"
+    if sys.platform in ("win32", "darwin"):
+        return False, "only on Linux so far: the microphone is muted while OpenView speaks"
     have = find()
     if have:
         return True, f"echo cancellation is on in PipeWire ({have['source']})"

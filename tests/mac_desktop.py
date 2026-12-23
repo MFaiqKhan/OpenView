@@ -2,7 +2,7 @@
 
 It opens its own windows on the desktop you are looking at, uses the mouse and the keyboard for about two minutes, and works only in a new
 folder of its own. Do not touch the mouse meanwhile. Your terminal needs Accessibility and Screen Recording in System Settings.
-Run: .venv/bin/python tests/mac_desktop.py [folder for pictures] [--only editor,web,moving,system,files]"""
+Run: .venv/bin/python tests/mac_desktop.py [folder for pictures] [--only editor,panel,web,moving,system,files,windows,whole]"""
 import http.server
 import os
 import subprocess
@@ -15,13 +15,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 BASE = Path(tempfile.mkdtemp(prefix="openview-mac-")).resolve()
-os.environ["TANDEM_DATA"] = str(BASE / "data")
+os.environ.update(TANDEM_DATA=str(BASE / "data"), XDG_CONFIG_HOME=str(BASE / "conf"))
 from tandem import a11y, everyday, mac, vision  # noqa: E402
 from tandem.agent import Agent, Options  # noqa: E402
 from tandem.backends.mac import MacDesktop  # noqa: E402
 from tandem.launcher import DesktopLauncher, find_program  # noqa: E402
 
-args, only = sys.argv[1:], ["editor", "web", "moving", "system", "files"]
+args, only = sys.argv[1:], ["editor", "panel", "web", "moving", "system", "files", "windows", "whole"]
 if "--only" in args:
     at = args.index("--only")
     only = args[at + 1].split(",")
@@ -160,6 +160,92 @@ def editor():
         check("an open menu is read", got is not None, listed(80))
         b.key("Escape")
         time.sleep(0.3)
+
+
+def real_shot(tag):
+    """The screen as the user sees it, with the island."""
+    if shots:
+        subprocess.run(["screencapture", "-x", str(shots / f"mac-{tag}.png")])
+
+
+def panel():
+    from tandem.overlay import Overlay, save_pos
+    save_pos(None)
+    before, start = front(), subprocess.Popen
+    with open(shots / "panel.log" if shots else os.devnull, "w") as log:
+        subprocess.Popen = lambda *a, **k: start(*a, **{**k, "stderr": log})        # what it complains about is kept
+        try:
+            o = Overlay()
+        finally:
+            subprocess.Popen = start
+    b.add_overlay(o.p.pid)
+    closed = []
+    o.on_close = lambda: closed.append(1)
+    if not o.ready.wait(15):
+        return check("the panel starts", False, (shots / "panel.log").read_text()[-900:] if shots else "")
+    check("the panel starts", True)
+    o.send(state="acting", text="Writing a note", busy=True, level=0.5, heard="write a note", mic=True)
+    time.sleep(0.9)
+    boxes = b.overlay_boxes()
+    check("the panel has a place and is not a window of the user", len(boxes) == 1 and not any("OpenView" in w["title"] for w in b.windows()), str(boxes))
+    check("the panel does not take the keyboard", front() == before, f"{before!r} -> {front()!r}")
+    real_shot("panel")
+    shot("panel-not-seen")
+    x, y, w, h = boxes[0]
+    check("the island sits at the top middle, below the menu bar", 20 <= y <= 45 and abs(x + w / 2 - b.screen_size()[0] / 2) <= 4, str(boxes))
+
+    def press(name):
+        if name in ("gear", "close", "mic", "type"):       # these show only while the pointer is on the island
+            bx, by, bw, bh = b.overlay_boxes()[0]
+            b.move(bx + bw // 2, by + bh // 2)
+            until(lambda: o.layout.get(name), 4)
+            time.sleep(0.6)
+        bx, by, _, _ = b.overlay_boxes()[0]
+        q = until(lambda: o.layout.get(name), 4)
+        b.click(bx + q[0] + q[2] // 2, by + q[1] + q[3] // 2)
+    answer = []
+    threading.Thread(target=lambda: answer.append(o.confirm("Send this form?", 8)), daemon=True).start()
+    time.sleep(0.8)
+    real_shot("question")
+    press("yes")
+    check("a click on Do it answers yes", until(lambda: answer, 4) == [True], str(answer))
+    check("the question did not take the keyboard", front() == before, front())
+    o.send(aim={"box": [300, 300, 120, 40], "label": "Click Save"}, marks=[{"shape": "circle", "box": [600, 300, 80, 60], "text": "Look here"}])
+    time.sleep(0.5)
+    real_shot("board")
+    b.click(360, 320)
+    check("clicks go through the drawings", front() == before and len(b.overlay_boxes()) == 1, f"{front()!r} {b.overlay_boxes()}")
+    o.send(aim=None, marks=None, state="done", text="Done", busy=False)
+    heard, typed = [], []
+    o.on_mic, o.on_typed = heard.append, typed.append
+    press("mic")
+    check("the microphone switch turns it off", until(lambda: heard, 4) == [False], f"{heard} {o.layout}")
+    real_shot("open")
+    press("type")
+    time.sleep(0.6)
+    b.type_text("open the calculator")
+    real_shot("typing")
+    b.key("Return")
+    check("a task can be typed", until(lambda: typed, 4) == ["open the calculator"], str(typed))
+    check("and the program in front stays the same", front() == before, front())
+    press("gear")
+    check("the gear opens the menu", until(lambda: o.layout.get("menu_open"), 4) is True)
+    time.sleep(0.3)
+    real_shot("panel-menu")
+    b.key("Escape")
+    check("Escape closes it", until(lambda: o.layout.get("menu_open") is False, 3))
+    b.move(100, 700)
+    time.sleep(1.2)
+    bx, by, bw, bh = b.overlay_boxes()[0]
+    ex, ey, ew, eh = o.layout["eye"]
+    b.drag(bx + ex + ew // 2, by + ey + eh // 2, bx + ex + ew // 2 + 200, by + ey + eh // 2 + 300)
+    time.sleep(0.8)
+    now = b.overlay_boxes()[0]
+    check("the island can be dragged", abs(now[1] - by - 300) <= 8, f"{(bx, by)} -> {now}")
+    press("close")
+    check("the X closes it", until(lambda: closed, 4) == [1] and until(lambda: not b.overlay_boxes(), 3))
+    o.close()
+    check("its program ends", until(lambda: o.p.poll() is not None, 4))
 
 
 def web():
@@ -318,6 +404,83 @@ def files():
     check("and comes back", p.read_text() == "x")
 
 
+def cli(*words, tag="cli", **k):
+    """Another OpenView process; what it says is kept beside the pictures."""
+    log = open((shots or BASE) / f"{tag}.log", "w")
+    return subprocess.Popen([sys.executable, "-m", "tandem.cli", *words], cwd=Path(__file__).resolve().parent.parent, stdout=log, stderr=log, **k)
+
+
+def windows():
+    """The settings and the other windows, used as a person would."""
+    import json
+    conf = BASE / "conf/tandem/settings.json"
+    for tag, words, title, sign in (("settings", ["settings"], "OpenView Settings", "Hide what is open"), ("welcome", ["welcome"], "Welcome to OpenView", "Start OpenView"),
+                                    ("service", ["add-service"], "Add a Model Service", "Read Its Models"), ("phone", ["phone", "--window"], "Pair Your Phone", "Done"),
+                                    ("changes", ["changes"], "What Changed", "Done")):
+        p = cli(*words, tag=tag)
+        try:
+            there = until(lambda: title in front(), 20)
+            time.sleep(0.5)
+            real_shot(f"window-{tag}")
+            check(f"the window {title} opens", bool(there) and find(sign) is not None, f"{front()!r} exit {p.poll()} {listed(40)} {((shots or BASE) / f'{tag}.log').read_text()[-900:]}")
+            if tag == "settings" and there:
+                s = find("Mode") and next((e for e in b.snapshot() if e.role == "combo box" or "Does the work" in f"{e.name} {e.value}"), None)
+                if s:
+                    b.click(*s.center)
+                    time.sleep(0.4)
+                    b.key("Down")
+                    b.key("Return")
+                check("a choice is saved at once", until(lambda: conf.exists() and json.loads(conf.read_text())["mode"] == "guide", 4), f"{s and s.line()} {conf.exists() and conf.read_text()[:120]}")
+            if tag == "welcome" and there:
+                b.click(*find("Start OpenView").center)
+                check("the welcome window hands over to OpenView", until(lambda: p.poll() is not None, 5) and p.poll() == 0, str(p.poll()))
+            elif there:
+                b.key("ctrl+w")
+                check(f"{title} closes and its program ends", until(lambda: p.poll() is not None, 5), front())
+        finally:
+            p.kill()
+
+
+def whole():
+    """All of OpenView, started as a user starts it, without a model: first from the terminal, then from its icon."""
+    from tandem import app
+    p = cli("start", "--typed", "--model", "none", "--no-voice", "--mode", "drive", tag="start", stdin=subprocess.PIPE, text=True)
+    log = (shots or BASE) / "start.log"
+
+    def ask(line):
+        p.stdin.write(line + "\n")
+        p.stdin.flush()
+    try:
+        ready = until(lambda: "Ready." in log.read_text() or p.poll() is not None, 60)
+        check("OpenView starts", ready and p.poll() is None, log.read_text()[-1500:])
+        if p.poll() is not None:
+            return
+        time.sleep(0.5)
+        real_shot("session")
+        ask("open the calculator")
+        check("a typed task is done", until(lambda: "calculator" in (b.active_window() or {}).get("app", ""), 20), log.read_text()[-600:])
+        time.sleep(1)
+        real_shot("session-done")
+        ask("close this window")
+        check("and the next one", until(lambda: "calculator" not in (b.active_window() or {}).get("app", ""), 10), log.read_text()[-600:])
+        check("a second one does not start beside it", cli("start", "--typed", "--model", "none", tag="second").wait(30) == 1)
+        r = subprocess.run([sys.executable, "-m", "tandem.cli", "quit"], cwd=Path(__file__).resolve().parent.parent, capture_output=True, text=True, timeout=60)
+        check("quit closes it", "closed" in r.stdout and until(lambda: p.poll() is not None, 5), r.stdout + r.stderr[-300:])
+    finally:
+        p.kill()
+    top = app._mac_app(BASE / "home")
+    s = app.load()
+    app.save({**s, "welcomed": True, "model": "none", "mode": "drive", "speak": False})
+    subprocess.run(["open", "--env", f"TANDEM_DATA={BASE / 'data'}", "--env", f"XDG_CONFIG_HOME={BASE / 'conf'}", str(top)], timeout=30)
+    pid = until(app.running_pid, 30)
+    time.sleep(6)
+    real_shot("from-the-icon")
+    said = app.LOG.read_text() if app.LOG.exists() else ""
+    check("it starts from its icon", bool(pid) and "Ready." in said, f"{pid} {said[-1500:]}")
+    print("   ", app.quit_running())
+    check("and closes", app.running_pid() is None)
+
+
 launch = DesktopLauncher(log=BASE / "apps.log")
 b = MacDesktop(stop_shortcut="Meta+Shift+Esc").start()
 try:
@@ -339,7 +502,7 @@ try:
     check("its own moves do not look like the user's", not b.user_moved_since(t0))
     for part in only:
         try:
-            {"editor": editor, "web": web, "moving": moving, "system": system, "files": files}[part]()
+            {"editor": editor, "panel": panel, "web": web, "moving": moving, "system": system, "files": files, "windows": windows, "whole": whole}[part]()
         except Exception:  # noqa: BLE001
             check(f"{part} runs to the end", False, traceback.format_exc()[-900:].replace("\n", " | "))
             with __import__("contextlib").suppress(Exception):

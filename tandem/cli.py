@@ -12,7 +12,7 @@ import sys
 import threading
 import time
 
-from .osp import WINDOWS, expand, os
+from .osp import MAC, WINDOWS, expand, os
 
 STOP_KEYS = "Meta+Shift+Esc"   # Meta is the key with the Windows sign
 
@@ -84,7 +84,7 @@ def get_brain(model):
 
 def cmd_run_background(a):
     """openview run --background: the task in a desktop of its own; the island and its live picture on the real screen."""
-    if WINDOWS:
+    if WINDOWS or MAC:
         sys.exit("--background works on Linux only for now.")
     if a.record:
         sys.exit("--record does not go with --background.")
@@ -389,7 +389,7 @@ def cmd_start(a):
             return 0
         raise
     backend.add_overlay(overlay.p.pid, in_pictures=a.show_in_recordings or bool(a.record))   # a demo video shows the island
-    stop_key = getattr(backend, "stop_key", STOP_KEYS).replace("Meta", "Win" if WINDOWS else "Meta")
+    stop_key = getattr(backend, "stop_key", STOP_KEYS).replace("Meta", "Win" if WINDOWS else "Cmd" if MAC else "Meta")
     before = []
     if a.hide_open_windows:
         t0 = time.time()
@@ -530,6 +530,9 @@ def cmd_changes(a):
         for t in done:
             print(f"{t['session']}  {W.ago(t['t']):>22}  {t['goal'][:70]}")
         return 0
+    if MAC and not a.text and not a.back:
+        from .ui_mac import changes_window
+        return changes_window(a.session)
     if not a.text and not a.back and _can_show():
         from .ui_changes import changes_window
         return changes_window(a.session)
@@ -711,6 +714,9 @@ def cmd_forget(a):
     if WINDOWS:
         print("Nothing to forget: on Windows OpenView asks for no permission and keeps none.")
         return
+    if MAC:
+        print("Switch OpenView off in System Settings > Privacy & Security, under Accessibility, Screen & System Audio Recording and Microphone.")
+        return
     from .backends.wayland import TOKEN_FILE
     if TOKEN_FILE.exists():
         TOKEN_FILE.unlink()
@@ -747,7 +753,7 @@ def main(argv=None):
     s.set_defaults(fn=cmd_sandbox)
     r = sub.add_parser("run", help="do one task")
     r.add_argument("goal")
-    r.add_argument("--backend", choices=["sandbox", "desktop"], default="desktop" if WINDOWS else "sandbox")
+    r.add_argument("--backend", choices=["sandbox", "desktop"], default="desktop" if WINDOWS or MAC else "sandbox")
     r.add_argument("--sandbox", default="s47")
     r.add_argument("--record", metavar="FILE.mp4", help="film the task (desktop backend only): screen, sound, captions and what the model can see")
     r.add_argument("--mode", choices=["drive", "guide"], default=None, help="default: drive in the sandbox, guide on the desktop")
@@ -798,7 +804,7 @@ def main(argv=None):
     st.add_argument("--record", metavar="FILE.mp4", help="film the session: screen, microphone, OpenView's voice, captions and what the model can see (one take; raw parts and hashes kept next to it)")
     st.add_argument("--show-in-recordings", action="store_true", help="keep OpenView's panel and drawings in your own screen recordings (for demo videos)")
     st.add_argument("--record-frames", action="store_true", help="keep every picture the model gets (local disk only)")
-    st.add_argument("--no-shortcut", action="store_true", help="do not register Meta+Shift+Esc as the stop key")
+    st.add_argument("--no-shortcut", action="store_true", help="do not register Meta+Shift+Esc (Cmd+Shift+Esc on a Mac) as the stop key")
     st.add_argument("--trust-my-words", action="store_true", help="do what the task itself names (book, send, delete ...) without asking; "
                     "paying, deleting for good, passwords, commands and private file contents going to a web page are still asked")
     st.add_argument("--access", choices=["careful", "normal", "full"], help="careful: asks before anything that cannot be undone; "

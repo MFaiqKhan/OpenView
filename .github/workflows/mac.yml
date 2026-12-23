@@ -1,5 +1,5 @@
 # The Mac side on a real Mac. No model and no key are used. Until there is a Mac version this runs on the branch `macos` only.
-# What it saw (text and pictures of the test machine's screen) goes to the branch `mac-results`.
+# What it saw (text and pictures of the test machine's screen) goes to the branches `mac-results` and `mac-results-tests`.
 name: mac
 
 on:
@@ -16,6 +16,13 @@ concurrency:
 
 jobs:
   mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {what: desktop, branch: mac-results}
+          - {what: offline, branch: mac-results-tests}
+    name: ${{ matrix.what }}
     runs-on: macos-latest
     env:
       PYTHONUTF8: "1"
@@ -25,21 +32,22 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: python -m pip install -q pytest
-      - run: python -m pip install -q -e ".[phone,claude,live]"
-      - name: what this Mac allows
-        run: mkdir -p out && (perl -e 'alarm 240; exec @ARGV' python tests/mac_probe.py out 2>&1 | tee out/probe.log)
-        continue-on-error: true
+          cache: pip
+          cache-dependency-path: pyproject.toml
+      - run: python -m pip install -q pytest -e ".[phone,claude,live,voice]" && mkdir -p out
       - name: the desktop, live
-        run: (perl -e 'alarm 420; exec @ARGV' python tests/mac_desktop.py out 2>&1 | tee out/desktop.txt)
-        continue-on-error: true
-      - name: offline tests
+        if: matrix.what == 'desktop'
         run: |
-          python -m pytest -q -rfE tests/test_*.py > out/pytest.txt 2>&1; code=$?
+          set -o pipefail
+          perl -e 'alarm 720; exec @ARGV' python tests/mac_desktop.py out 2>&1 | tee out/desktop.txt
+      - name: offline tests
+        if: matrix.what == 'offline'
+        run: |
+          python -m pytest -q -rfE tests/test_*.py > out/pytest.txt 2>&1 && code=0 || code=$?
           tail -40 out/pytest.txt; exit $code
       - name: keep the results
         if: always()
         run: |
-          cd out && git init -q -b mac-results && git add -A
+          cd out && git init -q -b results && git add -A
           git -c user.name=mac-test -c user.email=actions@users.noreply.github.com commit -qm "Results of ${GITHUB_SHA::7}"
-          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" mac-results
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" results:${{ matrix.branch }}

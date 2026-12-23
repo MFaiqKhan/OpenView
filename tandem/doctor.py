@@ -42,9 +42,33 @@ def windows_checks():
         yield "microphone", False, f"pip install sounddevice, and plug one in; typed mode works without it ({e!r})"[:170], False
 
 
+def mac_checks():
+    import platform
+    v = platform.mac_ver()[0]
+    yield f"macOS {v}", int(v.split(".")[0] or 0) >= 14, "OpenView needs macOS 14 or newer", True
+    try:
+        from .backends.mac import missing
+        need = missing()
+    except ImportError as e:
+        yield "the Mac's own interfaces", False, f"pip install pyobjc-framework-Cocoa pyobjc-framework-Quartz pyobjc-framework-ScreenCaptureKit ({e})", True
+        return
+    for name in ("Accessibility", "Screen & System Audio Recording"):
+        yield f"allowed: {name}", name not in need, f"System Settings > Privacy & Security > {name}: switch OpenView on (in a terminal: the terminal program)", True
+    from . import mac
+    found = [p["name"] for p in mac.programs() if p["links"]]
+    yield f"browser ({', '.join(found) or 'none'})", bool(found), "install a browser", False
+    try:
+        import sounddevice as sd
+        yield f"microphone ({sd.query_devices(kind='input')['name']})", True, "", False
+    except Exception as e:  # noqa: BLE001
+        yield "microphone", False, f"pip install sounddevice, and plug one in; typed tasks work without it ({e!r})"[:170], False
+
+
 def checks():
     if sys.platform == "win32":
         yield from windows_checks()
+    elif sys.platform == "darwin":
+        yield from mac_checks()
     else:
         yield from linux_checks()
     yield from common_checks()
@@ -155,7 +179,7 @@ def common_checks():
     yield "speech to text (Parakeet, 131 MB)", there and speech.ready("quick"), \
         "it is fetched when OpenView starts to listen; typed tasks work without it" if there else "pip install onnxruntime; typed tasks work without it", False
     yield "voice output (node + kokoro-js)", shutil.which("node") is not None and (ROOT / "node/node_modules/kokoro-js").exists(), \
-        ("without it the voice of Windows speaks; better: install Node.js, then npm install in the folder node" if sys.platform == "win32"
+        ("without it the system's own voice speaks; better: install Node.js, then npm install in the folder node" if sys.platform in ("win32", "darwin")
          else "cd node && npm install; without it OpenView only writes"), False
     if shutil.which("nvidia-smi"):
         r = subprocess.run(["nvidia-smi", "--query-gpu=memory.total,memory.used", "--format=csv,noheader,nounits"],

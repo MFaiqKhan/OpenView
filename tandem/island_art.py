@@ -1,9 +1,9 @@
-"""The island drawn without GTK: numpy for every shape, Pillow for the words. Used on Windows (overlay_tk.py).
+"""The island drawn without GTK: numpy for every shape, Pillow for the words. Used on Windows (overlay_tk.py) and the Mac (overlay_mac.py).
 
 The same island as in overlay.py (cairo), from the same colours, eye and signs: one flat dark or light body with an edge and a soft
 shadow, the eye, one line of words (two at most), Stop, and a second row with the small controls while the pointer is on it. Shapes are
 drawn from signed distances (how far each pixel is from the edge), which gives smooth edges without any supersampling. The result is a
-premultiplied BGRA picture for a Windows layered window (per-pixel transparency: clicks pass through where it is transparent), plus
+premultiplied BGRA picture (per-pixel transparency: clicks pass through where it is transparent), plus
 where each button is.
 
 Shown: what the island shows, worked out from the messages by the same rules as in overlay.py. IslandArt: the picture of it.
@@ -11,6 +11,7 @@ Nothing here needs Windows, so it is tested and looked at on Linux too."""
 from __future__ import annotations
 
 import math
+import sys
 import time
 
 import numpy as np
@@ -18,11 +19,18 @@ from PIL import Image, ImageDraw, ImageFont
 
 from .overlay import HOLDING, LABEL, NARROW, REST, SIGN, STAYS, WIDE, blink, colours, eye, human, left_text, question_parts, rgb, signs
 
-FACES = {400: ["segoeui.ttf", "arial.ttf", "tahoma.ttf", "NotoSans-Regular.ttf", "DejaVuSans.ttf"],
-         600: ["seguisb.ttf", "segoeuib.ttf", "arialbd.ttf", "tahomabd.ttf", "NotoSans-SemiBold.ttf", "NotoSans-Bold.ttf", "DejaVuSans-Bold.ttf"]}
+FACES = {400: ["segoeui.ttf", "arial.ttf", "tahoma.ttf", "Arial.ttf", "NotoSans-Regular.ttf", "DejaVuSans.ttf"],
+         600: ["seguisb.ttf", "segoeuib.ttf", "arialbd.ttf", "tahomabd.ttf", "Arial Bold.ttf", "NotoSans-SemiBold.ttf", "NotoSans-Bold.ttf", "DejaVuSans-Bold.ttf"]}
 
 
 def load_font(size: int, weight: int = 400):
+    if sys.platform == "darwin":
+        try:                                  # the Mac's own letters: one file that holds every weight
+            f = ImageFont.truetype("/System/Library/Fonts/SFNS.ttf", size)
+            f.set_variation_by_name("Semibold" if weight > 500 else "Regular")
+            return f
+        except (OSError, ValueError, AttributeError):
+            pass
     for n in FACES[weight]:
         try:
             return ImageFont.truetype(n, size)

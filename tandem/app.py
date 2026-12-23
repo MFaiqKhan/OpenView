@@ -13,6 +13,7 @@ import contextlib
 import json
 import os
 import re
+import shlex
 import shutil
 import tempfile
 import threading
@@ -27,6 +28,10 @@ CONF = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "tan
 DATA = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
 SETTINGS = CONF / "settings.json"
 LOG = DATA / "tandem" / "app.log"
+MAC = sys.platform == "darwin"
+if MAC:
+    from .osp import config_dir, data_dir
+    CONF, SETTINGS, LOG = config_dir(), config_dir() / "settings.json", data_dir() / "app.log"
 
 DEFAULTS = {
     "mode": "drive",              # drive: it does the work; guide: it only points at the next step
@@ -153,7 +158,39 @@ def desktop_entry() -> str:
             f"Exec={_exec('settings')}\n")
 
 
+def _mac_app(home: Path | None = None) -> Path:
+    """~/Applications/OpenView.app: a small program that starts this copy of OpenView. In the packaged OpenView it is the program itself."""
+    import plistlib
+    if getattr(sys, "frozen", False):
+        return next(p for p in Path(sys.executable).parents if p.suffix == ".app")
+    top = (home or Path.home()) / "Applications" / "OpenView.app"
+    (top / "Contents/MacOS").mkdir(parents=True, exist_ok=True)
+    (top / "Contents/Resources").mkdir(exist_ok=True)
+    (top / "Contents/Info.plist").write_bytes(plistlib.dumps({
+        "CFBundleName": "OpenView", "CFBundleDisplayName": "OpenView", "CFBundleIdentifier": "org.tandem.OpenView", "CFBundlePackageType": "APPL",
+        "CFBundleExecutable": "OpenView", "CFBundleIconFile": "openview", "CFBundleShortVersionString": "0.3.0", "LSUIElement": True,
+        "NSMicrophoneUsageDescription": "OpenView listens for what you ask it to do. The words are worked out on this Mac.",
+        "NSAppleEventsUsageDescription": "OpenView works in other programs for you."}))
+    run = top / "Contents/MacOS/OpenView"
+    run.write_text(f"#!/bin/bash\ncd {shlex.quote(str(ROOT))} && exec {shlex.quote(sys.executable)} -m tandem.cli app\n", encoding="utf-8")
+    run.chmod(0o755)
+    with tempfile.TemporaryDirectory() as d:                # the picture in the Dock, in the sizes the system asks for
+        s = Path(d) / "openview.iconset"
+        s.mkdir()
+        for n in (16, 32, 128, 256):
+            shutil.copyfile(ICONS / f"openview-{n}.png", s / f"icon_{n}x{n}.png")
+            shutil.copyfile(ICONS / f"openview-{2 * n}.png", s / f"icon_{n}x{n}@2x.png")
+        with contextlib.suppress(OSError):
+            subprocess.run(["iconutil", "-c", "icns", str(s), "-o", str(top / "Contents/Resources/openview.icns")], capture_output=True, timeout=60)
+    return top
+
+
 def install(autostart: bool | None = None, log=print):
+    if MAC:
+        top = _mac_app()
+        if autostart is not None or not SETTINGS.exists():
+            save({**load(), "start_at_login": bool(autostart)})
+        return log(f"OpenView is in {top.parent} (press Cmd+Space and type OpenView). Settings: {SETTINGS}")
     apps = DATA / "applications"
     hicolor = DATA / "icons" / "hicolor"
     icons = hicolor / "scalable" / "apps"
@@ -182,6 +219,15 @@ def install(autostart: bool | None = None, log=print):
 
 
 def set_autostart(on: bool):
+    if MAC:
+        import plistlib
+        f = Path.home() / "Library/LaunchAgents/org.tandem.OpenView.plist"
+        if on:
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_bytes(plistlib.dumps({"Label": "org.tandem.OpenView", "ProgramArguments": ["/usr/bin/open", "-g", str(_mac_app())], "RunAtLoad": True}))
+        else:
+            f.unlink(missing_ok=True)
+        return
     f = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "autostart" / f"{APP_ID}.desktop"
     if on:
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -193,6 +239,11 @@ def set_autostart(on: bool):
 def notify(text: str):
     """A desktop notification, sent off without waiting: where no notification service runs, notify-send hangs."""
     print("openview: " + text, flush=True)
+    if MAC:
+        with contextlib.suppress(OSError):
+            subprocess.Popen(["osascript", "-e", "on run a", "-e", 'display notification (item 1 of a) with title "OpenView"', "-e", "end run", text],
+                             start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return
     if shutil.which("notify-send"):
         try:
             subprocess.Popen(["notify-send", "-a", "OpenView", "-i", APP_ID, "OpenView", text], start_new_session=True,
@@ -223,7 +274,7 @@ def _unlock(f):
         fcntl.flock(f, fcntl.LOCK_UN)
 
 
-PID = DATA / "tandem" / "app.pid"
+PID = LOG.parent / "app.pid"
 
 
 def running_pid() -> int | None:
@@ -294,8 +345,13 @@ def quit_running(timeout: float = 15) -> str:
     return f"OpenView (process {pid}) did not end. End it with: kill -9 {pid}"
 
 
+def command(sub: str, *more: str) -> list[str]:
+    """The command line of another OpenView process. The packaged Mac app has no Python beside it: there the program itself takes the words."""
+    return [sys.executable, *(() if getattr(sys, "frozen", False) else ("-m", "tandem.cli")), sub, *more]
+
+
 def launch(sub: str = "app", *more: str):
-    subprocess.Popen([sys.executable, "-m", "tandem.cli", sub, *more], cwd=ROOT, start_new_session=True,
+    subprocess.Popen(command(sub, *more), cwd=ROOT, start_new_session=True,
                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
@@ -337,6 +393,14 @@ class _Log:
         return getattr(self._f, name)
 
 
+def _greet() -> bool:
+    """Is the welcome window needed? On the Mac also when a permission is missing: macOS takes it back when the program changes."""
+    if MAC:
+        from .backends.mac import missing
+        return not load()["welcomed"] or bool(missing())
+    return not load().get("welcomed") and bool(os.environ.get("DISPLAY", os.environ.get("WAYLAND_DISPLAY")))
+
+
 def run_app():
     """One copy at a time; without a terminal its messages go to a log, and problems to a notification."""
     try:
@@ -363,9 +427,9 @@ def run_app():
                if shown else "To close it: openview quit"))
         return 0
     _named()
-    if not load().get("welcomed") and os.environ.get("DISPLAY", os.environ.get("WAYLAND_DISPLAY")):
+    if _greet():
         # first start: the welcome window, in its own process (it is GTK 4, the island GTK 3)
-        if subprocess.run([sys.executable, "-m", "tandem.cli", "welcome"], cwd=ROOT).returncode != 0:
+        if subprocess.run(command("welcome"), cwd=ROOT).returncode != 0:
             return 0                       # closed without starting
     if not sys.stdout.isatty():
         try:
@@ -394,6 +458,12 @@ def run_app():
 
 # ---------- the settings window ----------
 def microphones() -> list[str]:
+    if MAC:
+        try:
+            import sounddevice as sd
+            return [d["name"] for d in sd.query_devices() if d["max_input_channels"] > 0]
+        except Exception:  # noqa: BLE001  no PortAudio, no device
+            return []
     try:
         r = subprocess.run(["pactl", "list", "short", "sources"], capture_output=True, text=True, timeout=5)
         return [ln.split("\t")[1] for ln in r.stdout.splitlines() if "\t" in ln and ".monitor" not in ln.split("\t")[1]]
@@ -438,6 +508,9 @@ def _adw() -> bool:
 
 
 def settings_window():
+    if MAC:
+        from . import ui_mac
+        return ui_mac.settings_window()
     if _adw():
         from . import ui
         return ui.settings_window()
@@ -445,6 +518,9 @@ def settings_window():
 
 
 def welcome_window():
+    if MAC:
+        from . import ui_mac
+        return ui_mac.welcome_window()
     if _adw():
         from . import ui
         return ui.welcome_window()
@@ -589,7 +665,7 @@ def hear(voice: str, speed: float):
         from .voice import Speaker
         sp = Speaker(voice=voice, speed=speed)
         try:
-            if sp.proc is not None or sys.platform == "win32":
+            if sp.proc is not None or sys.platform in ("win32", "darwin"):
                 t0 = time.time()
                 while sp.proc is not None and not sp.ready and time.time() - t0 < 60:
                     time.sleep(0.1)
@@ -601,6 +677,9 @@ def hear(voice: str, speed: float):
 
 def service_window(parent=None, done=None):
     """Add a model service: pick it, paste the key, read its models, pick one, save."""
+    if MAC:
+        from . import ui_mac
+        return ui_mac.service_window()
     if parent is None and _adw():
         from . import ui
         return ui.service_window()
@@ -710,6 +789,9 @@ def service_window(parent=None, done=None):
 
 def phone_window(parent=None, new: bool = False):
     """The QR code that pairs a phone, in a window (what the settings button and `openview phone` show)."""
+    if MAC:
+        from . import ui_mac
+        return ui_mac.phone_window(new)
     if parent is None and not new and _adw():
         from . import ui
         return ui.phone_window()
