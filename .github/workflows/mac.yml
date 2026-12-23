@@ -1,5 +1,5 @@
 # The Mac side on a real Mac. No model and no key are used. Until there is a Mac version this runs on the branch `macos` only.
-# What it saw (text and pictures of the test machine's screen) goes to the branches `mac-results` and `mac-results-tests`.
+# What it saw (text and pictures of the test machine's screen) goes to the branches `mac-results`, `mac-results-tests` and `mac-results-app`.
 name: mac
 
 on:
@@ -22,6 +22,7 @@ jobs:
         include:
           - {what: desktop, branch: mac-results}
           - {what: offline, branch: mac-results-tests}
+          - {what: app, branch: mac-results-app}
     name: ${{ matrix.what }}
     runs-on: macos-latest
     env:
@@ -45,6 +46,18 @@ jobs:
         run: |
           python -m pytest -q -rfE tests/test_*.py > out/pytest.txt 2>&1 && code=0 || code=$?
           tail -40 out/pytest.txt; exit $code
+      - name: the finished app
+        if: matrix.what == 'app'
+        run: |
+          set -o pipefail
+          python -m pip install -q pyinstaller
+          bash packaging/mac/build.sh 2>&1 | tee out/build.txt
+          perl -e 'alarm 240; exec @ARGV' python tests/mac_desktop.py out --app dist/OpenView.app --only icon 2>&1 | tee out/desktop.txt
+      - uses: actions/upload-artifact@v4
+        if: matrix.what == 'app'
+        with:
+          name: OpenView-mac
+          path: dist/OpenView-mac.zip
       - name: keep the results
         if: always()
         run: |

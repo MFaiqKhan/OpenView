@@ -1527,7 +1527,7 @@ class Overlay:
         self.lock = threading.Lock()   # several threads write to the panel
         env = {k: v for k, v in (env if env is not None else os.environ).items() if k != "GTK_MODULES"}
         env.update(PYTHONUTF8="1", NO_AT_BRIDGE="1")  # keep our own buttons out of the accessibility tree the agent reads
-        self.p = subprocess.Popen([sys.executable, "-m", "tandem.overlay"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+        self.p = subprocess.Popen([sys.executable, *(("overlay",) if getattr(sys, "frozen", False) else ("-m", "tandem.overlay"))], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                   stderr=subprocess.DEVNULL, text=True, encoding="utf-8", cwd=Path(__file__).resolve().parent.parent, env=env,
                                   creationflags=0x08000000 if sys.platform == "win32" else 0)   # no console window
         self.n = 0

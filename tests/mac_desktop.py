@@ -2,7 +2,7 @@
 
 It opens its own windows on the desktop you are looking at, uses the mouse and the keyboard for about two minutes, and works only in a new
 folder of its own. Do not touch the mouse meanwhile. Your terminal needs Accessibility and Screen Recording in System Settings.
-Run: .venv/bin/python tests/mac_desktop.py [folder for pictures] [--only editor,panel,web,moving,system,files,windows,whole]"""
+Run: .venv/bin/python tests/mac_desktop.py [folder for pictures] [--only editor,panel,web,moving,system,files,windows,whole,icon] [--app OpenView.app]"""
 import http.server
 import os
 import subprocess
@@ -21,10 +21,15 @@ from tandem.agent import Agent, Options  # noqa: E402
 from tandem.backends.mac import MacDesktop  # noqa: E402
 from tandem.launcher import DesktopLauncher, find_program  # noqa: E402
 
-args, only = sys.argv[1:], ["editor", "panel", "web", "moving", "system", "files", "windows", "whole"]
+args, only = sys.argv[1:], ["editor", "panel", "web", "moving", "system", "files", "windows", "whole", "icon"]
 if "--only" in args:
     at = args.index("--only")
     only = args[at + 1].split(",")
+    del args[at:at + 2]
+finished = None
+if "--app" in args:
+    at = args.index("--app")
+    finished = args[at + 1]
     del args[at:at + 2]
 shots = Path(args[0]) if args else None
 if shots:
@@ -442,8 +447,7 @@ def windows():
 
 
 def whole():
-    """All of OpenView, started as a user starts it, without a model: first from the terminal, then from its icon."""
-    from tandem import app
+    """All of OpenView, started in a terminal, without a model."""
     p = cli("start", "--typed", "--model", "none", "--no-voice", "--mode", "drive", tag="start", stdin=subprocess.PIPE, text=True)
     log = (shots or BASE) / "start.log"
 
@@ -468,13 +472,20 @@ def whole():
         check("quit closes it", "closed" in r.stdout and until(lambda: p.poll() is not None, 5), r.stdout + r.stderr[-300:])
     finally:
         p.kill()
-    top = app._mac_app(BASE / "home")
+
+
+def icon():
+    """Started as a user starts it: by its icon, the small one of this folder or the finished app."""
+    from tandem import app
+    top = os.path.abspath(finished) if finished else app._mac_app(BASE / "home")
     s = app.load()
     app.save({**s, "welcomed": True, "model": "none", "mode": "drive", "speak": False})
     subprocess.run(["open", "--env", f"TANDEM_DATA={BASE / 'data'}", "--env", f"XDG_CONFIG_HOME={BASE / 'conf'}", str(top)], timeout=30)
     pid = until(app.running_pid, 30)
     time.sleep(6)
     real_shot("from-the-icon")
+    boxes = [w for w in b._listed() if w.get("kCGWindowOwnerPID") not in (os.getpid(),) and "OpenView" in str(w.get("kCGWindowOwnerName"))]
+    print("   its windows", [(w["kCGWindowOwnerName"], dict(w["kCGWindowBounds"])) for w in boxes])
     said = app.LOG.read_text() if app.LOG.exists() else ""
     check("it starts from its icon", bool(pid) and "Ready." in said, f"{pid} {said[-1500:]}")
     print("   ", app.quit_running())
@@ -502,7 +513,7 @@ try:
     check("its own moves do not look like the user's", not b.user_moved_since(t0))
     for part in only:
         try:
-            {"editor": editor, "panel": panel, "web": web, "moving": moving, "system": system, "files": files, "windows": windows, "whole": whole}[part]()
+            {"editor": editor, "panel": panel, "web": web, "moving": moving, "system": system, "files": files, "windows": windows, "whole": whole, "icon": icon}[part]()
         except Exception:  # noqa: BLE001
             check(f"{part} runs to the end", False, traceback.format_exc()[-900:].replace("\n", " | "))
             with __import__("contextlib").suppress(Exception):

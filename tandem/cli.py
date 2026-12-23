@@ -853,6 +853,7 @@ def main(argv=None):
     lg.add_argument("-n", type=int, default=10)
     lg.add_argument("--all", action="store_true", help="include evaluation runs")
     lg.set_defaults(fn=cmd_log)
+    sub.add_parser("overlay").set_defaults(fn=lambda a: __import__("tandem.overlay", fromlist=["x"]).main())      # the island's own process in the packaged app
     sub.add_parser("doctor", help="check that this machine has what OpenView needs").set_defaults(fn=cmd_doctor)
     ey = sub.add_parser("eyes", help="download the text reader for pictures (31 MB), so OpenView can read windows that do not tell their text")
     ey.add_argument("--find", action="store_true", help="also the model that finds things without words, like a gear icon (3.4 GB, through Ollama)")

@@ -638,7 +638,7 @@ class Desk:
 
 def command() -> list[str]:
     """How a client starts this server: the openview program, or this Python with the module."""
-    exe = shutil.which("openview")
+    exe = sys.executable if getattr(sys, "frozen", False) else shutil.which("openview")
     return [exe, "mcp"] if exe else [sys.executable, "-m", "tandem.cli", "mcp"]
 
 
