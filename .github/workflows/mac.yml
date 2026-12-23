@@ -1,0 +1,42 @@
+# The Mac side on a real Mac. No model and no key are used. Until there is a Mac version this runs on the branch `macos` only.
+# What it saw (text and pictures of the test machine's screen) goes to the branch `mac-results`.
+name: mac
+
+on:
+  push:
+    branches: [macos]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mac
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    env:
+      PYTHONUTF8: "1"
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -q pytest pyobjc-framework-Cocoa pyobjc-framework-Quartz pyobjc-framework-ApplicationServices pyobjc-framework-ScreenCaptureKit
+      - run: python -m pip install -q -e ".[phone,claude,live]"
+      - name: what this Mac allows
+        run: mkdir -p out && (perl -e 'alarm 240; exec @ARGV' python tests/mac_probe.py out 2>&1 | tee out/probe.log)
+        continue-on-error: true
+      - name: offline tests
+        run: |
+          python -m pytest -q -rfE tests/test_*.py > out/pytest.txt 2>&1; code=$?
+          tail -40 out/pytest.txt; exit $code
+      - name: keep the results
+        if: always()
+        run: |
+          cd out && git init -q -b mac-results && git add -A
+          git -c user.name=mac-test -c user.email=actions@users.noreply.github.com commit -qm "Results of ${GITHUB_SHA::7}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" mac-results
