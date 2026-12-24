@@ -27,7 +27,7 @@ gi.require_version("GstApp", "1.0")
 from gi.repository import Gio, GLib, Gst, GstApp  # noqa: E402,F401
 
 from .. import a11y  # noqa: E402
-from .base import LONGEST, Backend, Film, Late, keysym_for, normalize_combo, KEYCODES  # noqa: E402
+from .base import LONGEST, Backend, Film, keysym_for, normalize_combo, KEYCODES  # noqa: E402
 from ..keymap import Layout  # noqa: E402
 from .sent import Sent, SentFilm  # noqa: E402
 
@@ -832,8 +832,7 @@ class WaylandDesktop(Sent, Backend):
         self._echo(x, y, self.way if by else None)
         self.move(*self.aim(x, y), steps, duration)
         time.sleep(0.02)
-        if by and time.monotonic() > by:
-            raise Late("NOT clicked: it moves, and this computer was too slow to hit it just now. Try again")
+        self._on_time(by, aimed=True)
         if add:
             self.keycode(KEYCODES["ctrl"], True)
         for _ in range(count):

@@ -63,6 +63,9 @@ def normalize_combo(combo: str) -> list[str]:
 MOUSE_SPEEDS = {"fast": (1, 0.0), "balanced": (12, 0.18), "deliberate": (30, 0.6)}
 
 
+REST = 0.02                # seconds between the move and the press: a program has to notice the mouse first
+
+
 class Late(ValueError):
     """The click was for something that moves, and by now it is somewhere else."""
 
@@ -102,6 +105,7 @@ def _common(a, b) -> float:
 class Backend:
     name = "base"
     hurry = 0.0            # the next move goes there at once, and a click there is made by then (time.monotonic) or not at all: what it is meant for does not stand still
+    _aimed = 0.0           # when the last aim was worked out
     way = None             # and that is how it goes on (lead.Way)
     memory = None          # lead.Memory: what the screen showed since remember(), if this backend can tell
     echoes: dict = {}      # program: how long its last clicks took to show, in seconds
@@ -124,8 +128,19 @@ class Backend:
 
     def aim(self, x, y) -> tuple:
         """Right before the mouse goes to (x, y). What moves has gone a bit further since that was worked out: a slow disk under the
-        log is enough to be late."""
-        return self.hurry and self.way and self.way.at(time.monotonic() + self.lag()) or (x, y)
+        log is enough to be late. Too late already: then the mouse stays where it is, for a button under it looks different, and the
+        next try would take it for another one."""
+        lag = self.lag() if self.hurry else 0.0         # first: it asks which window is in front, and that takes time, too
+        self._on_time(self.hurry and self.hurry - REST)
+        self._aimed = time.monotonic()
+        return self.hurry and self.way and self.way.at(self._aimed + lag) or (x, y)
+
+    def _on_time(self, by: float, aimed: bool = False):
+        """by: a click on something that moves is made by then, or not at all. aimed: the mouse is there, and the press comes next."""
+        from ..aim import ONTIME
+        now = time.monotonic()
+        if by and (now > by or (aimed and now > self._aimed + ONTIME)):
+            raise Late("NOT clicked: it moves, and this computer was too slow to hit it just now. Try again")
 
     def remember(self, on: bool = True):
         """From now on keep small copies of what the screen shows (self.memory), if this backend gets every picture of it."""

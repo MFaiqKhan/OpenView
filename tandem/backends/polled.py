@@ -9,7 +9,7 @@ from collections import deque
 
 import numpy as np
 
-from .base import LONGEST, Backend, Film, Late
+from .base import LONGEST, Backend, Film
 
 EVERY, SHARE = 0.06, 0.2          # while the model thinks: a picture every so many seconds, but no more than this share of one processor core
 ECHO, ECHOES = (48, 20), (0.008, 0.16)      # as in wayland.py: the place that is watched after a click, and how soon it shows
@@ -117,8 +117,3 @@ class Polled(Backend):
                     return
                 time.sleep(0.003)
         threading.Thread(target=watch, daemon=True).start()
-
-    def _on_time(self, by: float):
-        """Right before the press. by: a click on something that moves is made by then, or not at all."""
-        if by and time.monotonic() > by:
-            raise Late("NOT clicked: it moves, and this computer was too slow to hit it just now. Try again")

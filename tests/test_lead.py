@@ -689,9 +689,36 @@ class LitTest(unittest.TestCase):
         b.way.scale = 2.0, 2.0
         self.assertEqual(b.aim(5, 6), (5, 6))                   # an ordinary click
         time.sleep(0.05)
-        b.hurry = time.monotonic() + 0.01
+        b.hurry = time.monotonic() + 0.1
         x, y = b.aim(5, 6)
         self.assertLess(math.dist((2 * x, 2 * y), strip(480, time.monotonic() + lead.LEAD - t0)[1](2)), 4)
+
+    def test_a_system_that_is_slow_to_say_which_window_is_in_front(self):
+        """On a Mac that takes longer than the 60 ms the click had. It was given up when the mouse was on the button already, the button had
+        turned dark under it, and the next try took it for another one: 5 of 8 were never clicked."""
+        from tandem.backends.base import Late
+        b, t0 = FakeBackend(), time.monotonic() - 0.5
+        b.way = self.followed(strip, 480, 2, t0)
+        b.active_window, b.echoes = lambda: time.sleep(0.07) or {"cls": "shop"}, {"shop": [lead.LEAD]}
+        b.hurry = time.monotonic() + 0.13
+        x, y = b.aim(5, 6)
+        self.assertLess(math.dist((x, y), strip(480, time.monotonic() + lead.LEAD - t0)[1](2)), 4)      # not where it was 70 ms ago
+        b._on_time(b.hurry, aimed=True)                         # and there is time to press
+        time.sleep(0.07)
+        with self.assertRaises(Late):                           # but not whenever: the aim is for now
+            b._on_time(time.monotonic() + 1, aimed=True)
+        b.hurry = time.monotonic() + 0.05
+        with self.assertRaises(Late):                           # too late: known before the mouse goes there
+            b.aim(5, 6)
+
+    def test_a_fresh_picture_leaves_more_time(self):
+        b = Live(strip, 240)
+        was = b.still()
+        x, y = strip(240, was.ts - b.t0)[1](2)
+        b.thinks(1.0)
+        f = aim.check(b, was, x, y)
+        self.assertEqual(f.say, "moves", f)
+        self.assertAlmostEqual(f.by - f.way.track[-1][0], lead.LATE + aim.ONTIME, delta=0.02)
 
     def test_what_the_last_clicks_say(self):
         b = FakeBackend()

@@ -558,7 +558,7 @@ class MacDesktop(Sent, Polled):
         at = self.aim(x, y)
         self.move(*at, steps, duration)
         time.sleep(0.02)
-        self._on_time(by)
+        self._on_time(by, aimed=True)
         for n in range(1, count + 1):
             self.button(button, True, n, FLAGS["cmd"] if add else 0, at)
             self.button(button, False, n, FLAGS["cmd"] if add else 0, at)

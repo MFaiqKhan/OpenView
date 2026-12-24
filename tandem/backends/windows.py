@@ -310,7 +310,7 @@ class WindowsDesktop(Polled):
             self._echo(x, y)
         self.move(*self.aim(x, y), steps, duration)
         time.sleep(0.02)
-        self._on_time(by)
+        self._on_time(by, aimed=True)
         if add:
             self._key(VK["ctrl"], True)
         for _ in range(count):

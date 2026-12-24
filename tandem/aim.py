@@ -16,7 +16,7 @@ WAIT, PAUSE = 1.2, 0.12      # so long a place that changed gets to come to rest
 HUNT = 0.6                   # something that is on its way is aimed at for so long
 RESTS = 0.4                  # most things that move come to rest by then (a banner that slides in); the others are followed
 BLIND = 0.3                  # what the screen showed is kept from so long after the picture was taken at the latest, in seconds
-ONTIME = 0.06                # seconds: a click on something that moves is made within this time, or not at all
+ONTIME = 0.06                # seconds: a click on something that moves is made so soon after the last aim, and the picture that was aimed from is at most this much older than lead.LATE by then, or it is not made at all
 MOST = 2.0                   # and all of this together takes no longer
 APART = 12                   # pixels: further from each other, the film and the two pictures do not mean the same thing
 SPOT = (48, 28)              # the place itself, in pixels
@@ -314,7 +314,8 @@ def _ahead(b, film, was: Still, x: float, y: float, screen, path: list, stop=Non
     go = lead.lock(film, now, found, path if len(path) > 1 else None, stop=stop, limit=limit, lead=b.lag())
     if go and go[3]:
         go[3].scale = sx, sy
-    return go and follow.Found("moves", go[0] / sx, go[1] / sy, f"{go[2]:.0f} pixels a second", 1.0, 1, time.monotonic() + ONTIME, go[3])
+    by = max(time.monotonic(), go[3].track[-1][0] + lead.LATE if go and go[3] else 0.0) + ONTIME      # a fresh picture leaves time to ask which window is in front
+    return go and follow.Found("moves", go[0] / sx, go[1] / sy, f"{go[2]:.0f} pixels a second", 1.0, 1, by, go[3])
 
 
 def _agrees(b, was: Still, now: Still, x: float, y: float, f: follow.Found, screen) -> bool:
