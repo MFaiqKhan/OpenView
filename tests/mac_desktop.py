@@ -396,7 +396,7 @@ def moving():
         t0, a, W, H = float(log.read_text().split()[0]), agent("buy the right one"), *b.screen_size()
         a._blind_guess = lambda *k: False
         w = next(w for w in b.windows() if "Shop window" in w["title"])["box"]
-        ox, oy, got, film, flows, ways = w[0], w[1] + w[3] - shop.H, [], [], [], []           # a Mac window has no frame at the sides
+        ox, oy, got, film, flows, ways, ages = w[0], w[1] + w[3] - shop.H, [], [], [], [], []           # a Mac window has no frame at the sides
         for i in range(8):
             b.click(ox + 100, oy + 28)                     # an ordinary click on something that stands still: from it OpenView learns how long a click takes
             time.sleep(0.6)
@@ -413,17 +413,20 @@ def moving():
             time.sleep(1.0)
             path = aim._followed(b, a._still, ox + (left + r) / 2, oy + (u + d) / 2, (W, H))
             ways.append((len(path), path.cut, path and round(path[-1][1] - path[0][1])))
-            before = len(log.read_text().split())
+            before, came, real = len(log.read_text().split()), [], b._came
+            b._came = lambda s: (s is not None and came.append(round((time.monotonic() - s.ts) * 1000)), real(s))[1]      # how old the pictures are when they come
             try:
                 said = a.execute({"action": "click", "thought": "", "x": (ox + (left + r) / 2) / W * 1000, "y": (oy + (u + d) / 2) / H * 1000})
             except ValueError as e:
                 said = str(e)
+            del b._came
+            ages.append(came)
             time.sleep(0.4)
             new = log.read_text().split()[before:]
             got.append("right" if new == [shop.NAMES[k % 10]] else f"{shop.NAMES[k % 10]}: hit {new}, {said[:120]}")
         b.remember(False)
         shot("moving")
-        print("   front", front(), "| stream", flows, "| followed", ways, "| apart", [[round((q[0] - p[0]) * 1000) for p, q in zip(m.shots, m.shots[1:])] for m in film[-1:] if m], "| lag", {k: [round(q, 3) for q in v] for k, v in b.echoes.items()}, "| pictures while it thought", [len(m.shots) for m in film if m])
+        print("   front", front(), "| stream", flows, "| followed", ways, "| apart", [[round((q[0] - p[0]) * 1000) for p, q in zip(m.shots, m.shots[1:])] for m in film[-1:] if m], "| lag", {k: [round(q, 3) for q in v] for k, v in b.echoes.items()}, "| age of the pictures that came at the click (ms)", ages, "| pictures while it thought", [len(m.shots) for m in film if m])
         check("the button that was pointed at is hit although it slides away", got.count("right") >= 7 and not any("hit [" in g and "hit []" not in g for g in got), str(got))
     finally:
         p.kill()

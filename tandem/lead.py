@@ -25,6 +25,8 @@ MIN_SPAN = 0.05            # seconds between the first and the last place, at le
 SPARE = 0.06               # so many seconds early or late a click may be without hitting one that looks just like it
 HALT = 0.35                # no picture for so long: it has come to rest, it is not the computer that is slow
 LATE = 0.13                # a picture older than this is too old to aim from: on a busy computer they come late
+OLDEST = 0.25              # unless its way so far shows that it can be foretold from one as old as this: some screens are always late
+FORETOLD = 4               # pixels: so well
 STEADY, SHAKE = 1.5, 0.010 # and they may be this many pixels off a straight, even way, or this many seconds early or late
 LOOKS = np.linspace(-0.2, 0, 5)      # where it was so many seconds ago: that is how a way is known again
 LEAD = 0.1                 # from the time of a picture to its contents, and from the call to the press, in seconds, unless this computer has shown how long it takes (Backend.lag)
@@ -161,6 +163,21 @@ def ahead(track: list, t: float) -> tuple | None:
 
 
 # ---------- the time while the model was thinking ----------
+def foretold(track: list, lead: float) -> bool:
+    """Could its last places have been told so many seconds ahead, each from what came before it?"""
+    p, n = [q for q in track if q[0] >= track[-1][0] - 0.5], 0
+    for i in range(len(track) - 1, 0, -max(1, len(p) // 6)):
+        t, x, y = track[i]
+        old = [q for q in track[max(0, i - 60):i] if q[0] <= t - lead]
+        if t < track[-1][0] - 0.5 or len(old) < LAST or old[-1][0] - old[0][0] < 2 * MIN_SPAN:
+            break
+        go = ahead(old, t)
+        if go is None or max(abs(go[0] - x), abs(go[1] - y)) > FORETOLD:
+            return False
+        n += 1
+    return n >= 4
+
+
 def shrink(p: np.ndarray) -> np.ndarray:
     """Half the size, in gray (green alone will do: only pictures of the same screen are compared with each other)."""
     q = p[..., 1] if p.ndim == 3 else p
@@ -572,7 +589,7 @@ def lock(film, now, found, path: list | None = None, stop=None, limit: float = 1
         if film.waiting() or fresh < (3 if path else LAST):
             continue
         at = time.monotonic()
-        if at - s.ts > LATE:
+        if at - s.ts > LATE and (at - s.ts > OLDEST or not foretold(track, at - s.ts + lead)):
             continue
         if go := ahead(track, at + lead):
             return (*go, Way(track, piece, (ox, oy))) if 0 <= go[0] < W and 0 <= go[1] < H else None

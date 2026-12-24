@@ -465,6 +465,38 @@ class AheadTest(unittest.TestCase):
         go = lead.lock(Late(), first, found)
         self.assertLess(math.dist(go[:2], strip(240, 0.5)[1](2)), 4)
 
+    def test_a_screen_that_is_always_late(self):
+        """Every picture comes 0.18 s after it was taken (a Mac without a graphics card): a way that can be foretold that far is aimed
+        at. One that jerks to and fro is not, and nothing is from pictures that are even older."""
+        even = [(0.07 * i, 100 + 120 * 0.07 * i, 50.0) for i in range(15)]
+        jerky = [(t, x + (18 if i // 3 % 2 else 0), y) for i, (t, x, y) in enumerate(even)]
+        self.assertTrue(lead.foretold(even, 0.28))
+        self.assertFalse(lead.foretold(jerky, 0.28))
+        self.assertFalse(lead.foretold(even[-5:], 0.28))           # seen for too short a time to say
+        for late, hit in (0.18, True), (0.4, False):
+            t0, clock = 1000.0, [1000.0]
+
+            class Film:
+                shots = [aim.Still(strip(120, 1 + 0.07 * i)[0], ts=t0 + 0.07 * i) for i in range(1, 12)]
+
+                def next(self, timeout):
+                    if not self.shots:
+                        return None
+                    s = self.shots.pop(0)
+                    clock[0] = max(clock[0], s.ts + late)
+                    return s
+
+                def waiting(self): return False
+                def alive(self): return False
+            now = aim.Still(strip(120, 1)[0], ts=t0)
+            path = [(t0 - 0.07 * i, *strip(120, 1 - 0.07 * i)[1](2)) for i in range(14, 0, -1)]
+            x, y = strip(120, 1)[1](2)
+            with mock.patch.object(lead.time, "monotonic", lambda: clock[0]):
+                go = lead.lock(Film(), now, lead.same(now, now, x, y, x, y), path)
+            self.assertEqual(go is not None, hit, late)
+            if go:
+                self.assertLess(math.dist(go[:2], strip(120, 1 + clock[0] - t0 + lead.LEAD)[1](2)), 3)
+
     def test_moved_long_after_the_last_picture(self):
         """The screen stood still for a while before the model looked: that picture is old, and what comes after it still counts."""
         g, where = strip(230, 0)

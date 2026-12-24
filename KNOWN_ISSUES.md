@@ -162,4 +162,7 @@ has run there yet. `tests/mac_desktop.py` checks TextEdit, the Save dialog, Find
   `scripts/install-mac.sh` it is made on your own Mac and no warning comes.
 - **Questions of macOS itself** ("... would like to access ...") are seen, and OpenView asks you before it answers one.
 - **Never tried**: a real microphone in a room, your own Chrome with its logins, several screens, other languages than English, a Retina screen.
+- **No listening on Intel Macs.** The listening model does not run there yet. OpenView says so; typing works.
+- **Buttons that move, on a slow Mac.** If the pictures of the screen come more than a quarter of a second late, OpenView does not click on
+  something that is moving, and says so.
 - **Not there on a Mac**: background mode, unlocking the screen from the phone (macOS lets no program do that), echo cancellation.
