@@ -130,6 +130,10 @@ class Backend:
     def remember(self, on: bool = True):
         """From now on keep small copies of what the screen shows (self.memory), if this backend gets every picture of it."""
 
+    def menu_open(self) -> bool:
+        """Is a menu or the list of a drop-down open? Only the Mac asks."""
+        return False
+
     def share_lost(self) -> str:
         """Does the picture of the screen no longer come? "stopped" (the user ended the share), "broken" or ""."""
         return ""

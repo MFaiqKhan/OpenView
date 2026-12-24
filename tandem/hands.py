@@ -578,12 +578,15 @@ class Hands:
                     return True
                 time.sleep(0.05)
             return False
-        shows = lambda: a11y.options(el)[1] == opts[i]  # noqa: E731
+        shows = lambda: self._choice_of(el) == opts[i]  # noqa: E731
         for by_name in (at < 0, True):
             if shows():                                 # a slow Mac told it late: a second click would only open the list again
                 break
+            was = self._all_there() if el.page else None
             self._click_el(el)
             if not wait(self.b.menu_open, 3):
+                if el.page and self._from_drawn_list(el, opts[i], was):      # a page can draw its list itself (VS Code): that is no menu, but it is open now
+                    break
                 continue
             time.sleep(0.15)
             if by_name:
@@ -592,6 +595,8 @@ class Hands:
                 for _ in range(abs(i - at)):
                     self.b.key("Down" if at < i else "Up")
             time.sleep(0.15)
+            if not self.b.menu_open():                  # Return would go to the page then, and send its form
+                continue
             self.b.key("Return")
             done = wait(shows, 4)
             if not wait(lambda: not self.b.menu_open(), 2):
@@ -602,13 +607,23 @@ class Hands:
         if shows():
             self._last_app = el.app
             return f"chose {opts[i]!r} in {el.name!r}"
-        return f"error: {el.name!r} still shows {a11y.options(el)[1]!r}, not {opts[i]!r}"
+        return f"error: {el.name!r} still shows {self._choice_of(el)!r}, not {opts[i]!r}"
 
-    def _from_drawn_list(self, el, want: str) -> bool:
-        """A drop-down that a page draws itself (the settings of VS Code): the arrow keys do nothing until its list is open."""
+    @staticmethod
+    def _choice_of(el) -> str:
+        """The choice a drop-down shows now. Only that: on a Mac, asking for its choices can open it."""
+        return (a11y.read_value(el) or "").strip()[:100] if osp.MAC else a11y.options(el)[1]
+
+    def _all_there(self) -> set:
+        return {(e.role, e.name, e.box) for e in self.b.snapshot(2000)}
+
+    def _from_drawn_list(self, el, want: str, was: set | None = None) -> bool:
+        """A drop-down that a page draws itself (the settings of VS Code): the arrow keys do nothing until its list is open.
+        was: what was there before the click that has opened it already."""
         key = lambda e: (e.role, e.name, e.box)     # noqa: E731
-        was = {key(e) for e in self.b.snapshot(2000)}
-        self._click_el(el)
+        if was is None:
+            was = self._all_there()
+            self._click_el(el)
         t, hit = time.time(), None
         while hit is None and time.time() - t < 1.5 and not self.stop_event.is_set():
             time.sleep(0.1)
@@ -619,9 +634,9 @@ class Hands:
             return False
         self._click_el(hit)
         t = time.time()
-        while a11y.options(el)[1] != want and time.time() - t < 1:
+        while self._choice_of(el) != want and time.time() - t < 1:
             time.sleep(0.05)
-        return a11y.options(el)[1] == want
+        return self._choice_of(el) == want
 
     def _choose_split(self, el, want: str) -> str:
         """Open the list behind the small arrow of a button (or of a drop-down that tells nothing), and pick from it. Colors also by

@@ -5,6 +5,7 @@ for what is inside the front window. Hands: Quartz events. An event tap tells th
 Everything counts in points; pictures are taken at one pixel a point, so a place in a picture is a place on the screen."""
 from __future__ import annotations
 
+import collections
 import os
 import threading
 import time
@@ -66,6 +67,9 @@ def _wait(call, seconds: float = 10.0):
     return got[0]
 
 
+CLOSED = collections.deque(maxlen=8)      # the last streams that were ended
+
+
 class Flow(AK.NSObject, protocols=[objc.protocolNamed("SCStreamOutput"), objc.protocolNamed("SCStreamDelegate")]):
     """The pictures that macOS sends by itself, each with the time at which the screen showed it. One picture at a time takes now 20 and
     now 90 ms, which is too uneven to tell how fast something moves. Still screens send nothing."""
@@ -87,7 +91,13 @@ class Flow(AK.NSObject, protocols=[objc.protocolNamed("SCStreamOutput"), objc.pr
         if not good:
             self.dead = str(why)
             return
-        self.sender.startCaptureWithCompletionHandler_(lambda e: e is not None and self.ended(str(e)))
+        self.sender.startCaptureWithCompletionHandler_(self.began)
+
+    @objc.python_method
+    def began(self, e):
+        """macOS calls this and wants nothing back: anything else than None ends the whole program."""
+        if e is not None:
+            self.ended(str(e))
 
     @objc.python_method
     def ended(self, why):
@@ -101,7 +111,8 @@ class Flow(AK.NSObject, protocols=[objc.protocolNamed("SCStreamOutput"), objc.pr
 
     @objc.python_method
     def close(self):
-        self.dead = "closed"
+        self.dead, self.newest = "closed", None
+        CLOSED.append(self)              # macOS may still be handing over a picture: what it hands it to must not be gone by then
         self.sender.stopCaptureWithCompletionHandler_(lambda e: None)
 
     def stream_didStopWithError_(self, stream, e):
@@ -113,7 +124,8 @@ class Flow(AK.NSObject, protocols=[objc.protocolNamed("SCStreamOutput"), objc.pr
         try:
             img = CM.CMSampleBufferGetImageBuffer(sample)
             if img is None:              # nothing has changed
-                return self.b._came(None)
+                self.b._came(None)
+                return
             now, ts = time.monotonic(), CM.CMTimeGetSeconds(CM.CMSampleBufferGetPresentationTimeStamp(sample))       # the same clock
             from ..aim import Still
             self.newest = Still(rows(img), ts=ts if now - 0.5 < ts <= now else now)

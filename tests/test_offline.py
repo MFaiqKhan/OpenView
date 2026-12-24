@@ -3620,7 +3620,7 @@ class SidePanelTest(unittest.TestCase):
             self.assertEqual(b.picked, want.lstrip("#").lower() if want[0] == "#" else want, said)
             self.assertIn("chose", said)
 
-    @unittest.skipIf(sys.platform == "win32", "GTK's file dialogs: Linux only")
+    @unittest.skipUnless(sys.platform.startswith("linux"), "GTK's file dialogs: Linux only")
     def test_a_drop_down_that_does_not_take_the_keyboard(self):
         """GTK's file dialogs: the arrow keys would go to the name of the file, and the closed drop-down carries the name of its choice."""
         from tandem import a11y
@@ -3731,7 +3731,7 @@ class SheetsTest(unittest.TestCase):
                 more = [el(2, "list item", "off. default. Never.", app="code", page=True, box=(10, 30, 100, 20)), el(3, "list item", "afterDelay. An editor is saved.", app="code", page=True, box=(10, 50, 100, 20))]
                 return super().snapshot() + (more if state["open"] else [])
         b, brain = Desk([base]), FakeBrain([{"action": "choose", "id": 1, "option": "afterDelay"}, {"action": "done", "summary": "x"}])
-        with mock.patch.multiple(a11y, create=True, options=lambda e: (["off", "afterDelay"], state["now"]), focus=lambda e: True, bring_into_view=lambda e, **k: None):
+        with mock.patch.multiple(a11y, create=True, options=lambda e: (["off", "afterDelay"], state["now"]), read_value=lambda e: state["now"], focus=lambda e: True, bring_into_view=lambda e, **k: None):
             Agent(b, brain, home=tempfile.mkdtemp(dir=TMP), options=Options(speed="fast")).run("save by itself")
         self.assertIn("chose 'afterDelay' in 'files.autoSave'", brain.seen[1])
 

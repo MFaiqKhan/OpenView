@@ -126,6 +126,10 @@ def test_a_long_computer_name(tmp_path, monkeypatch):
     assert phone.certificate("127.0.0.1").count(":") == 31
 
 
+def hands_class(hands):
+    return next(c for c in vars(hands).values() if hasattr(c, "_choose_from_menu"))
+
+
 class Menu:
     """A Mac's drop-down: a click opens it, the arrow keys move the mark over what can be chosen, Return takes it."""
     names, off = ["Small", "Medium", "Large", "Extra large"], ()
@@ -164,10 +168,13 @@ def test_a_drop_down_is_chosen_from_its_menu(monkeypatch, off, at, want, typed):
     from tandem import hands
     m = Menu()
     m.off, m.now = off, at
-    me = NS(b=m, stop_event=threading.Event(), _click_el=m.click)
-    monkeypatch.setattr(hands.a11y, "options", lambda el: (m.names, m.names[m.now]))
+    H = hands_class(hands)
+    me = NS(b=m, stop_event=threading.Event(), _click_el=m.click, _choice_of=H._choice_of, _all_there=set)
+    monkeypatch.setattr(hands.osp, "MAC", True)
+    monkeypatch.setattr(hands.a11y, "read_value", lambda el: m.names[m.now], raising=False)
+    monkeypatch.setattr(hands.a11y, "options", lambda el: m.click() or (m.names, m.names[m.now]))        # asking for the choices opens the list
     pick = next(c for c in vars(hands).values() if hasattr(c, "_choose_from_menu"))._choose_from_menu
-    said = pick(me, NS(name="Size", app="chrome"), m.names, at, m.names.index(want))
+    said = pick(me, NS(name="Size", app="chrome", page=True), m.names, at, m.names.index(want))
     assert said.startswith(f"chose {want!r}") and not m.open and bool(m.typed) == typed
 
 
@@ -178,15 +185,16 @@ def test_a_drop_down_told_late_is_not_opened_again(monkeypatch):
     from types import SimpleNamespace as NS
     from tandem import hands
     m, clicks, since = Menu(), [], []
-    me = NS(b=m, stop_event=threading.Event(), _click_el=lambda el: (clicks.append(1), m.click()))
+    me = NS(b=m, stop_event=threading.Event(), _click_el=lambda el: (clicks.append(1), m.click()), _choice_of=hands_class(hands)._choice_of, _all_there=set)
 
-    def options(el):
+    def value(el):
         if m.now and not since:
             since.append(time.time())
-        return m.names, m.names[m.now if since and time.time() - since[0] > 2.5 else 0]
-    monkeypatch.setattr(hands.a11y, "options", options)
+        return m.names[m.now if since and time.time() - since[0] > 2.5 else 0]
+    monkeypatch.setattr(hands.osp, "MAC", True)
+    monkeypatch.setattr(hands.a11y, "read_value", value, raising=False)
     pick = next(c for c in vars(hands).values() if hasattr(c, "_choose_from_menu"))._choose_from_menu
-    assert pick(me, NS(name="Size", app="chrome"), m.names, 0, 2).startswith("chose 'Large'")
+    assert pick(me, NS(name="Size", app="chrome", page=True), m.names, 0, 2).startswith("chose 'Large'")
     assert len(clicks) == 1 and not m.open
 
 
@@ -229,3 +237,34 @@ def test_the_save_dialog_waits_until_the_folder_is_typed(monkeypatch, late):
     save = next(c for c in vars(hands).values() if hasattr(c, "_save_panel"))._save_panel
     assert save(NS(b=d, stop_event=threading.Event()), "/tmp/no such list copy.txt") == ""
     assert d.saved == "no such list copy.txt" and not d.sheet
+
+
+def test_a_menu_that_is_gone_gets_no_return(monkeypatch):
+    """Return went to the page behind it and sent the form off."""
+    import threading
+    from types import SimpleNamespace as NS
+    from tandem import hands
+    m, sent = Menu(), []
+
+    def key(k):
+        sent.append(k)
+        m.open = False                  # something closes the list while the mark moves
+    m.key = key
+    monkeypatch.setattr(hands.osp, "MAC", True)
+    monkeypatch.setattr(hands.a11y, "read_value", lambda el: m.names[m.now], raising=False)
+    m.type_text = lambda t: setattr(m, "open", False)
+    H = hands_class(hands)
+    said = H._choose_from_menu(NS(b=m, stop_event=threading.Event(), _click_el=m.click, _choice_of=H._choice_of, _all_there=set), NS(name="Size", app="chrome", page=False), m.names, 0, 2)
+    assert said.startswith("error") and "Return" not in sent
+
+
+def test_what_macos_calls_back_returns_nothing():
+    """A lambda handed to macOS that gives back False ended the whole program when the first picture stream began."""
+    import ast
+    from pathlib import Path
+    top = Path(__file__).resolve().parent.parent / "tandem"
+    for f in (top / "backends/mac.py", top / "ui_mac.py"):
+        for c in ast.walk(ast.parse(f.read_text(encoding="utf-8"))):
+            if isinstance(c, ast.Call) and isinstance(c.func, ast.Attribute) and c.func.attr.endswith("Handler_"):
+                for a in c.args:
+                    assert not isinstance(a, ast.Lambda) or isinstance(a.body, ast.Constant) and a.body.value is None, f"{f.name}:{a.lineno}"

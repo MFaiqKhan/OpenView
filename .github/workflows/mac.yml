@@ -42,11 +42,13 @@ jobs:
         if: matrix.what == 'desktop'
         run: |
           # each part by itself, and into a file: one that hangs says where and does not keep the others from running
+          defaults write com.apple.CrashReporter DialogType none      # its window would lie over the parts that follow
           bad=0
           for part in editor panel web moving system files windows whole spoken icon; do
             echo "== $part" >> out/desktop.txt
-            perl -e 'alarm 420; exec @ARGV' python tests/mac_desktop.py out --only $part >> out/desktop.txt 2>&1 < /dev/null || { bad=1; echo "== $part ended with $?" >> out/desktop.txt; }
+            perl -e 'alarm 420; exec @ARGV' python tests/mac_desktop.py out --only $part >> out/desktop.txt 2>&1 < /dev/null || { code=$?; bad=1; echo "== $part ended with $code" >> out/desktop.txt; }
           done
+          mkdir -p out/crashes; cp ~/Library/Logs/DiagnosticReports/*.ips out/crashes/ 2>/dev/null || true
           cat out/desktop.txt; exit $bad
       - name: offline tests
         if: matrix.what == 'offline'

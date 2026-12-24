@@ -40,6 +40,7 @@ HOME = str(BASE / "home")
 for d in ("Documents", "Downloads"):
     os.makedirs(f"{HOME}/{d}")
 ok = []
+faulthandler.enable()
 faulthandler.register(signal.SIGALRM, chain=True)         # stopped by its time limit: it says where it was
 PAGE = """<!doctype html><title>Order form</title><h1>Order tea</h1><p>Prices are per box. <a href="/d">See delivery</a></p>
 <form action="/send"><p><label>Full name <input name=n></label><p><label>Password <input type=password name=p value=abc></label>
@@ -116,7 +117,8 @@ def macos_asks(says=("Allow", "Open", "OK")):
         if len(asked) == 1:
             real_shot(f"macos-asks-{len(list((shots or BASE).glob('*asks*')))}")
         yes = next((e for e in els if e.role == "button" and e.name in says), None)
-        if yes is None:
+        if yes is None:                      # nothing to say yes to ("Python quit unexpectedly")
+            print("   macOS shows:", asked.pop(), flush=True)
             break
         b.click(*yes.center)
         time.sleep(1.0)
@@ -342,7 +344,7 @@ def web():
     said = do(a, {"action": "choose", "id": next(i for i, e in a._elements.items() if e.role == "combo box" and e.page), "option": "Large"})
     shot("chosen")
     check("choosing from the drop-down", said.startswith("chose 'Large'"), said)
-    tick = find("Send me news", "check box")
+    tick = until(lambda: find("Send me news", "check box"), 6)
     b.click(*tick.center)
     check("a ticked box shows as ticked", until(lambda: "checked" in (find("Send me news", "check box") or tick).states, 3))
     far = find("Far away", "link")

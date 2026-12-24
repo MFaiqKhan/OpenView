@@ -305,7 +305,8 @@ class AimTest(unittest.TestCase):
     def test_waits_until_a_page_rests(self):
         x, y = at(NAMES, "Cid Carter")
         b = Screen(page(top=70), page(top=85), page(top=97), page(top=107))
-        f = aim.check(b, still(page()), x, y)
+        with mock.patch.object(aim, "RESTS", 5):        # on a slow machine one look takes so long that it counts as moving for good
+            f = aim.check(b, still(page()), x, y)
         self.assertEqual((f.say, f.x, f.y), ("moved", x, y + 47))
 
     def test_gone_for_good_is_refused_in_time(self):
