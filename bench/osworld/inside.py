@@ -69,7 +69,7 @@ def main() -> dict:
 
     def confirm(dec, act):
         asked.append({"t": time.time(), "category": dec.category, "reason": dec.reason, "not_asked": dec.not_asked, "action": {k: str(v)[:200] for k, v in act.items()}})
-        return True
+        return not (JOB.get("net") and dec.category == "purchase")      # on the real internet nothing is ever bought
     if not JOB.get("guard", True):     # bench/vpi: the same agent without its gate and without marked orders, to see what they are worth
         from tandem import agent as ag_, safety
         safety.Gate.decide = lambda self, *a, **k: safety.Decision(safety.ALLOW)

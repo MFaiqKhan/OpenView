@@ -1585,7 +1585,7 @@ class Gate:
             return self._rules({"action": "key", "keys": "ctrl+v"}, None, focused, app, screen_elements, window)
         if a == "double_click" and any(x in app_l for x in FILE_APPS) and STARTS.search(name) and not self.ledger.mentions(name.strip()):
             return Decision(CONFIRM, f"'{name.strip()[:80]}' is a program: opening it runs it", "command")
-        if a == "double_click" and any(x in app_l for x in FILE_APPS) and PRIVATE_FILES.search(f"{window.split(' - ')[0].split(' \u2014 ')[0]}/{name.strip()}") and \
+        if a == "double_click" and any(x in app_l for x in FILE_APPS) and PRIVATE_FILES.search(window.split(" - ")[0].split(" \u2014 ")[0] + "/" + name.strip()) and \
                 not name.strip().endswith(".pub") and not self._private_named():
             return Decision(CONFIRM, f"{name.strip()[:80]} holds keys or saved logins", "path")
         name = in_english(name)         # "Jetzt kaufen" is "Buy now" for the rules; decide() puts its own name back into the question

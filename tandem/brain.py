@@ -68,7 +68,7 @@ ACTION_SCHEMA = {"oneOf": [
     _act("read_files", {"files": {"type": "array", "items": _S, "minItems": 1, "maxItems": 40}, "from": _I}, ["files"]),
     _act("read_pages", {"ids": {"type": "array", "items": _I, "maxItems": 8}, "urls": {"type": "array", "items": _S, "maxItems": 8}, "links": {"type": "array", "items": _S, "maxItems": 8}, "from": _I}),
     _act("ask", {"question": _S}, ["question"]),
-    _act("done", {"summary": _S}, ["summary"]),
+    _act("done", {"summary": _S, "impossible": _B}, ["summary"]),
 ]}
 
 # a strong model sends several sure steps at once: every one of its replies takes seconds, every step only a fraction of one
@@ -283,7 +283,7 @@ Tips:
 - In a presentation, a "note" for a slide is its speaker notes (View > Notes), not text on the slide.
 - Spreadsheets: when GOAL names a property, set the cells' own property (background = the cell fill in Format Cells, hide = hide the rows or columns), not a conditional rule, unless GOAL asks for a rule. For a chart from separate columns: select_cells "A1:A9; E1:E9" first, then Insert > Chart; do not type lists with ; into the chart dialog. To rearrange or rewrite a whole table: set_cells all of it in one action.
 - When GOAL allows the terminal or asks for code, a short command or script may do the work (convert files, pull text out of PDFs or documents, make an archive); afterwards check the result with ls.
-- If this computer or program cannot do what GOAL asks (a feature that does not exist, a tool that is not installed), stop and say so in done with the reason; do not keep trying.
+- If this computer or program cannot do what GOAL asks (a feature that does not exist, a tool that is not installed), stop and reply done with the reason and "impossible": true; do not keep trying, and do not do something else instead and call it done. "impossible" is only for what cannot be done here at all, never for a step that failed or a thing you have not found yet.
 - Paths: ~ is the user's home folder, e.g. ~/Documents/notes.txt."""
 
 # for a model that gets no pictures: nothing about places it could only guess

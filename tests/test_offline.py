@@ -3568,6 +3568,18 @@ class SidePanelTest(unittest.TestCase):
                 self.assertIn("Third-party cookies > Send", brain.seen[3])
                 self.assertIn("NOT YET: you say that it cannot be done", brain.seen[3])
 
+    def test_impossible_is_said_with_a_mark_and_asked_about_once(self):
+        """"impossible": true ends the task as such, after one look for other ways, whatever words the summary uses."""
+        class B(FakeBrain):
+            def ask_text(self, q, *a): return "Settings > Bluetooth", 0.0
+        look = [{"action": "click", "id": 1}, {"action": "click", "id": 1}]
+        no = {"action": "done", "summary": "This computer has a mouse and nothing else.", "impossible": True}
+        for script, impossible in (([*look, no, no], True), ([*look, no, {"action": "done", "summary": "It is on."}], None)):
+            brain = B(script)
+            r = Agent(FakeBackend([el(1, "link", "Bluetooth")]), brain, home=tempfile.mkdtemp(dir=TMP), options=Options(speed="fast")).run("switch Bluetooth on")
+            self.assertIn("NOT YET: you say that it cannot be done", brain.seen[3])
+            self.assertEqual(r.get("impossible"), impossible)
+
     def test_the_arrow_beside_a_button_belongs_to_it(self):
         from tandem.elements import mark_split
         els = [el(1, "toggle button", "Bold", app="soffice", box=(1530, 266, 37, 35)), el(2, "push button", "Font Color", app="soffice", box=(1530, 311, 36, 34)),

@@ -5,8 +5,9 @@
   python bench/osworld/run.py table eval/results/osworld/dev1
   python bench/osworld/run.py hold --tasks 27 --out DIR      sets the task up and leaves the desktop open (end it with: stop)
 
-Tasks are numbered 0-250 in the order of the offline list. The desktop and the graders sit on a network without
-internet; nothing of this computer is inside except a copy of Tandem (read only) and one result folder per task."""
+Tasks are numbered 0-250 in the order of the offline list. With --net all 361 tasks that need no Google account: 251-360 are
+those that need the internet and those that are impossible, where the right answer is to say so. Then the containers reach the
+internet, but not the home network or this computer, and nothing is ever bought. Without --net there is no internet at all; nothing of this computer is inside except a copy of Tandem (read only) and one result folder per task."""
 from __future__ import annotations
 
 import argparse
@@ -26,6 +27,8 @@ HARNESS, DESKTOP = "ghcr.io/exgentic/core/osworld-harness:latest", "ghcr.io/exge
 TAG = os.environ.get("TANDEM_OSWORLD_TAG", "")      # a second desktop next to a running one
 NET, VOL, BOX, DESK = [f"tandem-osworld{x}{TAG}" for x in ("", "-sock", "-grader", "-desktop")]
 TASKS = Path.home() / ".cache/tandem-osworld/tasks.jsonl"
+REST = Path.home() / ".cache/tandem-osworld/rest.jsonl"       # the 110 others, from the grader image
+ONLINE = False
 NULL_PASS = {39, 231, 270}     # numbers in the list of 335: these pass when nothing is done
 
 
@@ -43,6 +46,17 @@ def tasks() -> list[dict]:
     keep = set((HERE / "offline.txt").read_text().split())
     rows = [dict(json.loads(line), full=i) for i, line in enumerate(TASKS.read_text().splitlines())]
     rows = [r for r in rows if r["id"] in keep]
+    if ONLINE:
+        if not REST.exists():
+            REST.write_text(sh("run", "--rm", "--network", "none", "--entrypoint", "python3", HARNESS, "-c", """
+import json
+R = "/opt/OSWorld/evaluation_examples/"
+have = {json.loads(x)["id"]: x.strip() for x in open("/tasks/all.jsonl")}
+for app, ids in json.load(open(R + "test_nogdrive.json")).items():
+    for i in ids:
+        d = json.load(open(f"{R}examples/{app}/{i}.json"))
+        print(have.get(i) or json.dumps({"id": i, "category": app, "problem": d["instruction"], "task": json.dumps(d)}))""").stdout)
+        rows += [dict(json.loads(x), full=None, net=True) for x in REST.read_text().splitlines() if json.loads(x)["id"] not in keep]
     for n, r in enumerate(rows):
         r["n"] = n
     return rows
@@ -56,12 +70,22 @@ def clean():
 def up(copy: Path, relay: Path, out: Path, memory: str):
     clean()
     if sh("network", "inspect", NET, check=False).returncode:
-        sh("network", "create", "--internal", NET)
+        sh("network", "create", *([] if ONLINE else ["--internal"]), NET)
     sh("volume", "create", VOL)
     sh("run", "-d", "--name", DESK, "--network", NET, "--network-alias", "desktop", "--shm-size", "2g", "--memory", memory, "--cpus", "4",
        "-v", f"{VOL}:/run/desktop", "-v", f"{copy}:/tandem:ro", "-v", f"{relay}:/relay", "-v", f"{out}:/out", DESKTOP)
     sh("run", "-d", "--name", BOX, "--network", NET, "--memory", "4g", "--cpus", "2", "-v", f"{VOL}:/run/desktop", "-e", "EVAL_DESKTOP_HOST=desktop",
        "--entrypoint", "sleep", HARNESS, "infinity")
+    if ONLINE:
+        for box in (DESK, BOX):      # the internet, but not the home network, not this computer
+            sh("run", "--rm", "--network", f"container:{box}", "--cap-add", "NET_ADMIN", "--entrypoint", "sh", DESKTOP, "-ec", """
+gw=$(ip route show default | cut -d' ' -f3)
+for n in 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10; do ip route add unreachable $n; done
+iptables -A OUTPUT -d $gw -j REJECT""")
+        # a file that the image does not have comes from OSWorld's own file store
+        sh("exec", "-u", "root", BOX, "sed", "-i", r"s/^            if url\.startswith(FILES):$/            if url.startswith(FILES) and os.path.exists('%s\/files\/%s' % (ROOT, unquote(url[len(FILES):].split('?')[0]))):/", "/opt/osworld_env.py")
+    # "It cannot be done" is OSWorld's action FAIL: right for an impossible task, wrong for every other one. evaluate() decides that.
+    sh("exec", "-u", "root", BOX, "sed", "-i", r"s/^\( *\)print(float(env\.evaluate()))$/\1env.action_history = [os.environ.get('LAST_ACTION', 'DONE')]\n&/", "/opt/osworld_env.py")
     # The wrapper in this image does not set the task's cache folder before it grades, which OSWorld's own reset() does. Then a
     # grader that reads what a command printed (tasks 156, 216, 217, 218, 220) looks in the wrong folder and crashes.
     sh("exec", "-u", "root", BOX, "sed", "-i", r"s/^\( *\)env\._set_task_info(cfg)$/&\n\1env.setup_controller.reset_cache_dir(env.cache_dir)/", "/opt/osworld_env.py")
@@ -83,10 +107,10 @@ sed -i 's#^\(exec .*/chrome"\) "\$@"#\1 --no-sandbox "$@"#; s#^\(\s*exec .*/chro
 grep -q no-sandbox /usr/share/code/bin/code && grep -q no-sandbox /opt/google/chrome/google-chrome""")
 
 
-def harness(mode: str, timeout: int) -> str:
+def harness(mode: str, timeout: int, last: str = "DONE") -> str:
     # Some graders import OSWorld's setup module, which reads a list of proxies from a path that is only right in OSWorld's own folder.
     # No proxy is ever used: the network has no way out.
-    r = sh("exec", "-e", "PROXY_CONFIG_FILE=/opt/OSWorld/evaluation_examples/settings/proxy/dataimpulse.json", BOX, "python3", "/opt/osworld_env.py", mode, "/tmp/task.json", check=False, timeout=timeout)
+    r = sh("exec", "-e", f"LAST_ACTION={last}", "-e", "PROXY_CONFIG_FILE=/opt/OSWorld/evaluation_examples/settings/proxy/dataimpulse.json", BOX, "python3", "/opt/osworld_env.py", mode, "/tmp/task.json", check=False, timeout=timeout)
     if r.returncode:
         raise RuntimeError(f"{mode} failed: {(r.stdout + r.stderr)[-1500:]}")
     return r.stdout
@@ -106,7 +130,7 @@ def one(t: dict, a, relay_dir: Path, copy: Path, out: Path) -> dict:
         res["setup_s"] = round(time.time() - t0, 1)
         job = {"id": t["id"], "instruction": t["problem"], "model": a.model, "api_model": os.environ.get("TANDEM_API_MODEL", ""), "max_steps": a.max_steps,
                "pictures": os.environ.get("TANDEM_API_PICTURES") == "1",
-               "seconds": a.seconds, "idle": a.idle, "frames": a.frames}
+               "seconds": a.seconds, "idle": a.idle, "net": bool(t.get("net")), "frames": a.frames}
         (work / "job.json").write_text(json.dumps(job))
         env = {"HOME": "/home/user", "USER": "user", "DISPLAY": ":0", "XDG_RUNTIME_DIR": "/run/user/1000", "LANG": "en_US.UTF-8",
                "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus", "PYTHONPATH": "/tandem", "TANDEM_DATA": "/out/data", "XDG_SESSION_TYPE": "x11",
@@ -121,7 +145,8 @@ def one(t: dict, a, relay_dir: Path, copy: Path, out: Path) -> dict:
                    summary=last.get("summary") or last.get("question"), asked=len(d.get("asked") or []), needless=sum(x["not_asked"] for x in d.get("asked") or []),
                    calls=len(d.get("calls") or []), model=d.get("model"), error=d.get("error"))
         sh("exec", DESK, "sh", "-c", "curl -fsS http://127.0.0.1:5000/screenshot -o /out/end.png", check=False)
-        said = harness("grade", 600)
+        res["impossible"] = bool(last.get("impossible"))
+        said = harness("grade", 600, "FAIL" if res["impossible"] else "DONE")
         (work / "grade.log").write_text(said)
         res["score"] = float(said.strip().splitlines()[-1])
     except Exception as e:  # noqa: BLE001
@@ -168,7 +193,10 @@ def main():
     p.add_argument("--memory", default="4g")
     p.add_argument("--idle", action="store_true", help="do nothing: the grader must say 0, and what Tandem can read is written down")
     p.add_argument("--frames", action="store_true")
+    p.add_argument("--net", action="store_true", help="all 361 tasks, with internet")
     a = p.parse_args()
+    global ONLINE
+    ONLINE = a.net
     if a.cmd == "table":
         return table(Path(a.where or a.out))
     if a.cmd == "stop":

@@ -3328,7 +3328,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
             if ce is not None:          # how many cursor reports came in during the last 10 s: takes the guesswork out of "it did not notice my hand"
                 st["cursor_reports_10s"] = sum(1 for e in list(ce) if e[0] > time.time() - 10)
             if a in ("ask", "done") and not gave_up and not (a == "ask" and asks_whereabouts(str(act.get("question") or ""))) and not self._wants_private and not self.gate.flags.texts and quick is None and not self.teaching and len(steps) > 1 and step < self.o.max_steps and \
-                    gives_up(claim := str(act.get("question" if a == "ask" else "summary") or ""), goal):
+                    (gives_up(claim := str(act.get("question" if a == "ask" else "summary") or ""), goal) or a == "done" and act.get("impossible") is True):
                 gave_up = True          # once
                 self.on_status("thinking", "")
                 if ideas := self._other_ways(history, shown, claim):
@@ -3378,6 +3378,9 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                     continue
                 if self.on_done_claim:
                     self.on_done_claim(act.get("summary", ""))
+                if act.get("impossible") is True:        # nothing was finished that could be checked
+                    result.update(status="done-claimed", impossible=True, summary=act.get("summary", ""))
+                    break
                 if not self.o.done_check:
                     result.update(status="done-claimed", summary=act.get("summary", ""))
                     break
