@@ -696,20 +696,24 @@ class LitTest(unittest.TestCase):
     def test_a_system_that_is_slow_to_say_which_window_is_in_front(self):
         """On a Mac that takes longer than the 60 ms the click had. It was given up when the mouse was on the button already, the button had
         turned dark under it, and the next try took it for another one: 5 of 8 were never clicked."""
+        from tandem.backends import base
         from tandem.backends.base import Late
-        b, t0 = FakeBackend(), time.monotonic() - 0.5
-        b.way = self.followed(strip, 480, 2, t0)
-        b.active_window, b.echoes = lambda: time.sleep(0.07) or {"cls": "shop"}, {"shop": [lead.LEAD]}
-        b.hurry = time.monotonic() + 0.13
-        x, y = b.aim(5, 6)
-        self.assertLess(math.dist((x, y), strip(480, time.monotonic() + lead.LEAD - t0)[1](2)), 4)      # not where it was 70 ms ago
-        b._on_time(b.hurry, aimed=True)                         # and there is time to press
-        time.sleep(0.07)
-        with self.assertRaises(Late):                           # but not whenever: the aim is for now
-            b._on_time(time.monotonic() + 1, aimed=True)
-        b.hurry = time.monotonic() + 0.05
-        with self.assertRaises(Late):                           # too late: known before the mouse goes there
-            b.aim(5, 6)
+        now = [1000.0]                                          # its own clock: a busy computer took 60 ms more somewhere, and the test failed
+        clock = mock.Mock(monotonic=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s))
+        with mock.patch.object(base, "time", clock):
+            b, t0 = FakeBackend(), clock.monotonic() - 0.5
+            b.way = self.followed(strip, 480, 2, t0)
+            b.active_window, b.echoes = lambda: clock.sleep(0.07) or {"cls": "shop"}, {"shop": [lead.LEAD]}
+            b.hurry = clock.monotonic() + 0.13
+            x, y = b.aim(5, 6)
+            self.assertLess(math.dist((x, y), strip(480, clock.monotonic() + lead.LEAD - t0)[1](2)), 4)      # not where it was 70 ms ago
+            b._on_time(b.hurry, aimed=True)                         # and there is time to press
+            clock.sleep(0.07)
+            with self.assertRaises(Late):                           # but not whenever: the aim is for now
+                b._on_time(clock.monotonic() + 1, aimed=True)
+            b.hurry = clock.monotonic() + 0.05
+            with self.assertRaises(Late):                           # too late: known before the mouse goes there
+                b.aim(5, 6)
 
     def test_a_program_that_is_slow_to_take_the_mouse(self):
         """The mouse needs 80 ms to get there. It is aimed at once more then, from the newest picture; and if that is not to be had, the

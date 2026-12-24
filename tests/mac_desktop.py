@@ -183,7 +183,7 @@ def editor():
     keyed, key = [], b.key
 
     def told(k):
-        keyed.append((round(time.time() - START, 1), k, len(b.focus_boxes()), (a11y.typing_in(b.scope_pids()) or "")[-22:]))
+        keyed.append((round(time.time() - START, 1), k, len(b.focus_boxes()), (lambda s: s if len(s) < 40 else f"{s[:14]}…{s[-22:]} ({len(s)})")(a11y.typing_in(b.scope_pids()) or "")))
         key(k)
     b.key = told
     said = do(a, {"action": "save_as", "path": "~/Documents/list copy.txt"})

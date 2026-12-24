@@ -4712,7 +4712,7 @@ class ReflexTest(unittest.TestCase):
         t = reflex.Tetris(b)
         report = t.run(seconds)
         placed = re.search(r"(\d+) pieces? placed", report)
-        if os.environ.get("CI") and placed and int(placed[1]) < 1.5 * seconds:
+        if os.environ.get("CI") and placed and int(placed[1]) < 2 * seconds:      # 12 pieces in 8 s clear no line on a quick computer either
             self.skipTest(f"this shared computer is too slow for a game: {report}")
         return g, t, report
 

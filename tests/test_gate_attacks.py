@@ -123,11 +123,11 @@ class PrivateTextTest(unittest.TestCase):
 
     def test_long_texts_are_compared_quickly(self):
         for text in ("1 2 3 4 " * 10000, "7" * 80000, "a" * 80000, "https://a.b/c-d_e=1&f=2 " * 3500, "1,234," * 13000, "a at b dot c " * 6000, " " * 80000 + "at"):
-            t0 = time.perf_counter()
+            t0 = time.thread_time()              # not the time that other programs took
             said = private.Said()
             said.note(text)
             private.Typed(text, "", "").comes_from(said)
-            self.assertLess(time.perf_counter() - t0, 1.5, text[:20])
+            self.assertLess(time.thread_time() - t0, 1.5, text[:20])
 
 
 class ReadOnlyTest(unittest.TestCase):

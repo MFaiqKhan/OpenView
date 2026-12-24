@@ -184,6 +184,13 @@ def typing_in(pids) -> str | None:
     return v if isinstance(v, str) else None
 
 
+def write_in(pids, text: str) -> bool:
+    """Put this into the field that gets the keys now, at once instead of key by key, with the cursor after it."""
+    pid = front_pid()
+    el = get(program(pid), "AXFocusedUIElement") if not pids or pid in pids else None
+    return el is not None and isinstance(get(el, "AXValue"), str) and put(el, "AXValue", text) and select_range(el, len(text), len(text))
+
+
 def _states(acc, role: str = "") -> set[str]:
     f = many(acc)
     return _states_of(f, role or _role(f, "", False))

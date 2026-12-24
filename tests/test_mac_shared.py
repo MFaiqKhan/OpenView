@@ -201,9 +201,9 @@ def test_a_drop_down_told_late_is_not_opened_again(monkeypatch):
 
 class SaveDialog:
     """The Mac's Save dialog on a slow machine: the sheet for the folder takes no Return for a while, and which field has the keys may be told wrong."""
-    def __init__(self, path, slow, tells, counts, swallows=0):
+    def __init__(self, path, slow, tells, counts, swallows=0, always=False):
         import time
-        self.swallows = swallows             # so many letters are lost the first time
+        self.swallows, self.always = swallows, always        # so many letters are lost the first time, or every time
         self.path, self.slow, self.tells, self.counts, self.clock = path, slow, tells, counts, time.time
         self.sheet, self.open, self.name, self.folder, self.typed, self.at, self.extra = False, True, "Untitled", "/elsewhere", "", 0.0, 0
 
@@ -229,9 +229,20 @@ class SaveDialog:
         elif k == "Return":
             self.extra += 1                  # it went into the text
 
+    end = False
+
+    def write_in(self, pids, t):
+        if not self.sheet:
+            return False
+        self.typed, self.end = t, True
+        return True
+
     def type_text(self, t):
         if self.sheet:
-            self.typed, self.at, self.swallows = t[self.swallows:], self.clock(), 0
+            if self.end:                     # typed after what was put there
+                self.typed, self.at, self.end = self.typed + t, self.clock(), False
+                return
+            self.typed, self.at, self.swallows = t[self.swallows:], self.clock(), self.swallows if self.always else 0
         else:
             self.name = t
 
@@ -245,8 +256,28 @@ def test_the_save_dialog_saves_in_the_folder(monkeypatch, tmp_path, slow, tells,
     d = SaveDialog(path, slow, tells, counts, swallows)
     monkeypatch.setattr(hands.a11y, "file_dialog", lambda *a, **k: {"title": "Save"} if d.open else None)
     monkeypatch.setattr(hands.a11y, "typing_in", lambda pids: d.field(), raising=False)
+    monkeypatch.setattr(hands.a11y, "write_in", d.write_in, raising=False)
     assert hands_class(hands)._save_panel(NS(b=d, stop_event=threading.Event()), str(path)) == ""
     assert path.exists() and not d.sheet and not d.open and not d.extra
+
+
+@pytest.mark.parametrize("counts", [True, False])
+@pytest.mark.parametrize("puts", [True, False])
+def test_the_first_letters_of_the_folder_are_lost_every_time(monkeypatch, tmp_path, counts, puts):
+    """GitHub's Intel Mac: typed three times, a part of it three times, and what was left was taken for the name of the file: the sheet stayed open."""
+    import threading
+    from types import SimpleNamespace as NS
+    from tandem import hands
+    path = tmp_path / "list copy.txt"
+    d = SaveDialog(path, 0, True, counts, 9, always=True)
+    monkeypatch.setattr(hands.a11y, "file_dialog", lambda *a, **k: {"title": "Save"} if d.open else None)
+    monkeypatch.setattr(hands.a11y, "typing_in", lambda pids: d.field(), raising=False)
+    monkeypatch.setattr(hands.a11y, "write_in", d.write_in if puts else lambda pids, t: False, raising=False)
+    said = hands_class(hands)._save_panel(NS(b=d, stop_event=threading.Event()), str(path))
+    if puts:
+        assert said == "" and path.exists() and not d.sheet and not d.extra
+    else:                                    # and it says so, instead of sending a part of it off
+        assert said.startswith("error") and "whole name" in said and d.open and not path.exists()
 
 
 def test_a_menu_that_is_gone_gets_no_return(monkeypatch):
