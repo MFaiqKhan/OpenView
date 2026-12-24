@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.3.1 (24 December 2026)
+
+For Linux and Windows. The code for a Mac version is in the repository too, but it is not finished: no task with a model has run on a Mac yet.
 
 - **In some lists that were scrolling, every click by position was refused** ("what is in one line with it is something else now"). The soft
   corner of a button was read as a word, and a word that could not be found again. Tested on X11 in Firefox and Chrome, and with a test of

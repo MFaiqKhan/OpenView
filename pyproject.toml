@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "tandem-desktop"
-version = "0.3.0"
+version = "0.3.1"
 description = "OpenView: a voice agent that works your desktop (KDE Plasma on Wayland, Windows 10 and 11) with a local model: it checks its own work and can undo file changes."
 readme = "README.md"
 requires-python = ">=3.12"
