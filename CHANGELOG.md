@@ -8,8 +8,8 @@
 - Windows and X11: how long a click takes to show was measured up to one picture too long, so a click on something that moves was aimed a
   few pixels too far ahead.
 - Windows: OpenView always believed that the web field it had clicked had the keyboard. Now it asks, and clicks again if not.
-- Windows: the code that reads the choices of an open drop-down in Edge and Chrome never worked. It is repaired; whether Edge's choices are
-  read now is up to the next test on a real Windows.
+- Windows: a fault in the code that reads the choices of an open drop-down is repaired. Edge's choices are still not read; choosing works
+  with the arrow keys.
 - Something that moves is aimed at a second time right before the click, from the newest picture.
 - A new file with a bare name ("plan.txt") was looked up in the folder OpenView was started from, not in your home folder. A file of
   that name at home could then be overwritten without the question. Now the home folder counts.
