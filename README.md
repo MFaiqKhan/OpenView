@@ -15,11 +15,11 @@ On Linux and Windows, with any model you like, including one that never leaves y
 ![Python 3.12+](https://img.shields.io/badge/python-3.12%2B-3776ab)
 ![Runs local models](https://img.shields.io/badge/models-local_or_cloud-2ea44f)
 
-<a href="https://github.com/MFaiqKhan/OpenView/raw/main/docs/media/openview-0.3.mp4"><img src="docs/media/openview-0.3.webp" width="830" alt="What is new in OpenView 0.3: it clicks a button that moves, says when a download is done, shows what it changed and puts one file back, and waits less"></a>
+<a href="https://github.com/MFaiqKhan/OpenView/raw/main/docs/media/openview-0.3.1.mp4"><img src="docs/media/openview-0.3.1.webp" width="830" alt="OpenView 0.3.1 in numbers: OSWorld score next to three other open agents, buttons that move, speed, and web pages that try to trick it"></a>
 
-**[What's new in 0.3, with sound](https://github.com/MFaiqKhan/OpenView/raw/main/docs/media/openview-0.3.mp4)** (0:46, 13 MB download). This one is drawn, not recorded.
+**[OpenView 0.3.1 in numbers, with sound](https://github.com/MFaiqKhan/OpenView/raw/main/docs/media/openview-0.3.1.mp4)** (0:44). Drawn, not recorded. **[All benchmarks, how they were done, and where others are better](docs/BENCHMARKS.md)**
 
-**[See it do real tasks](https://github.com/MFaiqKhan/OpenView/raw/main/docs/media/openview-launch.mp4)** (1:27, 11 MB download). Real OpenView runs. Waiting is cut out, the requests are shortened and re-voiced, and the phone is simulated.
+**[See it do real tasks](https://github.com/MFaiqKhan/OpenView/raw/main/docs/media/openview-launch.mp4)** (1:27, 11 MB download). Real OpenView runs. Waiting is cut out, the requests are shortened and re-voiced, and the phone is simulated. Also: [what came with 0.3](https://github.com/MFaiqKhan/OpenView/raw/main/docs/media/openview-0.3.mp4) (0:46, drawn).
 
 <table>
 <tr>
@@ -88,10 +88,10 @@ Skydive showed what voice computer use can feel like. It runs on macOS and Windo
 | Hide apps and windows | Any app or window; password fields always | No: it sees what you see | Not in its README | `--exclude-app` (macOS) | Not in its README |
 | Kept by the provider | Nothing with a local model. Cloud: what your model service keeps | No pictures or audio. Transcript, screen summary and action record if a safety check flags a concern | Your model service's terms | Your model service's terms | Your model service's terms |
 | Tools beyond mouse and keyboard | Moves, copies, renames and writes files directly; spreadsheet cells by name; terminal commands (file-changing ones need a yes) | On-screen drawings and notes; no shell or file tools documented | MCP tools; local ACP | MCP server | Saved workflows of local commands |
-| If the screen moves while the model thinks | Looks again right before the click: finds the thing in the new picture, follows it while it moves and aims ahead. On a test page where every button moves, a real model hit 48 of 48 with it and 4 of 48 without ([how it works, and what failed](docs/research/click-check.md)) | Nothing found in its launch post or help page. It sees live video, so it reacts sooner | Not in its README | A fast model says whether the plan is out of date | "Checks the same spot again before clicking" on supported connections |
+| If the screen moves while the model thinks | Looks again right before the click: finds the thing in the new picture, follows it while it moves and aims ahead. On a test page where every button moves, a real model hit 45 of 48 with it (24 December) and 4 of 48 without ([how it works, and what failed](docs/research/click-check.md)) | Nothing found in its launch post or help page. It sees live video, so it reacts sooner | Not in its README | A fast model says whether the plan is out of date | "Checks the same spot again before clicking" on supported connections |
 | Asks before risky steps | Paying, sending, deleting for good, passwords, file-changing commands, private text to a web page. Answer by voice, keys, button or phone | Pauses a few seconds before e.g. sending a message or deleting files for good | A local Confirm click that MCP clients cannot give; refuses on native Wayland, where it cannot tell a real click | Sends, deletes, purchases, payments, credentials | Sends, purchases, deletes, moves, recordings |
 | Undo a whole task | ✅ from a snapshot of the folders you protect | Not announced | Not in its README | Not in its README | Not in its README |
-| Published task accuracy | OSWorld-Verified 0.74 mean, 175 of 250 fully right (second run, after fixes; first run 0.66) | OSWorld 2.1: accuracy "similar" to its older computer use, no score | Latency numbers; no OSWorld score in its README | Latency numbers; no OSWorld score in its README | Latency numbers; no OSWorld score in its README |
+| Published task accuracy | OSWorld-Verified 0.74 mean, 175 of 250 fully right (second run, after fixes; first run 0.66) | OSWorld 2.1: accuracy "similar" to its older computer use, no score | Latency numbers; no OSWorld score in its README | Its own ten small tasks: 87% with its best model. OSWorld-Verified measured by the MiniSkydive team: 19.4 of 100 ([comparison](docs/BENCHMARKS.md)) | Latency numbers; no OSWorld score in its README |
 | Published attack test | VPI-Bench: 0 harmful steps without asking, 9 without the gate (54 cases) | None in its launch post or help page | Not in its README | Not in its README | Not in its README |
 | MCP for coding agents | ✅ `openview mcp`, seven tools; risky steps wait for your yes on the screen, which the client cannot give (tested offline and in a private desktop, not yet with each client) | ❌ no API | ✅ six tools, `deskdive connect` | ✅ `freefall mcp` (stdio, or HTTP with a token) | Not in its README |
 | Dry run, background | Dry run ✅ (`--dry-run`). Background ✅ Linux only (`run` and `mcp --background`): a desktop of its own, your pointer stays put, the island shows a live picture (tested in a private test desktop). Guide mode shows you instead of acting | Can point and explain instead of acting | Not in its README | ✅ Dry-run and Background (your pointer stays put) | Some clicks without moving your mouse (Mac, Windows) |
@@ -99,7 +99,7 @@ Skydive showed what voice computer use can feel like. It runs on macOS and Windo
 | Installers | `scripts/install.sh` (Linux), `start-windows.bat` (Windows); none signed | In the ChatGPT desktop app | Release archives with SHA256SUMS; Windows not signed | DMG and MSI (not signed), AppImage | Signed Mac (notarised) and Windows installers, AppImage |
 | Phone remote | ✅ over your own Wi-Fi, nothing to install; unlocks a locked Linux PC with a PIN (tested with a simulated phone) | ❌ | Not in its README | Not in its README | Not in its README |
 
-Checked on 20 December 2026 against OpenAI's [launch post](https://openai.com/index/meet-skydive/) and [help page](https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows), and the READMEs of [DeskDive](https://github.com/lymvista/DeskDive) (v0.4.1), [Freefall](https://github.com/walidboulanouar/freefall) (v0.3.0) and [Opensky](https://github.com/saadkamal/opensky) (v0.9.6). The row about a moving screen was checked on 22 December 2026 (DeskDive v0.4.2, Opensky v0.9.9). "Not in its README" means we did not find it there, not that the project lacks it. Corrections are welcome as issues. [DiveMakeup](https://github.com/web-casa/divemakeup), another open-source alternative, also lists an undo journal and spending limits in its README (read on 23 December 2026).
+Checked on 20 December 2026 against OpenAI's [launch post](https://openai.com/index/meet-skydive/) and [help page](https://help.openai.com/en/articles/20001745-using-skydive-on-mac-and-windows), and the READMEs of [DeskDive](https://github.com/lymvista/DeskDive) (v0.4.1), [Freefall](https://github.com/walidboulanouar/freefall) (v0.3.0) and [Opensky](https://github.com/saadkamal/opensky) (v0.9.6). The row about a moving screen was checked on 22 December 2026 (DeskDive v0.4.2, Opensky v0.9.9), Freefall's accuracy on 24 December 2026. "Not in its README" means we did not find it there, not that the project lacks it. Corrections are welcome as issues. [DiveMakeup](https://github.com/web-casa/divemakeup), another open-source alternative, also lists an undo journal and spending limits in its README (read on 23 December 2026).
 
 ## How it works
 
@@ -132,7 +132,15 @@ flowchart LR
 
 ## Results
 
-The first four tests ran each task once, on code frozen before the run, on tasks not seen while building it. Full write-ups: [eval/RESULTS.md](eval/RESULTS.md) and the [guide](docs/GUIDE.md#results).
+**Next to other open agents, with the same model.** Average score of 100 on the 360 OSWorld-Verified tasks, DeepSeek V4.1 Flash. The 109 tasks OpenView did not run count as zero:
+
+| OpenView, after fixes | MiniSkydive | OpenView, first full run | Freefall | Open-Skydive (Valen Team) |
+|---|---|---|---|---|
+| **51.3** | 47.5 | **46.1** | 19.4 | 14.4 |
+
+Not a clean race: OpenView also reads the screen as text and had 40 steps instead of 30, and the other scores are from the [MiniSkydive paper](https://arxiv.org/abs/2612.35593). Counted the hardest way we could think of, it is 43.6, still more than twice Freefall. The details, the speed measurements and what we have not tested: [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+
+In the next table, the first four tests ran each task once, on code frozen before the run, on tasks not seen while building it. Full write-ups: [eval/RESULTS.md](eval/RESULTS.md) and the [guide](docs/GUIDE.md#results).
 
 | Test (free DeepSeek V4.1 Flash) | Result |
 |---|---|
@@ -150,7 +158,7 @@ A model needs seconds to answer, and meanwhile the page can move. OpenView follo
 
 | Same model, same page | clicks go where the model pointed | with OpenView's aiming |
 |---|---|---|
-| DeepSeek V4.1 Flash, still pictures | 4 of 48 | **48 of 48** |
+| DeepSeek V4.1 Flash, still pictures | 4 of 48 | **48 of 48**; repeated on 24 December with new seeds: **45 of 48** |
 | Gemini Live, watches video | 0 of 24 | **23 of 24** |
 
 On 33 real websites that changed between two looks, none of its 607 clicks landed on something else; without the check it was 690 of 1,098. When it is not sure it does not click, and the model looks again. We could not run Skydive on this page. [How it works, every test and the failed ones](docs/research/click-check.md).

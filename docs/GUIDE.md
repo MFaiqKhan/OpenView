@@ -30,6 +30,8 @@ Everything about installing, using and testing OpenView in detail. The short ver
 
 ## Results
 
+The numbers next to other agents, and the speed of 0.3.1: [BENCHMARKS.md](BENCHMARKS.md).
+
 Every test below ran each task once on frozen code, on tasks not seen during development (the exceptions are marked). Rounds 1-4 were registered in advance ([PREREG.md](../PREREG.md), [PREREG-2.md](../PREREG-2.md), [PREREG-3.md](../PREREG-3.md), [PREREG-4.md](../PREREG-4.md)). The code has changed since each test. Every failure of rounds 1-3 is explained in [eval/RESULTS.md](../eval/RESULTS.md).
 
 **Newest tests (December 18-19, free DeepSeek V4.1 Flash through a cloud service)**

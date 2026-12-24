@@ -106,6 +106,7 @@ class Backend:
     name = "base"
     hurry = 0.0            # the next move goes there at once, and a click there is made by then (time.monotonic) or not at all: what it is meant for does not stand still
     _aimed = 0.0           # when the last aim was worked out
+    rested = 0.0           # so much of lag() is the pause between the move and the press: right before the press it is over
     way = None             # and that is how it goes on (lead.Way)
     memory = None          # lead.Memory: what the screen showed since remember(), if this backend can tell
     echoes: dict = {}      # program: how long its last clicks took to show, in seconds
@@ -158,7 +159,7 @@ class Backend:
             if by:
                 self.hurry = by
                 try:
-                    at = self.aim(*at, lag, 0.0)
+                    at = self.aim(*at, max(0.0, lag - self.rested), 0.0)
                     self.move(*at)
                     self._on_time(by, aimed=True)
                 except Late:

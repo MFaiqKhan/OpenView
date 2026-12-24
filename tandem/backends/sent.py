@@ -8,7 +8,7 @@ from collections import deque
 
 import numpy as np
 
-from .base import Film
+from .base import REST, Film
 
 ECHO = (48, 20)              # so large is the place that is watched after a click, in pixels
 
@@ -44,6 +44,7 @@ class Sent:
     """Needs _watch(take, on): take(sample) gets every picture as it comes, and _still(sample): the picture as aim.Still."""
     cursor_embedded = False
     ECHOES = 0.04, 0.16      # a click shows within this time, in seconds: what takes longer is the program's work, not the way there and back
+    rested = REST            # _echo counts from the move, and what moves mostly shows the press, not the mouse over it
 
     def _echo(self, x, y, way=None):
         """The mouse goes to (x, y) now. How long until the picture changes there? Most programs show in their next picture that the

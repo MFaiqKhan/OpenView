@@ -5,6 +5,8 @@ Every number of tests and seconds comes from one computer (KDE Plasma 6.7 on Way
 
 ## Safety
 
+- **A browser window whose pictures always come very late** (about 0.2 s; seen once in Chrome while the graphics card was busy): clicks on fast
+  things land about 0.1 s behind them. OpenView learns the delay from its own clicks, but only up to 0.16 s. 3 of 12 missed there.
 - **Window titles.** The titles of all open windows that are not blacked out go to the model, not only the window in front.
 - **What the question before an order shows.** The total, if the page says "Total" with an amount next to it, the filled-in fields, the chosen
   options and the ticked boxes of that form. A product that only stands beside the form is not in it.

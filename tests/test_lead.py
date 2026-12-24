@@ -752,6 +752,28 @@ class LitTest(unittest.TestCase):
         self.assertEqual(went, [])                                   # known before the mouse goes there
         self.assertEqual(b._go(50, 60), (50, 60))
 
+    def test_the_pause_before_the_press_is_not_counted_twice(self):
+        """0.3.1 aimed 20 ms too far ahead: lag() holds the pause between move and press, and at the second aim that pause is over."""
+        from tandem.backends.base import REST, Backend
+        from tandem.backends.sent import Sent
+
+        class Seen(Sent, Backend):
+            def __init__(self):
+                self.lags = []
+            lag = lambda self: 0.1
+            cursor = lambda self: (0, 0)
+            move = lambda self, *a: None
+
+            def aim(self, x, y, lag=None, rest=REST):
+                self.lags.append(lag)
+                self._aimed = time.monotonic()
+                return x, y
+
+        b = Seen()
+        b.hurry = time.monotonic() + 1
+        b._go(5, 6)
+        self.assertEqual([round(v, 3) for v in b.lags], [0.1, round(0.1 - REST, 3)])
+
     def test_a_computer_that_needs_long_to_follow_it(self):
         """Half a second went by while its way was worked out. That was taken for a screen that stands still: it was not followed any further."""
         b = Live(strip, 240)

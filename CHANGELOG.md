@@ -1,5 +1,14 @@
 # Changelog
 
+## Right after 0.3.1 (24 December 2026)
+
+- **Clicks on things that move were aimed about 20 ms too far ahead** on Wayland and on the Mac. 0.3.1 aims a second time right before
+  the press, and counted the pause before the press again there. Found by repeating our own benchmark: 45 of 48 hit with 0.3.1, 48 of 48
+  before it. After the repair the
+  clicks are in the middle again (median 4 ms behind it, instead of 20 ms ahead). Two new seeds then gave 45 of 48 again, with all three
+  misses in one slow Chrome window (KNOWN_ISSUES.md).
+- New: [docs/BENCHMARKS.md](docs/BENCHMARKS.md), OpenView next to other open agents, its speed, and what has not been measured.
+
 ## 0.3.1 (24 December 2026)
 
 For Linux and Windows. The code for a Mac version is in the repository too, but it is not finished: no task with a model has run on a Mac yet.
