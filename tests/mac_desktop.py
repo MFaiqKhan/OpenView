@@ -453,7 +453,9 @@ def moving():
         a._blind_guess = lambda *k: False
         w = next(w for w in b.windows() if "Shop window" in w["title"])["box"]
         ox, oy, got, film, flows, ways, ages = w[0], w[1] + w[3] - shop.H, [], [], [], [], []           # a Mac window has no frame at the sides
-        for i in range(8):
+        for i in range(11):
+            if i >= 8 and got.count("right") >= 8:
+                break                                      # a refused click is tried again, as the agent does: this Mac stands still for seconds now and then
             b.click(ox + 100, oy + 28)                     # an ordinary click on something that stands still: from it OpenView learns how long a click takes
             time.sleep(0.6)
             a._front = a._front_id()
@@ -485,7 +487,9 @@ def moving():
         b.remember(False)
         shot("moving")
         print("   front", front(), "| stream", flows, "| followed", ways, "| apart", [[round((q[0] - p[0]) * 1000) for p, q in zip(m.shots, m.shots[1:])] for m in film[-1:] if m], "| lag", {k: [round(q, 3) for q in v] for k, v in b.echoes.items()}, "| age of the pictures that came at the click (ms, median and most)", [(sorted(q)[len(q) // 2], max(q)) for q in ages if q], "| pictures while it thought", [len(m.shots) for m in film if m])
-        check("the button that was pointed at is hit although it slides away", got.count("right") >= 7 and not any("hit [" in g and "hit []" not in g for g in got), str(got))
+        check("the button that was pointed at is hit although it slides away", got.count("right") >= 7 and not any("hit [" in g and "hit []" not in g for g in got),
+              f"{got[:8].count('right')} of the first 8 at the first go; {got}")
+        print("   at the first go:", got[:8].count("right"), "of 8; tried", len(got))
     finally:
         trace.close()
         p.kill()

@@ -229,11 +229,13 @@ class SaveDialog:
         elif k == "Return":
             self.extra += 1                  # it went into the text
 
-    end = False
+    end = named = False
+    drops = 0                                # letters of the name of the file that are lost
 
     def write_in(self, pids, t):
         if not self.sheet:
-            return False
+            self.name, self.named = t, True
+            return True
         self.typed, self.end = t, True
         return True
 
@@ -244,7 +246,8 @@ class SaveDialog:
                 return
             self.typed, self.at, self.swallows = t[self.swallows:], self.clock(), self.swallows if self.always else 0
         else:
-            self.name = t
+            self.name, self.drops = self.name + t if self.named else t[self.drops:], self.drops if self.always else 0
+            self.named = False
 
 
 @pytest.mark.parametrize("slow, tells, counts, swallows", [(0, True, True, 0), (0, True, True, 9), (0, True, False, 9), (4, True, True, 0), (4, False, True, 0), (4, True, False, 0), (4, False, False, 0)])
@@ -259,6 +262,34 @@ def test_the_save_dialog_saves_in_the_folder(monkeypatch, tmp_path, slow, tells,
     monkeypatch.setattr(hands.a11y, "write_in", d.write_in, raising=False)
     assert hands_class(hands)._save_panel(NS(b=d, stop_event=threading.Event()), str(path)) == ""
     assert path.exists() and not d.sheet and not d.open and not d.extra
+
+
+@pytest.mark.parametrize("always", [True, False])
+def test_the_first_letter_of_the_name_is_lost(monkeypatch, tmp_path, always):
+    """GitHub's Intel Mac: "list copy.txt" was saved as "ist copy.txt"."""
+    import threading
+    from types import SimpleNamespace as NS
+    from tandem import hands
+    path = tmp_path / "list copy.txt"
+    d = SaveDialog(path, 0, True, True, always=always)
+    d.drops = 1
+    monkeypatch.setattr(hands.a11y, "file_dialog", lambda *a, **k: {"title": "Save"} if d.open else None)
+    monkeypatch.setattr(hands.a11y, "typing_in", lambda pids: d.field(), raising=False)
+    monkeypatch.setattr(hands.a11y, "write_in", d.write_in, raising=False)
+    assert hands_class(hands)._save_panel(NS(b=d, stop_event=threading.Event()), str(path)) == ""
+    assert [p.name for p in tmp_path.iterdir()] == ["list copy.txt"] and not d.extra
+
+
+def test_what_windows_tells_is_asked_for():
+    """x.CurrentName without () is the question, not the answer: the choices of Edge's drop-downs were never read."""
+    import ast
+    from pathlib import Path
+    f = Path(__file__).resolve().parent.parent / "tandem/a11y_windows.py"
+    tree = ast.parse(f.read_text(encoding="utf-8"))
+    called = {id(c.func) for c in ast.walk(tree) if isinstance(c, ast.Call)}
+    for a in ast.walk(tree):
+        if isinstance(a, ast.Attribute) and a.attr.startswith(("Current", "Cached")):
+            assert id(a) in called, f"{a.attr} in line {a.lineno}"
 
 
 @pytest.mark.parametrize("counts", [True, False])

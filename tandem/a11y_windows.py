@@ -327,18 +327,24 @@ def _choices(n, limit: int = 300) -> list[Node]:
     return out
 
 
-def _popup_choices(n) -> list[str]:
-    """The items of an open drop-down list: below the box in the raw tree, or in a top window of the same program."""
+def _top_windows(pid: int) -> dict:
+    """The windows of a program that lie on the desktop itself, by their number."""
+    a = _auto()["a"]
+    return {w.CurrentNativeWindowHandle(): w for w in _list(a.GetRootElement().FindAll(2, a.CreateTrueCondition())) if w.CurrentProcessId() == pid}
+
+
+def _popup_choices(n, before) -> list[str]:
+    """The items of an open drop-down list: below the box in the raw tree, or in a window that came with it. before: the windows there were
+    already; a page has lists of its own."""
     try:
         a = _auto()["a"]
         items = a.CreatePropertyCondition(30003, 50007)          # ControlType = ListItem, in every view
-        pid = n.el.CurrentProcessId
-        places = [n.el] + [w for w in _list(a.GetRootElement().FindAll(2, a.CreateTrueCondition())) if w.CurrentProcessId == pid]
+        places = [n.el] + [w for h, w in _top_windows(n.el.CurrentProcessId()).items() if h not in before]
     except (AttributeError, comtypes.COMError, OSError, ValueError):
         return []
     for place in places:
         try:
-            names = [(x.CurrentName or "").strip()[:100] for x in _list(place.FindAll(4, items))]   # 4 = everything below
+            names = [(x.CurrentName() or "").strip()[:100] for x in _list(place.FindAll(4, items))]   # 4 = everything below
         except (comtypes.COMError, OSError, ValueError):
             continue
         if any(names):
@@ -359,12 +365,13 @@ def options(el: Element) -> tuple[list[str], str]:
         ex = n.pattern("expand")
         if ex is not None:
             try:
+                before = set(_top_windows(n.el.CurrentProcessId()))
                 ex.Expand()
                 for _ in range(10):
                     time.sleep(0.05)
                     items = [c.text(uia.NAME).strip()[:100] for c in _choices(Node(n.el, False))]
                     if not any(items):
-                        items = _popup_choices(n)       # Chromium draws the open list in a window of its own
+                        items = _popup_choices(n, before)       # Chromium draws the open list in a window of its own
                     if any(items):
                         break
             except (comtypes.COMError, OSError):
@@ -389,7 +396,7 @@ def focus(el: Element) -> bool:
 def has_focus(el: Element) -> bool | None:
     """Does the keyboard write into this element? None: it cannot be told."""
     try:
-        return bool(el.acc.el.CurrentHasKeyboardFocus)
+        return bool(el.acc.el.CurrentHasKeyboardFocus())
     except (AttributeError, comtypes.COMError, OSError):
         return None
 

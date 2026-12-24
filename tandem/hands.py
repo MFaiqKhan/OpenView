@@ -985,25 +985,29 @@ class Hands:
             if wait(panel, 5) is None:
                 return "error: the Save dialog did not open. Look at the screen"
         time.sleep(0.3)
-        self.b.key("ctrl+a")
-        self.b.type_text(os.path.basename(path))
+        field = lambda: (a11y.typing_in(self.b.scope_pids()) or "").rstrip("/")  # noqa: E731
+
+        def fill(text):
+            """False: only a part of it got there. The first letters can get lost, again and again: then it is put there in one piece, and only
+            the last letter is typed, for the dialog to notice."""
+            for turn in range(4):
+                if turn % 2 and a11y.write_in(self.b.scope_pids(), text[:-1]):
+                    self.b.type_text(text[-1])
+                else:
+                    self.b.key("ctrl+a")
+                    self.b.type_text(text)
+                wait(lambda: field() == text, 2)        # a slow Mac is still writing it down
+                if not (now := field()) or now == text or now not in text:
+                    return True
+            return False
+        if not fill(os.path.basename(path)):
+            return "error: the Save dialog did not take the whole name of the file. Look at the screen"
         n, folder = len(self.b.focus_boxes()), os.path.dirname(path)
         self.b.key("cmd+shift+g")
         # this sheet is a window of its own. Which field gets the keys is no sign of it: macOS may go on naming the one below, with the name of the file
         sheet = wait(lambda: len(self.b.focus_boxes()) > n, 3)
         time.sleep(0.3)
-        field = lambda: (a11y.typing_in(self.b.scope_pids()) or "").rstrip("/")  # noqa: E731
-        for turn in range(4):
-            # the first letters can get lost again and again: then it is put there in one piece, and only the last letter is typed, for the sheet to notice
-            if turn % 2 and a11y.write_in(self.b.scope_pids(), folder[:-1]):
-                self.b.type_text(folder[-1])
-            else:
-                self.b.key("ctrl+a")
-                self.b.type_text(folder)
-            wait(lambda: field() == folder, 2)          # a slow Mac is still writing it down
-            if not (now := field()) or now == folder or now not in folder:
-                break                                   # a part of it only: the sheet was not ready for the first letters
-        else:
+        if not fill(folder):
             return "error: the Save dialog did not take the whole name of the folder. Look at the screen"
         time.sleep(0.4)
         gone = (lambda: len(self.b.focus_boxes()) <= n) if sheet else \
