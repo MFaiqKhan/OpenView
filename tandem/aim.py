@@ -299,10 +299,11 @@ def _is_it(found, was: Still, now: Still, x: float, y: float, screen) -> bool:
 
 def _ahead(b, film, was: Still, x: float, y: float, screen, path: list, stop=None, now: Still | None = None, limit: float = 1.0) -> follow.Found | None:
     """It keeps moving: follow it in full size from here on, and say where it will be when the button is pressed."""
+    sx, sy = was.size[0] / screen[0], was.size[1] / screen[1]
+    was.twins(x * sx, y * sy)            # what takes long and needs only the old picture comes first: the new one is out of date soon
     now = now or b.still(True)
     if now is None or now.size != was.size:
         return None
-    sx, sy = now.size[0] / screen[0], now.size[1] / screen[1]
     u, v, speed, _ = lead.way(path, now.ts) if len(path) > 1 else (*path[-1][1:], 0.0, 0.0)
     found = lead.same(was, now, x * sx, y * sy, u, v, 6 + min(14, round(0.02 * speed)))
     if found is None or not _is_it(found, was, now, x, y, screen):
@@ -349,10 +350,11 @@ def check(b, was: Still, x: float, y: float, before: Still | None = None, again:
     screen, t0, spots, places, more = b.screen_size(), time.time(), [], [], AGAIN
     with b.film() as film:
         while True:                      # is it on its way? Then there is no need to wait for it, nor to tell it from its lookalikes
+            asked = time.monotonic()     # following it can take longer than HALT on a slow computer: that is not the screen standing still
             path = _followed(b, was, x, y, screen)
-            if len(path) < 3 or lead.way(path, path[-1][0])[2] <= lead.STILL or (time.monotonic() - path[-1][0] > lead.HALT and film.alive()):
+            if len(path) < 3 or lead.way(path, path[-1][0])[2] <= lead.STILL or (asked - path[-1][0] > lead.HALT and film.alive()):
                 break                    # (or it came to rest long ago: a screen that stands still sends no more pictures)
-            if go := _ahead(b, film, was, x, y, screen, path, stop, limit=max(0.2, HUNT - (time.time() - t0))):
+            if go := _ahead(b, film, was, x, y, screen, path, stop, limit=max(0.35, HUNT - (time.time() - t0))):
                 return go
             if time.time() - t0 > HUNT or (stop is not None and stop.is_set()):
                 break

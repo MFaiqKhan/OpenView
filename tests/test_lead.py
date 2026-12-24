@@ -738,6 +738,24 @@ class LitTest(unittest.TestCase):
                 self.assertEqual((len(went), went[-1]), (2, (7, 8)))
             self.assertFalse(b.hurry)
 
+    def test_a_computer_that_needs_long_to_follow_it(self):
+        """Half a second went by while its way was worked out. That was taken for a screen that stands still: it was not followed any further."""
+        b = Live(strip, 240)
+        was = b.still()
+        x, y = strip(240, was.ts - b.t0)[1](2)
+        b.thinks(1.0)
+        real, n = aim._followed, []
+
+        def slow(*a):
+            path = real(*a)
+            n.append(1)
+            if len(n) == 1:
+                time.sleep(0.45)
+            return path
+        with mock.patch.object(aim, "_followed", slow):
+            f = aim.check(b, was, x, y)
+        self.assertEqual((f.say, len(n)), ("moves", 1), f)
+
     def test_a_fresh_picture_leaves_more_time(self):
         b = Live(strip, 240)
         was = b.still()
