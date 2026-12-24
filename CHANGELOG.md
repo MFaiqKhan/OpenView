@@ -7,6 +7,8 @@
   before it. After the repair the
   clicks are in the middle again (median 4 ms behind it, instead of 20 ms ahead). Two new seeds then gave 45 of 48 again, with all three
   misses in one slow Chrome window (KNOWN_ISSUES.md).
+- Writing into a web editor such as X's post box: OpenView waits until the letters have arrived, and no longer types a right text again because
+  the page reports an empty line as two.
 - New: [docs/BENCHMARKS.md](docs/BENCHMARKS.md), OpenView next to other open agents, its speed, and what has not been measured.
 
 ## 0.3.1 (24 December 2026)

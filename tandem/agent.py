@@ -225,6 +225,24 @@ def truthful_summary(summary: str, changes: list[dict]) -> str:
     return f"Done. Files {facts}." + (f" {rest[0].upper() + rest[1:]}" if rest else "")
 
 
+def _lines(text: str) -> list[str]:
+    """The lines of a text without the empty ones: a web editor (X's post box) reports one empty line as two."""
+    return [x.strip() for x in text.replace("\u00a0", " ").split("\n") if x.strip()]
+
+
+def _settled(read, text: str, most: float = 2.5) -> str:
+    """What a web editor holds once it has taken in the typed letters: it can lag seconds behind the keys."""
+    want, end = _lines(text), time.monotonic() + most
+    time.sleep(0.15)
+    now, still = read(), 0
+    while _lines(now) != want and still < 5 and time.monotonic() < end:
+        time.sleep(0.12)
+        new = read()
+        still = still + 1 if new == now else 0
+        now = new
+    return now
+
+
 OLD_TERMINAL = "[all of this was in the terminal before your task began: none of it is a result of your task]\n"
 
 
@@ -2003,9 +2021,8 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                 if "content unknown" in el.states:
                     return f"typed {text[:80]!r} into {el.name!r}. This program does not say what is in its fields: go on, do not type it again"
             if el is not None and "rich text" in el.states:
-                time.sleep(0.15)
-                now = (a11y.read_value(el) or "").strip()
-                if act.get("replace") and now and now != text.strip():
+                now = _settled(lambda: (a11y.read_value(el) or "").strip(), text)
+                if act.get("replace") and now and _lines(now) != _lines(text):
                     return f"typed, but the box does not hold only the new text; it now holds {now[:300]!r}. Empty it (type \"\" with its id), then type again"
                 return f"typed; the box now holds {now[:200]!r}"
             if field is not None:

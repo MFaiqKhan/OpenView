@@ -4,7 +4,7 @@ What OpenView 0.3.1 can do, how fast it is, where others are better, and how to 
 
 ## 1. Desktop tasks: OSWorld-Verified
 
-The [MiniSkydive paper](https://arxiv.org/abs/2612.35593) (Table 3) ran four open agents on all 360 tasks with DeepSeek V4.1 Flash. We ran OpenView with the free version of the same model on the 251 tasks that need no internet. To put both on one scale, the 109 tasks we did not run count as **zero** here.
+The [MiniSkydive paper](https://arxiv.org/abs/2612.35593) (Table 3) ran four open agents on all 360 tasks with DeepSeek V4.1 Flash. We ran OpenView with the free version of the same model on the 251 tasks that need no internet. To put both on one scale, the 109 tasks we did not run count as **zero** here. About 84 of them need the live internet (most are Chrome or several-program tasks), and our test desktop has none. The other 25 or so are tasks that cannot be done, where the right answer is to say so; the ready-made containers we used cannot grade those.
 
 | Agent, DeepSeek V4.1 Flash | average score of 360 | fully right |
 |---|---|---|
