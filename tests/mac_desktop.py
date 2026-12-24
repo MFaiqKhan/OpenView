@@ -377,7 +377,7 @@ def web():
 def moving():
     """Cards that slide by, all with the same button. The model points at one and thinks for a second: that one is hit, wherever it is by then."""
     import shopwindow as shop
-    from tandem import awake
+    from tandem import aim, awake
     keep = awake.exact_timers()       # as during a task
     log, speed = BASE / "shop.txt", 120.0
     p = subprocess.Popen([sys.executable, shop.__file__, str(log), str(speed)])
@@ -388,19 +388,23 @@ def moving():
         t0, a, W, H = float(log.read_text().split()[0]), agent("buy the right one"), *b.screen_size()
         a._blind_guess = lambda *k: False
         w = next(w for w in b.windows() if "Shop window" in w["title"])["box"]
-        ox, oy, got, film = w[0], w[1] + w[3] - shop.H, [], []; flows = []           # a Mac window has no frame at the sides
+        ox, oy, got, film, flows, ways = w[0], w[1] + w[3] - shop.H, [], [], [], []           # a Mac window has no frame at the sides
         for i in range(8):
             b.click(ox + 100, oy + 28)                     # an ordinary click on something that stands still: from it OpenView learns how long a click takes
             time.sleep(0.6)
+            a._front = a._front_id()
+            b.remember()                                   # the film first, then the picture, as the agent does it
+            until(lambda: b._live() or b.flow_error, 2)
             b.frame()
-            a._front, a._still = a._front_id(), a._take_still()
-            b.remember()
+            a._still = a._take_still()
             film.append(b.memory)
-            flows.append(b._live() or b.flow_error)
-            t = time.time() - t0
+            flows.append((b._live() or b.flow_error, round(time.monotonic() - a._still.taken, 2)))      # and how long the questions about the windows took
+            t = time.time() - (time.monotonic() - a._still.ts) - t0      # where it was in that picture
             k = next(k for k in range(3 * i, 3 * i + 10) if 80 < shop.button(k % 10, t, speed)[0] < shop.W - 130 - 1.8 * speed)
             left, u, r, d = shop.button(k % 10, t, speed)
             time.sleep(1.0)
+            path = aim._followed(b, a._still, ox + (left + r) / 2, oy + (u + d) / 2, (W, H))
+            ways.append((len(path), path.cut, path and round(path[-1][1] - path[0][1])))
             before = len(log.read_text().split())
             try:
                 said = a.execute({"action": "click", "thought": "", "x": (ox + (left + r) / 2) / W * 1000, "y": (oy + (u + d) / 2) / H * 1000})
@@ -411,7 +415,7 @@ def moving():
             got.append("right" if new == [shop.NAMES[k % 10]] else f"{shop.NAMES[k % 10]}: hit {new}, {said[:120]}")
         b.remember(False)
         shot("moving")
-        print("   front", front(), "| stream", flows, "| apart", [[round((q[0] - p[0]) * 1000) for p, q in zip(m.shots, m.shots[1:])] for m in film[-1:] if m], "| lag", {k: [round(q, 3) for q in v] for k, v in b.echoes.items()}, "| pictures while it thought", [len(m.shots) for m in film if m])
+        print("   front", front(), "| stream", flows, "| followed", ways, "| apart", [[round((q[0] - p[0]) * 1000) for p, q in zip(m.shots, m.shots[1:])] for m in film[-1:] if m], "| lag", {k: [round(q, 3) for q in v] for k, v in b.echoes.items()}, "| pictures while it thought", [len(m.shots) for m in film if m])
         check("the button that was pointed at is hit although it slides away", got.count("right") >= 7 and not any("hit [" in g and "hit []" not in g for g in got), str(got))
     finally:
         p.kill()
