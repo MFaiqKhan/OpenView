@@ -140,6 +140,7 @@ try:
         a._front, a._still = a._front_id(), a._take_still()
         a._remember()
         change_page(change, wait)
+        came = not np.array_equal(b.still(True).pixels, a._still.pixels)      # once in seven runs a new label was clicked as if it were the old one: had its picture come at all?
         t0 = time.time()
         try:
             r = a.execute({"action": "click", "thought": "", "x": (x - 20) / W * 1000, "y": y / H * 1000})
@@ -150,7 +151,7 @@ try:
             now = b.still(True)
             np.savez_compressed(f"{out}/{browser}-{len(ok)}.npz", was=a._still.pixels, now=now.pixels, p=[x - 20, y], tip=a._still.tip, box=a._still.box)
         time.sleep(0.5)
-        return r, list(said), f"{t:.2f} s"
+        return r, list(said), f"{t:.2f} s", "" if came or not change else "the picture of the change had NOT come before the click"
 
     a._blind_guess = lambda *k: False       # a model that sees the picture
     for browser in BROWSERS:

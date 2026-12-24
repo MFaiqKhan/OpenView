@@ -38,6 +38,9 @@ Every number of tests and seconds comes from one computer (KDE Plasma 6.7 on Way
   that show people" fails (OSWorld task 76).
 - **"It is not there" is not a usable answer yet** from the model that finds things by look: asked about 54 things that were missing, it noticed
   42, but it also denied 65 of 108 that were there.
+- **Seen once, not explained** (24 December 2026, hidden test desktop, Chrome): a button's label had changed half a second before a click by
+  position, and OpenView clicked it as if it were the old one. Most likely the new picture had not reached it yet. Seven later runs of the
+  same test refused it, as they should. The test now says whether the picture had come.
 
 ## Files, pages and undo
 

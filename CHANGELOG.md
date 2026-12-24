@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **In some lists that were scrolling, every click by position was refused** ("what is in one line with it is something else now"). The soft
+  corner of a button was read as a word, and a word that could not be found again. Tested on X11 in Firefox and Chrome, and with a test of
+  its own for all systems.
+- Windows and X11: how long a click takes to show was measured up to one picture too long, so a click on something that moves was aimed a
+  few pixels too far ahead.
+- Something that moves is aimed at a second time right before the click, from the newest picture.
 - A new file with a bare name ("plan.txt") was looked up in the folder OpenView was started from, not in your home folder. A file of
   that name at home could then be overwritten without the question. Now the home folder counts.
 - With a home folder behind a link, OpenView asked again before it changed a copy that it had just made itself.

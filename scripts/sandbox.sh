@@ -10,7 +10,7 @@ case "$XDG_RUNTIME_DIR" in /run/user/*) echo "refusing host runtime dir"; exit 1
 unset DISPLAY WAYLAND_DISPLAY
 kwin_wayland --virtual --no-lockscreen --socket tbx-$DISP --width 1280 --height 800 >$B/kwin.log 2>&1 &
 for i in $(seq 1 50); do [ -S $XDG_RUNTIME_DIR/tbx-$DISP ] && break; sleep 0.1; done
-WAYLAND_DISPLAY=tbx-$DISP Xwayland :$DISP -geometry 1280x800 -noreset >$B/xw.log 2>&1 &
+WAYLAND_DISPLAY=tbx-$DISP Xwayland :$DISP -shm -geometry 1280x800 -noreset >$B/xw.log 2>&1 &
 for i in $(seq 1 50); do [ -S /tmp/.X11-unix/X$DISP ] && break; sleep 0.1; done
 # what the bus starts by itself (the desktop portal, the key store) must know the screen, or it quits with an error, again and again
 dbus-update-activation-environment DISPLAY=:$DISP XDG_SESSION_TYPE=x11 XDG_RUNTIME_DIR HOME XDG_DATA_HOME XDG_CONFIG_HOME XDG_CACHE_HOME 2>/dev/null

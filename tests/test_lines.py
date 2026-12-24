@@ -241,6 +241,18 @@ class LinesTest(unittest.TestCase):
         self.assertTrue(lines.dimmed(a, b))
         self.assertFalse(lines.dimmed(a, table([("Order #4713", "Paid", "Cancel"), *ORDERS], stripes=True)))
 
+    def test_the_soft_corner_of_a_button_has_no_say(self):
+        """Two pixels beside the button in every line: too few to be a word, too many to be nothing. They were not found even where they were, and
+        every click in a list that scrolls was refused: "what is in one line with it is something else now"."""
+        def corners(d, im):
+            for i in range(17):
+                for y in (12, 20):
+                    d.point((948, TOP + 36 * i + y), (185, 185, 185))
+        a, b = table(ORDERS, beside=corners), table(ORDERS[3:], beside=corners)
+        for i in (4, 7, 10):
+            says = [lines.another(a, b, END, middle(i), middle(i - 3) + 36 * n) for n in (0, -1, 1)]
+            self.assertEqual(says, [False, True, True], i)
+
     def test_random_lists(self):
         """Never another line than the one that was meant."""
         r = random.Random(7)

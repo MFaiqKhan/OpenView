@@ -104,6 +104,7 @@ class Polled(Backend):
         t0 = since or time.monotonic()
 
         def watch():
+            before = t0
             while (t := time.monotonic()) < t0 + ECHOES[1]:
                 try:
                     new = way.other(Still(lambda: None, ts=t, size=(W, H), some=lambda *q: self.snap(q))) if way else \
@@ -113,7 +114,9 @@ class Polled(Backend):
                 if new is None or (new and way and t < t0 + ECHOES[0]):
                     return
                 if new and t > t0 + ECHOES[0]:
-                    self.echoes.setdefault(app, deque(maxlen=5)).append(t - t0)
+                    # it came between two pictures, and here one takes 40 ms: counted to the second one, every aim is too far ahead
+                    self.echoes.setdefault(app, deque(maxlen=5)).append((before + t) / 2 - t0)
                     return
+                before = t
                 time.sleep(0.003)
         threading.Thread(target=watch, daemon=True).start()

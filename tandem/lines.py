@@ -221,7 +221,8 @@ class Line:
             c = self.cells(l, r)
             self.words.append(_Word(max(0, l - x, x - r), about(self.places(self.b, l - e, r + e, ask)), about(self.places(self.a, l - e, r + e, about(self.then))),
                                     about(self.beside(c, True, ask)), about(self.beside(c, False, ask)), c, says(self.pa[self.top:self.top + self.h, c], k)))
-        self.words.sort(key=lambda w: w.far)
+        # the soft corner of a button: two pixels, too few to be something and too many to be nothing. What is not found even where it was says nothing
+        self.words = sorted((w for w in self.words if w.then[self.top]), key=lambda w: w.far)
         others, beside = self.lines(), set()
         for w in self.words:
             q = self.rows(w.cells)
