@@ -960,6 +960,12 @@ class Hands:
             return 'use save_as with the new file name, so that the original stays as it is'
         return "key ctrl+s saves it" if self._open_file() else "use save_as with the full path"
 
+    def _keys_arrive(self, most: float = 3.0):
+        """The keys for the address bar were pressed. A slow Mac takes a moment to go there, and the first letters typed before that are lost."""
+        t = time.time()
+        while osp.MAC and a11y.typing_in(self.b.scope_pids()) is None and time.time() - t < most and not self.stop_event.is_set():
+            time.sleep(0.05)
+
     def _save_panel(self, path: str) -> str:
         """The Mac's Save dialog: the folder goes into "Go to Folder", the name into the field that has the keys at first. "" when it was sent off."""
         def wait(done, seconds):

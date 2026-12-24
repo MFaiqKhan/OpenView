@@ -126,20 +126,53 @@ class Backend:
         e = self.echoes and self.echoes.get((self.active_window() or {}).get("cls") or "")
         return float(median(e)) if e else LEAD
 
-    def aim(self, x, y) -> tuple:
+    def aim(self, x, y, lag: float | None = None, rest: float = REST) -> tuple:
         """Right before the mouse goes to (x, y). What moves has gone a bit further since that was worked out: a slow disk under the
-        log is enough to be late. Too late already: then the mouse stays where it is, for a button under it looks different, and the
-        next try would take it for another one."""
-        lag = self.lag() if self.hurry else 0.0         # first: it asks which window is in front, and that takes time, too
-        self._on_time(self.hurry and self.hurry - REST)
+        log is enough to be late. Too late already: then the mouse stays where it is."""
+        if not self.hurry:
+            return x, y
+        lag = self.lag() if lag is None else lag        # first: it asks which window is in front, and that takes time, too
+        if self.way and (p := self.newest()) is not None and self.way.seen(p):
+            from ..aim import ONTIME
+            from ..lead import LATE
+            self.hurry = max(self.hurry, p.ts + LATE + ONTIME)
+        self._on_time(self.hurry - rest)
         self._aimed = time.monotonic()
-        return self.hurry and self.way and self.way.at(self._aimed + lag) or (x, y)
+        return self.way and self.way.at(self._aimed + lag) or (x, y)
+
+    def newest(self):
+        """The last picture that came by itself, if there is one at once and for nothing."""
+        return None
+
+    def _go(self, x, y, steps: int = 1, duration: float = 0.0) -> tuple:
+        """The mouse to where a click is made next. Something that moves is aimed at twice: the program has to notice the mouse first, and
+        on a slow computer that takes a while. Too late: the mouse goes back, for a button under it looks different, and the next try
+        would take it for another one."""
+        by, back = self.hurry, self.cursor()
+        lag = self.lag() if by else None
+        at = self.aim(x, y, lag)
+        by = self.hurry
+        self.move(*at, steps, duration)
+        time.sleep(REST)
+        if by:
+            self.hurry = by
+            try:
+                at = self.aim(*at, lag, 0.0)
+                self.move(*at)
+                self._on_time(by, aimed=True)
+            except Late:
+                if back:
+                    self.move(*back)
+                raise
+            finally:
+                self.hurry = 0.0
+        return at
 
     def _on_time(self, by: float, aimed: bool = False):
-        """by: a click on something that moves is made by then, or not at all. aimed: the mouse is there, and the press comes next."""
+        """by: a click on something that moves is made by then, or not at all. aimed: the press comes next, and only the last aim counts."""
         from ..aim import ONTIME
         now = time.monotonic()
-        if by and (now > by or (aimed and now > self._aimed + ONTIME)):
+        if by and now > (self._aimed + ONTIME if aimed else by):
             raise Late("NOT clicked: it moves, and this computer was too slow to hit it just now. Try again")
 
     def remember(self, on: bool = True):

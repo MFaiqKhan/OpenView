@@ -412,9 +412,7 @@ class X11Desktop(Polled):
     def click(self, x, y, button="left", count=1, steps=1, duration=0.0, add=False):
         by = self.hurry
         self._echo(x, y, self.way if by else None)
-        self.move(*self.aim(x, y), steps, duration)
-        time.sleep(0.02)
-        self._on_time(by, aimed=True)
+        self._go(x, y, steps, duration)
         if add:
             self._press(self._code("Control_L")[0], True)
         for _ in range(count):

@@ -377,6 +377,7 @@ def web():
     check("the form arrives as filled in", until(lambda: next((s for s in sent if s.startswith("/send")), None), 5) == "/send?n=Ana+M%C3%BCller&p=abc&s=Large&c=on", str(sent[-2:]))
     check("the new page is read", until(lambda: find("Thank you"), 6) is not None, front())
     b.key("ctrl+l")
+    until(lambda: (find("Address and search bar", "entry") or els[0]).states >= {"focused"}, 5)       # a slow Mac loses what is typed before
     b.type_text(f"127.0.0.1:{srv.server_port}/\n")
     there = until(lambda: "Order form" in front(), 12)
     shot("address")

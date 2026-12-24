@@ -276,6 +276,9 @@ class MacDesktop(Sent, Polled):
             self.flow.close()
             self.flow = None
 
+    def newest(self):
+        return self.flow.newest if self._live() else None
+
     def look(self):
         if self._live():
             f, what = self.flow, self._what()
@@ -555,10 +558,7 @@ class MacDesktop(Sent, Polled):
         by, t0, live = self.hurry, time.monotonic(), self._live()
         if live or not by:
             self._echo(x, y, self.way if by else None)
-        at = self.aim(x, y)
-        self.move(*at, steps, duration)
-        time.sleep(0.02)
-        self._on_time(by, aimed=True)
+        at = self._go(x, y, steps, duration)
         for n in range(1, count + 1):
             self.button(button, True, n, FLAGS["cmd"] if add else 0, at)
             self.button(button, False, n, FLAGS["cmd"] if add else 0, at)

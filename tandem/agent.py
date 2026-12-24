@@ -1904,6 +1904,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                         if self._last_key.lower().replace(" ", "") not in ("ctrl+l", "alt+d", "f6"):
                             self.b.key("ctrl+l")
                             time.sleep(0.12)
+                            self._keys_arrive()
                     elif fields:
                         return "NOT typed: no text field is selected. Give the id of the field to type into"
                     else:

@@ -308,9 +308,7 @@ class WindowsDesktop(Polled):
         by, t0 = self.hurry, time.monotonic()
         if not by:
             self._echo(x, y)
-        self.move(*self.aim(x, y), steps, duration)
-        time.sleep(0.02)
-        self._on_time(by, aimed=True)
+        self._go(x, y, steps, duration)
         if add:
             self._key(VK["ctrl"], True)
         for _ in range(count):

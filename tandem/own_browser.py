@@ -267,6 +267,7 @@ class OwnBrowser:
             return "NOT done: a different window came to the front. Look at the screen again"
         self.b.key("ctrl+l" if here else "ctrl+t")
         time.sleep(0.3 if here else 0.6)
+        self._keys_arrive()
         if not url:                  # the page that was open is the user's own business; its tab is still there
             own.add(wid)
             return self._own_result(f"the user's own {name} is in front with a new empty tab; the tabs that were open are still there")

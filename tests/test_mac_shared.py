@@ -1,4 +1,5 @@
 """The parts of the Mac version that need no Mac."""
+import os
 import plistlib
 import sys
 
@@ -219,7 +220,7 @@ class SaveDialog:
         if k == "cmd+shift+g":
             self.sheet = True
         elif k == "Return" and self.sheet:
-            if self.typed.startswith("/") and self.clock() - self.at > self.slow:
+            if os.path.isabs(self.typed) and self.clock() - self.at > self.slow:
                 self.sheet, self.folder = False, self.typed
         elif k == "Return" and self.open:
             self.open = False

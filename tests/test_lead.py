@@ -711,6 +711,33 @@ class LitTest(unittest.TestCase):
         with self.assertRaises(Late):                           # too late: known before the mouse goes there
             b.aim(5, 6)
 
+    def test_a_program_that_is_slow_to_take_the_mouse(self):
+        """The mouse needs 80 ms to get there. It is aimed at once more then, from the newest picture; and if that is not to be had, the
+        mouse goes back: a button under it is dark, and the next try would take it for another one."""
+        from tandem.backends.base import Late
+        for pictures in True, False:
+            b, t0, went = FakeBackend(), time.monotonic() - 0.5, []
+            b.way, b.cursor = self.followed(strip, 480, 2, t0), lambda: (7, 8)
+
+            def move(x, y, *k):
+                b.glide_for(1, 0.0)
+                went.append((x, y))
+                if len(went) == 1:
+                    time.sleep(0.08)
+            b.move = move
+            if pictures:
+                b.newest = lambda: aim.Still(strip(480, time.monotonic() - t0)[0], ts=time.monotonic())
+            b.hurry = time.monotonic() + (0.08 if not pictures else 0.03)
+            if pictures:
+                at, now = b._go(5, 6), time.monotonic()
+                self.assertLess(math.dist(at, strip(480, now + lead.LEAD - t0)[1](2)), 12)
+                self.assertEqual(went[-1], at)
+            else:
+                with self.assertRaises(Late):
+                    b._go(5, 6)
+                self.assertEqual((len(went), went[-1]), (2, (7, 8)))
+            self.assertFalse(b.hurry)
+
     def test_a_fresh_picture_leaves_more_time(self):
         b = Live(strip, 240)
         was = b.still()

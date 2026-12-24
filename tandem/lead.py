@@ -530,6 +530,20 @@ class Way:
         go = ahead(self.track, t)
         return go and (go[0] / self.scale[0], go[1] / self.scale[1])
 
+    def seen(self, p) -> bool:
+        """Look for it in the picture p, right where it should be: from there it is aimed at more exactly."""
+        if p.ts <= self.track[-1][0] or (at := ahead(self.track, p.ts)) is None:
+            return False
+        (W, H), (ox, oy), (w, h) = p.size, self.off, (self.piece.w + 2 * JUMP, self.piece.h + 2 * JUMP)
+        l, t = round(at[0] - ox) - JUMP, round(at[1] - oy) - JUMP
+        if l < 0 or t < 0 or l + w > W or t + h > H:
+            return False
+        how, x, y = self.piece.find(p.part(l, t, w, h), (at[0] - ox - l, at[1] - oy - t))
+        if how < HOLD or min(x, y) < 0.5 or x > 2 * JUMP - 0.5 or y > 2 * JUMP - 0.5:
+            return False
+        self.track.append((p.ts, l + x + ox, t + y + oy))
+        return True
+
     def other(self, p) -> bool | None:
         """Is it lighter or darker in the picture p than the first time this was asked? None: it is not where it should be."""
         at, (W, H), (ox, oy) = ahead(self.track, p.ts), p.size, self.off

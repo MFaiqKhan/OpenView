@@ -830,9 +830,7 @@ class WaylandDesktop(Sent, Backend):
     def click(self, x, y, button="left", count=1, steps=1, duration=0.0, add=False):
         by = self.hurry
         self._echo(x, y, self.way if by else None)
-        self.move(*self.aim(x, y), steps, duration)
-        time.sleep(0.02)
-        self._on_time(by, aimed=True)
+        self._go(x, y, steps, duration)
         if add:
             self.keycode(KEYCODES["ctrl"], True)
         for _ in range(count):
