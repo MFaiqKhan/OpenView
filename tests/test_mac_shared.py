@@ -169,3 +169,63 @@ def test_a_drop_down_is_chosen_from_its_menu(monkeypatch, off, at, want, typed):
     pick = next(c for c in vars(hands).values() if hasattr(c, "_choose_from_menu"))._choose_from_menu
     said = pick(me, NS(name="Size", app="chrome"), m.names, at, m.names.index(want))
     assert said.startswith(f"chose {want!r}") and not m.open and bool(m.typed) == typed
+
+
+def test_a_drop_down_told_late_is_not_opened_again(monkeypatch):
+    """A slow Mac: the page told the new choice only after seconds, the second click opened the list again, and it stayed open."""
+    import threading
+    import time
+    from types import SimpleNamespace as NS
+    from tandem import hands
+    m, clicks, since = Menu(), [], []
+    me = NS(b=m, stop_event=threading.Event(), _click_el=lambda el: (clicks.append(1), m.click()))
+
+    def options(el):
+        if m.now and not since:
+            since.append(time.time())
+        return m.names, m.names[m.now if since and time.time() - since[0] > 2.5 else 0]
+    monkeypatch.setattr(hands.a11y, "options", options)
+    pick = next(c for c in vars(hands).values() if hasattr(c, "_choose_from_menu"))._choose_from_menu
+    assert pick(me, NS(name="Size", app="chrome"), m.names, 0, 2).startswith("chose 'Large'")
+    assert len(clicks) == 1 and not m.open
+
+
+class SaveDialog:
+    """The Mac's Save dialog on a slow machine: what is typed shows up late, and Return takes what the field holds by then."""
+    def __init__(self, late):
+        import time
+        self.clock, self.late, self.sheet, self.name, self.path, self.saved = time.time, late, False, "Untitled", [], None
+
+    def scope_pids(self):
+        return {1}
+
+    def field(self):
+        return "".join(c for t, c in self.path if self.clock() - t > self.late) if self.sheet else self.name
+
+    def key(self, k):
+        if k == "cmd+shift+g":
+            self.sheet = True
+        elif k == "Return" and self.sheet:
+            if self.field() == "/tmp":
+                self.sheet = False
+        elif k == "Return":
+            self.saved = self.name
+
+    def type_text(self, t):
+        if self.sheet:
+            self.path = [(self.clock() + i * 0.1, c) for i, c in enumerate(t)]
+        else:
+            self.name = t
+
+
+@pytest.mark.parametrize("late", [0, 0.7])
+def test_the_save_dialog_waits_until_the_folder_is_typed(monkeypatch, late):
+    import threading
+    from types import SimpleNamespace as NS
+    from tandem import hands
+    d = SaveDialog(late)
+    monkeypatch.setattr(hands.a11y, "file_dialog", lambda *a, **k: {"title": "Save"})
+    monkeypatch.setattr(hands.a11y, "typing_in", lambda pids: d.field(), raising=False)
+    save = next(c for c in vars(hands).values() if hasattr(c, "_save_panel"))._save_panel
+    assert save(NS(b=d, stop_event=threading.Event()), "/tmp/no such list copy.txt") == ""
+    assert d.saved == "no such list copy.txt" and not d.sheet

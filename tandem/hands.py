@@ -578,7 +578,10 @@ class Hands:
                     return True
                 time.sleep(0.05)
             return False
+        shows = lambda: a11y.options(el)[1] == opts[i]  # noqa: E731
         for by_name in (at < 0, True):
+            if shows():                                 # a slow Mac told it late: a second click would only open the list again
+                break
             self._click_el(el)
             if not wait(self.b.menu_open, 3):
                 continue
@@ -590,12 +593,15 @@ class Hands:
                     self.b.key("Down" if at < i else "Up")
             time.sleep(0.15)
             self.b.key("Return")
-            if wait(lambda: a11y.options(el)[1] == opts[i], 2):
-                self._last_app = el.app
-                return f"chose {opts[i]!r} in {el.name!r}"
-            if self.b.menu_open():
-                self.b.key("Escape")                 # nothing is left open over the page
-                wait(lambda: not self.b.menu_open(), 1)
+            done = wait(shows, 4)
+            if not wait(lambda: not self.b.menu_open(), 2):
+                self.b.key("Escape")                 # nothing is left open over the page: the next click would only close it
+                wait(lambda: not self.b.menu_open(), 2)
+            if done:
+                break
+        if shows():
+            self._last_app = el.app
+            return f"chose {opts[i]!r} in {el.name!r}"
         return f"error: {el.name!r} still shows {a11y.options(el)[1]!r}, not {opts[i]!r}"
 
     def _from_drawn_list(self, el, want: str) -> bool:
@@ -963,9 +969,12 @@ class Hands:
         self.b.key("cmd+shift+g")
         time.sleep(0.6)
         self.b.key("ctrl+a")
-        self.b.type_text(os.path.dirname(path))
+        folder = os.path.dirname(path)
+        self.b.type_text(folder)
+        field = lambda: (a11y.typing_in(self.b.scope_pids()) or "").rstrip("/")  # noqa: E731
+        wait(lambda: field() == folder, 6)              # a slow Mac is still writing it down
         time.sleep(0.4)
-        there = lambda: (now := a11y.typing_in(self.b.scope_pids())) is not None and now != os.path.dirname(path)  # noqa: E731
+        there = lambda: (now := field()) and not now.startswith(folder) and not folder.startswith(now)  # noqa: E731  the name of the file again
         for _ in range(10):                             # a slow Mac still looks for folders with this name, and Return does nothing yet
             self.b.key("Return")
             if wait(there, 1.5):

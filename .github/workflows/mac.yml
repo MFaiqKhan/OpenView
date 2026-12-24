@@ -29,7 +29,7 @@ jobs:
     env:
       PYTHONUTF8: "1"
       TANDEM_DEBUG: "1"
-    timeout-minutes: 50
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -41,8 +41,13 @@ jobs:
       - name: the desktop, live
         if: matrix.what == 'desktop'
         run: |
-          set -o pipefail
-          perl -e 'alarm 1680; exec @ARGV' python tests/mac_desktop.py out 2>&1 | tee out/desktop.txt
+          # each part by itself, and into a file: one that hangs says where and does not keep the others from running
+          bad=0
+          for part in editor panel web moving system files windows whole spoken icon; do
+            echo "== $part" >> out/desktop.txt
+            perl -e 'alarm 420; exec @ARGV' python tests/mac_desktop.py out --only $part >> out/desktop.txt 2>&1 < /dev/null || { bad=1; echo "== $part ended with $?" >> out/desktop.txt; }
+          done
+          cat out/desktop.txt; exit $bad
       - name: offline tests
         if: matrix.what == 'offline'
         run: |
@@ -69,7 +74,7 @@ jobs:
           set -o pipefail
           python -m pip install -q pyinstaller
           bash packaging/mac/build.sh 2>&1 | tee out/build.txt
-          perl -e 'alarm 240; exec @ARGV' python tests/mac_desktop.py out --app dist/OpenView.app --only icon 2>&1 | tee out/desktop.txt
+          perl -e 'alarm 240; exec @ARGV' python tests/mac_desktop.py out --app dist/OpenView.app --only icon > out/desktop.txt 2>&1 < /dev/null && bad=0 || bad=$?; cat out/desktop.txt; exit $bad
       - name: the installer
         if: always() && matrix.what == 'app'
         run: |

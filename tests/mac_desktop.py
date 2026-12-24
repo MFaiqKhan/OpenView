@@ -3,8 +3,10 @@
 It opens its own windows on the desktop you are looking at, uses the mouse and the keyboard for about two minutes, and works only in a new
 folder of its own. Do not touch the mouse meanwhile. Your terminal needs Accessibility and Screen Recording in System Settings.
 Run: .venv/bin/python tests/mac_desktop.py [folder for pictures] [--only editor,panel,web,moving,system,files,windows,whole,spoken,icon] [--app OpenView.app]"""
+import faulthandler
 import http.server
 import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -38,6 +40,7 @@ HOME = str(BASE / "home")
 for d in ("Documents", "Downloads"):
     os.makedirs(f"{HOME}/{d}")
 ok = []
+faulthandler.register(signal.SIGALRM, chain=True)         # stopped by its time limit: it says where it was
 PAGE = """<!doctype html><title>Order form</title><h1>Order tea</h1><p>Prices are per box. <a href="/d">See delivery</a></p>
 <form action="/send"><p><label>Full name <input name=n></label><p><label>Password <input type=password name=p value=abc></label>
 <p><label>Size <select name=s><option>Small<option>Medium<option>Large</select></label>
