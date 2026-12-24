@@ -149,23 +149,24 @@ class Backend:
         on a slow computer that takes a while. Too late: the mouse goes back, for a button under it looks different, and the next try
         would take it for another one."""
         by, back = self.hurry, self.cursor()
-        lag = self.lag() if by else None
-        at = self.aim(x, y, lag)
-        by = self.hurry
-        self.move(*at, steps, duration)
-        time.sleep(REST)
-        if by:
-            self.hurry = by
-            try:
-                at = self.aim(*at, lag, 0.0)
-                self.move(*at)
-                self._on_time(by, aimed=True)
-            except Late:
-                if back:
-                    self.move(*back)
-                raise
-            finally:
-                self.hurry = 0.0
+        try:
+            lag = self.lag() if by else None
+            at = self.aim(x, y, lag)
+            by = self.hurry
+            self.move(*at, steps, duration)
+            time.sleep(REST)
+            if by:
+                self.hurry = by
+                try:
+                    at = self.aim(*at, lag, 0.0)
+                    self.move(*at)
+                    self._on_time(by, aimed=True)
+                except Late:
+                    if back:
+                        self.move(*back)
+                    raise
+        finally:
+            self.hurry = 0.0                 # refused or not: the next click is not in a hurry because of this one
         return at
 
     def _on_time(self, by: float, aimed: bool = False):

@@ -738,6 +738,16 @@ class LitTest(unittest.TestCase):
                 self.assertEqual((len(went), went[-1]), (2, (7, 8)))
             self.assertFalse(b.hurry)
 
+    def test_too_late_from_the_start_does_not_refuse_the_next_click(self):
+        from tandem.backends.base import Late
+        b, went = FakeBackend(), []
+        b.cursor, b.move = lambda: (7, 8), lambda x, y, *k: went.append((x, y))
+        b.hurry = time.monotonic() - 0.1
+        with self.assertRaises(Late):
+            b._go(5, 6)
+        self.assertEqual(went, [])                                   # known before the mouse goes there
+        self.assertEqual(b._go(50, 60), (50, 60))
+
     def test_a_computer_that_needs_long_to_follow_it(self):
         """Half a second went by while its way was worked out. That was taken for a screen that stands still: it was not followed any further."""
         b = Live(strip, 240)

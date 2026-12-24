@@ -20,7 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {what: desktop, on: macos-latest, branch: mac-results}
+          - {what: desktop, on: macos-15, branch: mac-results}              # macos-latest had no machine free, twice
           - {what: desktop, on: macos-15-intel, branch: mac-results-intel}         # Macs with Apple's own chip are often all taken
           - {what: offline, on: macos-15-intel, branch: mac-results-tests}
           - {what: app, on: macos-15, branch: mac-results-app}
