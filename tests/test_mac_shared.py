@@ -200,8 +200,9 @@ def test_a_drop_down_told_late_is_not_opened_again(monkeypatch):
 
 class SaveDialog:
     """The Mac's Save dialog on a slow machine: the sheet for the folder takes no Return for a while, and which field has the keys may be told wrong."""
-    def __init__(self, path, slow, tells, counts):
+    def __init__(self, path, slow, tells, counts, swallows=0):
         import time
+        self.swallows = swallows             # so many letters are lost the first time
         self.path, self.slow, self.tells, self.counts, self.clock = path, slow, tells, counts, time.time
         self.sheet, self.open, self.name, self.folder, self.typed, self.at, self.extra = False, True, "Untitled", "/elsewhere", "", 0.0, 0
 
@@ -218,7 +219,7 @@ class SaveDialog:
         if k == "cmd+shift+g":
             self.sheet = True
         elif k == "Return" and self.sheet:
-            if self.typed and self.clock() - self.at > self.slow:
+            if self.typed.startswith("/") and self.clock() - self.at > self.slow:
                 self.sheet, self.folder = False, self.typed
         elif k == "Return" and self.open:
             self.open = False
@@ -229,18 +230,18 @@ class SaveDialog:
 
     def type_text(self, t):
         if self.sheet:
-            self.typed, self.at = t, self.clock()
+            self.typed, self.at, self.swallows = t[self.swallows:], self.clock(), 0
         else:
             self.name = t
 
 
-@pytest.mark.parametrize("slow, tells, counts", [(0, True, True), (4, True, True), (4, False, True), (4, True, False), (4, False, False)])
-def test_the_save_dialog_saves_in_the_folder(monkeypatch, tmp_path, slow, tells, counts):
+@pytest.mark.parametrize("slow, tells, counts, swallows", [(0, True, True, 0), (0, True, True, 9), (0, True, False, 9), (4, True, True, 0), (4, False, True, 0), (4, True, False, 0), (4, False, False, 0)])
+def test_the_save_dialog_saves_in_the_folder(monkeypatch, tmp_path, slow, tells, counts, swallows):
     import threading
     from types import SimpleNamespace as NS
     from tandem import hands
     path = tmp_path / "list copy.txt"
-    d = SaveDialog(path, slow, tells, counts)
+    d = SaveDialog(path, slow, tells, counts, swallows)
     monkeypatch.setattr(hands.a11y, "file_dialog", lambda *a, **k: {"title": "Save"} if d.open else None)
     monkeypatch.setattr(hands.a11y, "typing_in", lambda pids: d.field(), raising=False)
     assert hands_class(hands)._save_panel(NS(b=d, stop_event=threading.Event()), str(path)) == ""

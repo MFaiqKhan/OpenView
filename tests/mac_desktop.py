@@ -112,7 +112,9 @@ def macos_asks(says=("Allow", "Open", "OK")):
         a = b.active_window()
         if not a or a["app"] != "macos asks":
             break
-        els = b.snapshot()
+        t = time.time()
+        while not (els := b.snapshot()) and time.time() - t < 15:           # it is drawn before its buttons can be read
+            time.sleep(0.5)
         asked.append(" / ".join(e.name for e in els if e.name and e.layer == 0 or e.role in ("static", "button"))[:300])
         if len(asked) == 1:
             real_shot(f"macos-asks-{len(list((shots or BASE).glob('*asks*')))}")
@@ -382,11 +384,64 @@ def web():
     check("it is OpenView's own browser profile", launch.ours(b.active_window()["pid"]))
 
 
+class Tracing:
+    """Which of the checks before a click on something that moves said no, and how long each of them took. The pictures of the first
+    two refusals are kept (moving-N.npz), so that they can be judged again on another computer."""
+    def __init__(self):
+        from tandem import aim, lead
+        self.lines, self.kept, self.seen, self.old = [], 0, {}, []
+        for m, n in (aim, "_followed"), (aim, "_ahead"), (aim, "_other_tint"), (aim, "_same_line"), (aim, "compare"), (lead, "same"), (lead, "kept"), (lead, "spare"), (lead, "lock"), (lead, "ahead"):
+            self.old.append((m, n, getattr(m, n)))
+            setattr(m, n, self.watched(n, getattr(m, n)))
+
+    def watched(self, name, f):
+        def g(*a, **k):
+            if name == "lock":
+                film, shots = a[0], []
+
+                class Kept:
+                    def __getattr__(self, n): return getattr(film, n)
+
+                    def next(self, t):
+                        if (s := film.next(t)) is not None:
+                            shots.append((s, time.monotonic()))
+                        return s
+                a, self.seen["film"] = (Kept(), *a[1:]), shots
+            if name == "same":
+                self.seen["same"] = a[:6]
+            if name == "_ahead":
+                self.seen = {"path": list(a[6])}
+            t = time.monotonic()
+            r = f(*a, **k)
+            said = r if isinstance(r, bool) else r is not None and (len(r) if name == "_followed" else r.say if name == "compare" else True)
+            self.lines.append(f"{name} {said} {(time.monotonic() - t) * 1000:.0f} ms" + (f", {len(self.seen.get('film', []))} pictures" if name == "lock" else ""))
+            if name == "_ahead" and r is None and self.kept < 2 and "same" in self.seen and shots_dir():
+                self.keep()
+            return r
+        return g
+
+    def keep(self):
+        import numpy as np
+        was, now, x, y, u, v = self.seen["same"]
+        film = self.seen.get("film", [])[:12]
+        np.savez_compressed(shots_dir() / f"moving-{self.kept}.npz", was=was.pixels, now=now.pixels, ts=[was.ts, now.ts], at=[x, y, u, v], path=self.seen["path"],
+                            film=[s.pixels for s, _ in film], film_ts=[(s.ts, t) for s, t in film])
+        self.kept += 1
+
+    def close(self):
+        for m, n, f in self.old:
+            setattr(m, n, f)
+
+
+def shots_dir():
+    return shots
+
+
 def moving():
     """Cards that slide by, all with the same button. The model points at one and thinks for a second: that one is hit, wherever it is by then."""
     import shopwindow as shop
     from tandem import aim, awake
-    keep = awake.exact_timers()       # as during a task
+    keep, trace = awake.exact_timers(), Tracing()       # as during a task
     log, speed = BASE / "shop.txt", 120.0
     p = subprocess.Popen([sys.executable, shop.__file__, str(log), str(speed)])
     try:
@@ -413,6 +468,7 @@ def moving():
             time.sleep(1.0)
             path = aim._followed(b, a._still, ox + (left + r) / 2, oy + (u + d) / 2, (W, H))
             ways.append((len(path), path.cut, path and round(path[-1][1] - path[0][1])))
+            trace.lines.clear()
             before, came, real = len(log.read_text().split()), [], b._came
             b._came = lambda s: (s is not None and came.append(round((time.monotonic() - s.ts) * 1000)), real(s))[1]      # how old the pictures are when they come
             try:
@@ -420,15 +476,17 @@ def moving():
             except ValueError as e:
                 said = str(e)
             del b._came
+            print("  ", shop.NAMES[k % 10], "|", "; ".join(q for q in trace.lines if not q.startswith("ahead True"))[:900], flush=True)
             ages.append(came)
             time.sleep(0.4)
             new = log.read_text().split()[before:]
             got.append("right" if new == [shop.NAMES[k % 10]] else f"{shop.NAMES[k % 10]}: hit {new}, {said[:120]}")
         b.remember(False)
         shot("moving")
-        print("   front", front(), "| stream", flows, "| followed", ways, "| apart", [[round((q[0] - p[0]) * 1000) for p, q in zip(m.shots, m.shots[1:])] for m in film[-1:] if m], "| lag", {k: [round(q, 3) for q in v] for k, v in b.echoes.items()}, "| age of the pictures that came at the click (ms)", ages, "| pictures while it thought", [len(m.shots) for m in film if m])
+        print("   front", front(), "| stream", flows, "| followed", ways, "| apart", [[round((q[0] - p[0]) * 1000) for p, q in zip(m.shots, m.shots[1:])] for m in film[-1:] if m], "| lag", {k: [round(q, 3) for q in v] for k, v in b.echoes.items()}, "| age of the pictures that came at the click (ms, median and most)", [(sorted(q)[len(q) // 2], max(q)) for q in ages if q], "| pictures while it thought", [len(m.shots) for m in film if m])
         check("the button that was pointed at is hit although it slides away", got.count("right") >= 7 and not any("hit [" in g and "hit []" not in g for g in got), str(got))
     finally:
+        trace.close()
         p.kill()
     awake.relaxed(keep)
 

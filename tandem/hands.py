@@ -986,10 +986,13 @@ class Hands:
         # this sheet is a window of its own. Which field gets the keys is no sign of it: macOS may go on naming the one below, with the name of the file
         sheet = wait(lambda: len(self.b.focus_boxes()) > n, 3)
         time.sleep(0.3)
-        self.b.key("ctrl+a")
-        self.b.type_text(folder)
         field = lambda: (a11y.typing_in(self.b.scope_pids()) or "").rstrip("/")  # noqa: E731
-        wait(lambda: field() == folder, 2)              # a slow Mac is still writing it down
+        for _ in range(3):
+            self.b.key("ctrl+a")
+            self.b.type_text(folder)
+            wait(lambda: field() == folder, 2)          # a slow Mac is still writing it down
+            if not (now := field()) or now == folder or now not in folder:
+                break                                   # a part of it only: the sheet was not ready for the first letters
         time.sleep(0.4)
         gone = (lambda: len(self.b.focus_boxes()) <= n) if sheet else \
             (lambda: (now := field()) and not now.startswith(folder) and not folder.startswith(now))      # the name of the file again
