@@ -199,44 +199,52 @@ def test_a_drop_down_told_late_is_not_opened_again(monkeypatch):
 
 
 class SaveDialog:
-    """The Mac's Save dialog on a slow machine: what is typed shows up late, and Return takes what the field holds by then."""
-    def __init__(self, late):
+    """The Mac's Save dialog on a slow machine: the sheet for the folder takes no Return for a while, and which field has the keys may be told wrong."""
+    def __init__(self, path, slow, tells, counts):
         import time
-        self.clock, self.late, self.sheet, self.name, self.path, self.saved = time.time, late, False, "Untitled", [], None
+        self.path, self.slow, self.tells, self.counts, self.clock = path, slow, tells, counts, time.time
+        self.sheet, self.open, self.name, self.folder, self.typed, self.at, self.extra = False, True, "Untitled", "/elsewhere", "", 0.0, 0
 
     def scope_pids(self):
         return {1}
 
+    def focus_boxes(self):
+        return [(0, 0, 9, 9)] * (2 + (self.sheet and self.counts))
+
     def field(self):
-        return "".join(c for t, c in self.path if self.clock() - t > self.late) if self.sheet else self.name
+        return self.typed if self.sheet and self.tells else self.name
 
     def key(self, k):
         if k == "cmd+shift+g":
             self.sheet = True
         elif k == "Return" and self.sheet:
-            if self.field() == "/tmp":
-                self.sheet = False
+            if self.typed and self.clock() - self.at > self.slow:
+                self.sheet, self.folder = False, self.typed
+        elif k == "Return" and self.open:
+            self.open = False
+            with open(f"{self.folder}/{self.name}", "w"):
+                pass
         elif k == "Return":
-            self.saved = self.name
+            self.extra += 1                  # it went into the text
 
     def type_text(self, t):
         if self.sheet:
-            self.path = [(self.clock() + i * 0.1, c) for i, c in enumerate(t)]
+            self.typed, self.at = t, self.clock()
         else:
             self.name = t
 
 
-@pytest.mark.parametrize("late", [0, 0.7])
-def test_the_save_dialog_waits_until_the_folder_is_typed(monkeypatch, late):
+@pytest.mark.parametrize("slow, tells, counts", [(0, True, True), (4, True, True), (4, False, True), (4, True, False), (4, False, False)])
+def test_the_save_dialog_saves_in_the_folder(monkeypatch, tmp_path, slow, tells, counts):
     import threading
     from types import SimpleNamespace as NS
     from tandem import hands
-    d = SaveDialog(late)
-    monkeypatch.setattr(hands.a11y, "file_dialog", lambda *a, **k: {"title": "Save"})
+    path = tmp_path / "list copy.txt"
+    d = SaveDialog(path, slow, tells, counts)
+    monkeypatch.setattr(hands.a11y, "file_dialog", lambda *a, **k: {"title": "Save"} if d.open else None)
     monkeypatch.setattr(hands.a11y, "typing_in", lambda pids: d.field(), raising=False)
-    save = next(c for c in vars(hands).values() if hasattr(c, "_save_panel"))._save_panel
-    assert save(NS(b=d, stop_event=threading.Event()), "/tmp/no such list copy.txt") == ""
-    assert d.saved == "no such list copy.txt" and not d.sheet
+    assert hands_class(hands)._save_panel(NS(b=d, stop_event=threading.Event()), str(path)) == ""
+    assert path.exists() and not d.sheet and not d.open and not d.extra
 
 
 def test_a_menu_that_is_gone_gets_no_return(monkeypatch):

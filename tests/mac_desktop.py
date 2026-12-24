@@ -178,7 +178,15 @@ def editor():
     b.key("ctrl+s")
     want = "milk\neggs and cheese\nbread\ntea €5 – über\n"
     check("ctrl+s saves it", until(lambda: note.read_text() == want, 3), repr(note.read_text()))
+    keyed, key = [], b.key
+
+    def told(k):
+        keyed.append((round(time.time() - START, 1), k, len(b.focus_boxes()), (a11y.typing_in(b.scope_pids()) or "")[-22:]))
+        key(k)
+    b.key = told
     said = do(a, {"action": "save_as", "path": "~/Documents/list copy.txt"})
+    b.key = key
+    print("   its keys, with the windows and the field at that moment:", keyed)
     good = said.startswith("saved as") and Path(HOME, "Documents/list copy.txt").exists()
     shot("saved-as")
     check("save_as goes through the Save dialog", good, f"{said} | front {front()!r} | {'' if good else listed()} | {sorted(os.listdir(HOME + '/Documents'))}")

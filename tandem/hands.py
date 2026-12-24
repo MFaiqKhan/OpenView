@@ -981,23 +981,30 @@ class Hands:
         time.sleep(0.3)
         self.b.key("ctrl+a")
         self.b.type_text(os.path.basename(path))
+        n, folder = len(self.b.focus_boxes()), os.path.dirname(path)
         self.b.key("cmd+shift+g")
-        time.sleep(0.6)
+        # this sheet is a window of its own. Which field gets the keys is no sign of it: macOS may go on naming the one below, with the name of the file
+        sheet = wait(lambda: len(self.b.focus_boxes()) > n, 3)
+        time.sleep(0.3)
         self.b.key("ctrl+a")
-        folder = os.path.dirname(path)
         self.b.type_text(folder)
         field = lambda: (a11y.typing_in(self.b.scope_pids()) or "").rstrip("/")  # noqa: E731
-        wait(lambda: field() == folder, 6)              # a slow Mac is still writing it down
+        wait(lambda: field() == folder, 2)              # a slow Mac is still writing it down
         time.sleep(0.4)
-        there = lambda: (now := field()) and not now.startswith(folder) and not folder.startswith(now)  # noqa: E731  the name of the file again
+        gone = (lambda: len(self.b.focus_boxes()) <= n) if sheet else \
+            (lambda: (now := field()) and not now.startswith(folder) and not folder.startswith(now))      # the name of the file again
         for _ in range(10):                             # a slow Mac still looks for folders with this name, and Return does nothing yet
             self.b.key("Return")
-            if wait(there, 1.5):
+            if wait(gone, 1.5):
                 break
         else:
             return "error: the Save dialog did not go to that folder. Look at the screen"
         time.sleep(0.6)
         self.b.key("Return")
+        for _ in range(0 if had else 4):                # still open and nothing saved: that Return only closed the sheet
+            if wait(lambda: os.path.exists(path) or panel() is None, 2.5) or self.stop_event.is_set():
+                break
+            self.b.key("Return")
         return "the Save dialog asks whether to replace the file. Look at the screen" if had else ""
 
     def _open_file(self) -> str | None:
