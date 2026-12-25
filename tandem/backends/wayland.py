@@ -28,6 +28,7 @@ from gi.repository import Gio, GLib, Gst, GstApp  # noqa: E402,F401
 
 from .. import a11y  # noqa: E402
 from .base import LONGEST, Backend, Film, keysym_for, normalize_combo, KEYCODES  # noqa: E402
+from ..elements import popup_place  # noqa: E402
 from ..keymap import Layout  # noqa: E402
 from .sent import Sent, SentFilm  # noqa: E402
 
@@ -706,6 +707,10 @@ class WaylandDesktop(Sent, Backend):
         def origin(pid, title, size, role):
             if role == "popup menu":
                 return a["cl"][0], a["cl"][1], title
+            if role == "window" and window is None:        # a menu or list of GTK 3. It was put at the corner of the program's window, wherever it really was
+                at = popup_place(size, [w["g"] for w in self._all_windows if w["pop"] and w["pid"] == a["pid"]])
+                if at or not title.strip() and not any(size in (tuple(w["cl"][2:]), tuple(w["b"][2:])) for w in mine):
+                    return at and (*at, title)
             # Chrome adds the name of the profile: "Page - Google Chrome - Sam"
             same = [w for w in mine if w["c"] == title] or [w for w in mine if w["c"] and title.startswith(w["c"] + " - ")] or [w for w in mine if tuple(w["cl"][2:]) == size] or \
                    [w for w in mine if tuple(w["b"][2:]) == size]

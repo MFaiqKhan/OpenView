@@ -13,10 +13,13 @@ there on, by a model that has just "heard" the name."""
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import re
 import threading
+import time
+import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -61,30 +64,50 @@ def ready(kind: str) -> bool:
     return all((folder(kind) / n).is_file() for n in KINDS[kind].files)
 
 
-def fetch(kind: str, log=print):
-    """Get a model. A file is only kept if it is exactly the one that was tested. log("Listening model: 40 of 131 MB")."""
+def fetch(kind: str, log=print, waits=(2, 6)):
+    """Get a model. A file is only kept if it is exactly the one that was tested. log("Listening model: 40 of 131 MB").
+    A connection that breaks off is tried again after each of the waits (seconds)."""
     k, to = KINDS[kind], folder(kind)
     to.mkdir(parents=True, exist_ok=True)
-    got = said = 0
+    done = 0
     for name, sha in k.files.items():
         f = to / name
         if f.is_file():
             continue
-        tmp, h = f.with_name(f"{name}.part-{os.getpid()}"), hashlib.sha256()
-        try:
-            with urllib.request.urlopen(HUB.format(repo=k.repo, rev=k.rev, name=name), timeout=60) as r, open(tmp, "wb") as out:
-                while block := r.read(1 << 20):
-                    out.write(block)
-                    h.update(block)
-                    got += len(block)
-                    if got - said > 10_000_000:
-                        said = got
-                        log(f"Listening model: {got / 1e6:.0f} of {k.size} MB")
-            if h.hexdigest() != sha:
-                raise RuntimeError(f"{name} is not the file that was expected")
-            tmp.replace(f)
-        finally:
-            tmp.unlink(missing_ok=True)
+        for wait in (*waits, None):
+            try:
+                done = _get(k, name, sha, f, done, log)
+                break
+            except (OSError, http.client.HTTPException, _NotWhole) as e:
+                if wait is None or isinstance(e, urllib.error.HTTPError) and e.code in (401, 403, 404, 410):
+                    raise
+                log(f"Listening model: the connection broke off, trying again ({type(e).__name__})")
+                time.sleep(wait)
+
+
+class _NotWhole(RuntimeError):
+    pass
+
+
+def _get(k, name: str, sha: str, f: Path, done: int, log) -> int:
+    """One file. Returns how many bytes there are now in all."""
+    tmp, h = f.with_name(f"{f.name}.part-{os.getpid()}"), hashlib.sha256()
+    got = said = done
+    try:
+        with urllib.request.urlopen(HUB.format(repo=k.repo, rev=k.rev, name=name), timeout=60) as r, open(tmp, "wb") as out:
+            while block := r.read(1 << 20):
+                out.write(block)
+                h.update(block)
+                got += len(block)
+                if got - said > 10_000_000:
+                    said = got
+                    log(f"Listening model: {got / 1e6:.0f} of {k.size} MB")
+        if h.hexdigest() != sha:
+            raise _NotWhole(f"{name} is not the file that was expected")
+        tmp.replace(f)
+        return got
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
 # ---------------- what the model gets to see ----------------

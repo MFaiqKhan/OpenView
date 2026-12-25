@@ -170,7 +170,7 @@ class FilesTest(unittest.TestCase):
                 mock.patch.dict(speech.KINDS, {"quick": speech.Kind("a/b", "1", 1, {"vocab.txt": sha})}), \
                 mock.patch.object(speech.urllib.request, "urlopen", lambda url, timeout: io.BytesIO(content)):
             try:
-                speech.fetch("quick", log=lambda t: None)
+                speech.fetch("quick", log=lambda t: None, waits=(0, 0))
                 return speech.ready("quick"), os.listdir(speech.folder("quick"))
             except RuntimeError as e:
                 return str(e), os.listdir(speech.folder("quick"))
@@ -181,6 +181,38 @@ class FilesTest(unittest.TestCase):
         what, left = self.fetch(b"something else", good)
         self.assertIn("not the file that was expected", what)
         self.assertEqual(left, [])
+
+    def tries(self, *answers):
+        """Each answer is what one try gets: bytes, or the error it ends with. Returns (tries used, how it ended, files left)."""
+        used, answers = [], list(answers)
+
+        class Breaks(io.BytesIO):
+            def read(self, n=-1):
+                raise ConnectionResetError("reset")
+
+        def urlopen(url, timeout):
+            used.append(url)
+            a = answers.pop(0)
+            if isinstance(a, Exception):
+                raise a
+            return Breaks() if a is None else io.BytesIO(a)
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {"TANDEM_MODELS": d}), \
+                mock.patch.dict(speech.KINDS, {"quick": speech.Kind("a/b", "1", 1, {"vocab.txt": hashlib.sha256(b"words").hexdigest()})}), \
+                mock.patch.object(speech.urllib.request, "urlopen", urlopen):
+            try:
+                speech.fetch("quick", log=lambda t: None, waits=(0, 0))
+                end = "ready"
+            except Exception as e:  # noqa: BLE001
+                end = type(e).__name__
+            return len(used), end, os.listdir(speech.folder("quick"))
+
+    def test_a_connection_that_breaks_off_is_tried_again(self):
+        gone = lambda code: speech.urllib.error.HTTPError("u", code, "", {}, None)
+        self.assertEqual(self.tries(TimeoutError(), b"words"), (2, "ready", ["vocab.txt"]))
+        self.assertEqual(self.tries(None, b"wor", b"words"), (3, "ready", ["vocab.txt"]))        # in the middle; a part of the file
+        self.assertEqual(self.tries(gone(503), b"words"), (2, "ready", ["vocab.txt"]))
+        self.assertEqual(self.tries(TimeoutError(), TimeoutError(), TimeoutError()), (3, "TimeoutError", []))
+        self.assertEqual(self.tries(gone(404)), (1, "HTTPError", []))        # trying again does not help
 
     def test_old_settings_name_a_whisper_model(self):
         self.assertEqual([kind_of(n) for n in ("quick", "exact", "base.en", "small.en", "tiny.en", "", None)],

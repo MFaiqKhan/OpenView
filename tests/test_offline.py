@@ -3826,6 +3826,21 @@ class SheetsTest(unittest.TestCase):
         self.assertIn("selected A1. Nothing was written", brain.seen[3])
         self.assertIn("typed 'A1' into the cell B2", brain.seen[4])
 
+    def test_an_address_after_copying_is_where_to_go(self):
+        """It wrote the letters H1 over the data that had just been copied."""
+        from tandem import a11y
+        sheet, box = el(1, "sheet", "Sheet1", box=(0, 60, 640, 300)), el(2, "text", "", box=(0, 30, 80, 20), value="B2")
+        script = [{"action": "key", "keys": "ctrl+c"}, {"action": "type", "text": "H1", "enter": True},
+                  {"action": "key", "keys": "ctrl+v"}, {"thought": "Next I paste into C1", "action": "type", "text": "C1", "enter": True},
+                  {"action": "key", "keys": "ctrl+c"}, {"action": "key", "keys": "Down"}, {"thought": "The half-year", "action": "type", "text": "H2", "enter": True}]
+        got = {"read_sheet": lambda e: (dict(self.GRID), True), "name_box": lambda pids, known=None: object(), "read_value": lambda e: "B3"}
+        with mock.patch.multiple(a11y, create=True, **got), mock.patch.object(Agent, "_in_browser", lambda self: False):
+            a, b, brain, r = run(script + [{"action": "done", "summary": "x"}], els=[sheet, box], goal="write it")
+        self.assertIn("selected H1. Nothing was written", brain.seen[2])
+        self.assertIn("selected C1. Nothing was written", brain.seen[4])
+        self.assertIn("wrote 'H2' into the cell B2", brain.seen[7])
+        self.assertIn("If you wanted to go to H2: ctrl+z, then select_cells", brain.seen[7])
+
     def test_separate_cells_and_rows_are_selected_together(self):
         """Columns 80 wide from x = 40, rows 20 high from y = 80; fifteen rows show, row 4 is hidden."""
         from tandem import a11y
@@ -5160,6 +5175,19 @@ class RoundTripLoopTest(unittest.TestCase):
         round_ = [{"action": "click", "id": 1}, {"action": "click", "id": 2}, {"action": "key", "keys": "Escape"}]
         a, b, brain, r = run(round_ * 3 + [{"action": "done", "summary": "x"}], els=els)
         self.assertTrue(any("repeated the same steps" in s for s in brain.seen), brain.seen[-1][-600:])
+
+    def test_a_longer_round_is_told_but_goes_on(self):
+        """All selected, dialog, OK, look: the same five steps twice, and the numbers of the things had changed in between."""
+        from tandem.agent import long_round
+        names = ["Rows", "Layout", "Border...", "OK", "Preview"]
+        els = [el(i + 1, "push button", n, box=(10, 10 + 30 * i, 80, 20)) for i, n in enumerate(names)]
+        round_ = [{"action": "click", "id": i + 1} for i in range(5)]
+        a, b, brain, r = run(round_ * 2 + [{"action": "done", "summary": "x"}], els=els)
+        self.assertTrue(any("the last 5 steps, with the one you just chose, are the same as the 5 before them" in s for s in brain.seen), brain.seen[-1][-600:])
+        self.assertEqual(r["status"][:4], "done")
+        self.assertEqual(sum(d[0] == "click" for d in b.did), 10)         # none was refused
+        self.assertFalse(any("the last 5 steps" in s for s in run(round_ + round_[:4] + [{"action": "done", "summary": "x"}], els=els)[2].seen))
+        self.assertEqual(long_round([("down", None)] * 16), 0)            # the same key again and again is something else
 
 
 class SoftStepCapTest(unittest.TestCase):

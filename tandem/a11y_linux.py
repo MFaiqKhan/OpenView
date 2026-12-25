@@ -1175,6 +1175,14 @@ def _paragraphs(acc, depth: int = 0) -> list:
     return out
 
 
+def cell_paragraphs(el: Element) -> list:
+    """The paragraphs of a table cell on a slide."""
+    try:
+        return _paragraphs(el.acc)
+    except Exception:
+        return []
+
+
 def text_parts(el: Element) -> list:
     """The accessible texts of an element: its own, or those of the paragraphs in a shape."""
     try:

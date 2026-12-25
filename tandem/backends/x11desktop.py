@@ -13,6 +13,7 @@ import time
 import numpy as np
 
 from .base import XNAMES, keysym_for, normalize_combo
+from ..elements import popup_place
 from .polled import Polled
 from .x11 import ALLPLANES, ZPIXMAP, _x11
 
@@ -284,7 +285,8 @@ class X11Desktop(Polled):
             if role == "popup menu":
                 return 0, 0, title
             if role == "window":            # the list of a button or drop-down; LibreOffice gives it a name and often a wrong place
-                at = next(((*w["box"][:2], a["title"]) for w in self._popups() if w["pid"] == pid and w["box"][2:] == size), None)
+                at = popup_place(size, [w["box"] for w in self._popups() if w["pid"] == pid])
+                at = at and (*at, a["title"])
                 if at or not title.strip():
                     return at
             same = [w for w in mine if w["title"] == title] or [w for w in mine if w["title"] and (title.startswith(w["title"] + " - ") or w["title"].startswith(title))] \

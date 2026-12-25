@@ -667,6 +667,8 @@ class ByNumberTest(unittest.TestCase):
             self.assertEqual(self.click("old-draft.txt", anew(now))[0], ["old-draft.txt"] * clicked, now)
         twice = ["notes.txt", "budget.ods", "notes.txt", "photos"]
         self.assertEqual(self.click("notes.txt", anew(twice[1:]), twice)[0], [])       # one of the two is left: which one was meant?
+        self.assertEqual(self.click("notes.txt", anew(twice), twice)[0], ["notes.txt"])            # both where they were
+        self.assertEqual(self.click("notes.txt", anew(["a new one", *twice]), twice)[0], [])         # both somewhere else
 
 if __name__ == "__main__":
     unittest.main()

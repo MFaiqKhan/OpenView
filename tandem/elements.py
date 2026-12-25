@@ -45,6 +45,19 @@ def mark_split(els: list[Element]):
 MANY = ("list item", "table cell", "tree item", "menu item", "seen text", "static", "label", "paragraph", "link", "shape", "slide", "icon")
 
 
+def popup_place(size: tuple, boxes: list) -> tuple[int, int] | None:
+    """Where a pop-up window of this size begins, as its program counts. GTK 3 counts the shadow of a menu too (7 px on each side), the
+    window system does not. With exact sizes only, no right-click menu of LibreOffice was ever listed (26 December 2026)."""
+    if exact := next((b for b in boxes if tuple(b[2:]) == tuple(size)), None):
+        return tuple(exact[:2])
+    near = [(size[0] - b[2] + size[1] - b[3], b) for b in boxes
+            if 0 <= size[0] - b[2] <= 60 and 0 <= size[1] - b[3] <= 60 and abs((size[0] - b[2]) - (size[1] - b[3])) <= 12]
+    if not near:
+        return None
+    b = min(near, key=lambda x: x[0])[1]
+    return b[0] - (size[0] - b[2]) // 2, b[1] - (size[1] - b[3]) // 2
+
+
 def fit(els: list, most: int) -> list:
     """At most so many elements, in their order. Long lists are shortened first: a dialog with 150 colors must not lose its OK button."""
     if len(els) <= most:
@@ -53,6 +66,13 @@ def fit(els: list, most: int) -> list:
     out_of_view = [e for e in els if e.page and "offscreen" in e.states]
     if out_of_view:
         gone = {id(e) for e in out_of_view[max(0, most - (len(els) - len(out_of_view))):]}
+        els = [e for e in els if id(e) not in gone]
+        if len(els) <= most:
+            return els
+    # then buttons without a name: nobody can say what they do, and they pushed the cells of a table off the list
+    bare = [e for e in els if "button" in e.role and not (e.page or e.name or e.value or e.place or e.near) and e.layer]
+    if bare:
+        gone = {id(e) for e in bare[max(0, most - (len(els) - len(bare))):]}
         els = [e for e in els if id(e) not in gone]
         if len(els) <= most:
             return els

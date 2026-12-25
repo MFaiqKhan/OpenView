@@ -13,6 +13,20 @@
 - **The check at the end no longer reads the worker's own reasons and report,** only what was done and what is there. An answer the user asked for is still checked.
   What nothing shows is looked at once more instead of passing silently.
   This made the check hardly better: on 50 wrong and 50 right results of the benchmark it objects to 4 wrong ones (before: 2) and to 2 right ones (before: 1).
+- The download of the listening model is tried again when the connection breaks off (three tries). Before, one break ended it.
+- **Right-click menus of GTK 3 programs are read in the right place on Wayland.** They were listed at the corner of the program's window, wherever they
+  really were, so clicks on them missed. On X11 the menus of LibreOffice were not listed at all, because it counts their shadow (`tests/context_menu.py`).
+- **After typing without naming a field, OpenView says where the text went**: "the text went into table cell 'A3', which now reads 'Gamma'". Before, it said
+  only "typed 5 characters into window ...", and a wrong cell or search box was noticed many steps later. It says nothing when it cannot tell.
+- **Cells of a table on a slide are written directly.** LibreOffice says yes when the cursor is to be put into another cell, but leaves it in the old one,
+  so the text went there.
+- Buttons without a name are the first to leave a list that is too long. Before, the cells of a table were cut and the nameless buttons stayed.
+- Copying cells and then typing "H1" to go there wrote the letters into the sheet, over the data that had just been copied. Right after a copy, or when it says that it
+  wants to paste, OpenView now goes to that cell. A "Q1" typed at any other time is still text, and the answer tells how to go there instead.
+- The same five to eight steps twice in a row, without the result, went unnoticed until the steps ran out (only rounds of up to four were seen). It is told now, and asked
+  once for other ways. Nothing is refused, because the same round for the next row can be right.
+- A palette that a program builds anew all the time and that has a color twice ("Blue" in two rows) could not be clicked: "it is no longer on the screen". If all of
+  that name are at the same places as before, it is clicked now. On web pages it is still refused.
 
 ## Real websites (25 December 2026)
 

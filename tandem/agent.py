@@ -22,7 +22,7 @@ from . import quick as quick_cmd
 from . import eyes as sight
 from .backends.base import Late
 from .brain import ACTIONS, STEP_SCHEMA, Brain, points
-from .changes import changes
+from .changes import changes, landed
 from .compose import Compose
 from . import finish
 from . import memory
@@ -103,6 +103,11 @@ class Recorder:
             if self.f is not None:
                 self.f.write(json.dumps(kw, default=str) + "\n")
                 self.f.flush()
+
+
+def long_round(path: list) -> int:
+    """5 to 8 steps that were done twice, one round right after the other: how many. 0 if not. Shorter rounds are stopped elsewhere."""
+    return next((n for n in range(5, 9) if len(path) >= 2 * n and path[-n:] == path[-2 * n:-n] and len(set(path[-n:])) > 2), 0)
 
 
 def only_a_door(act: dict, target) -> bool:
@@ -374,6 +379,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         self._was = None
         self._full = None
         self._ideas = ""
+        self._just_copied = False       # the step before this one was ctrl+c or ctrl+x
         self._took = False
         self._landed: dict[str, str] = {}
         self._gone: set[str] = set()
@@ -630,6 +636,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
             self._full = (self._front, shown)
         title = "" if self._front_hidden() else self._front_title()
         before, self._was_title = self._was_title, title
+        typed, self._typed_blind = getattr(self, "_typed_blind", ""), ""
         if was is None or not history or was[1] == len(history):
             return
         if was[0] != self._front:       # nothing to compare, but a dialog that closed must not be waited for
@@ -643,6 +650,8 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
             said = "closed again; " + (changes(full[1], shown) or "nothing else is different")
         else:
             said = changes(was[2], shown)
+        if typed and not opened and (at := landed(was[2], shown, typed)):
+            said = f"the text went into {at}" + (f"; {said}" if said else "")
         if said and " -> error" not in history[-1] and " -> NOT" not in history[-1]:
             history[-1] = history[-1].removesuffix(" (screen did not change)") + f". Then on the screen: {said}"
 
@@ -1387,6 +1396,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         return head + mark + log
 
     _over = False
+    _typed_blind = ""           # typed without naming a field, in the step before
     _hung = False               # the program in front did not answer for half a minute: this one look goes without its elements
     _unproven: list = []        # parts of GOAL that nothing on the screen or in the files showed to the second look
     _seen_right = False         # the second look found every part of GOAL done
@@ -1534,14 +1544,21 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
 
     def _built_anew(self, el) -> bool:
         """Many pages throw a list away and build the same one again when anything changes. If exactly one thing with the same role, name,
-        window and surroundings is there now, as before, then it is that one, and the model need not be asked again."""
+        window and surroundings is there now, as before, then it is that one, and the model need not be asked again. A palette of a
+        program can have two of that name ("Blue" in both rows): then all of them must be at the same places as before."""
         same = lambda e: (e.role, e.name, e.win.lstrip("* "), e.near, e.form, e.page, e.layer)   # noqa: E731
-        if not el.name or [same(e) for e in self._elements.values()].count(same(el)) != 1:
+        old = [e for e in self._elements.values() if same(e) == same(el)]
+        if not el.name or not old or (len(old) > 1 and el.page):
             return False
         try:
             now = [e for e in self.b.snapshot() if same(e) == same(el)]
         except Exception:  # noqa: BLE001
             return False
+        if len(old) > 1:
+            places = lambda x: sorted(tuple(e.box) for e in x)     # noqa: E731
+            if len(set(places(old))) != len(old) or places(now) != places(old):
+                return False
+            now = [e for e in now if tuple(e.box) == tuple(el.box)]
         if len(now) != 1 or now[0].acc is None:
             return False
         for k in ("acc", "doc", "box", "raw", "off", "pane", "states"):
@@ -1904,6 +1921,8 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                     return (f"NOT clicked: that would apply the color it was set to last. Pick one: choose with id {el.id} and the option, like \"White\" or \"#ffffff\"")
                 self._click_el(el, count, button)
                 said = f"clicked {el.role} {el.name!r}" if a == "click" else f"{a} {el.role} {el.name!r}"
+                if self._slide_cell(el) is not None and button == "left":
+                    said += ". The cursor may still be in another cell. To write into a cell use type with its id (replace true for new text); that needs no click"
                 if a == "click" and el.layer == 0 and el.role == "push button" and el.name in ("Open", "Save") and self._by_return(el):
                     return f"clicked {el.name!r}; it did nothing, so Return was pressed in the field with the path"
                 if a == "click" and "split" in el.states and re.search(r"border", el.name, re.I):
@@ -1993,12 +2012,16 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                 return f"NOT typed: {el.role} {el.name!r} is not a text field. " + \
                     ("To rename a file use rename_file with its path" if self._in_file_manager() else "Use the id of a text or entry element")
             cell = self._typing_cell() if el is None and not renaming else None
-            if cell and (WHOLE.match(text.strip()) or (parse_ref(text) and (":" in text or re.search(r"select|go to|jump|navigat|move to", act.get("thought") or "", re.I)))):
+            if cell and (WHOLE.match(text.strip()) or (parse_ref(text) and (":" in text or re.search(r"select|go to|jump|navigat|move to|\bpast(e|ing)\b", act.get("thought") or "", re.I)
+                                                                                  or self._just_copied))):     # something was just copied: this is where it goes
                 self._repairs.append({"typed": text, "used": "selected these cells"})      # it would be written into the sheet
                 return self._select_cells({"action": "select_cells", "range": text.strip()}) + ". Nothing was written"
             if el is not None and el.role == "shape":
                 self._last_app = el.app
                 return self._type_shape(el, text, bool(act.get("replace")))
+            if (in_cell := self._slide_cell(el)) is not None:
+                self._last_app = el.app
+                return self._type_slide_cell(in_cell, el, text, bool(act.get("replace")))
             if el is not None and el.role in ("paragraph", "heading") and not el.page and el.acc is not None and self._in_office():
                 self._last_app = el.app
                 said = self._type_paragraph(el, text, bool(act.get("replace")))
@@ -2045,6 +2068,8 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                         return "NOT typed: no text field is selected. Give the id of the field to type into"
                     else:
                         return "NOT typed: the browser is in front and this page has no text field. For a new text file use write_file; for an open one focus_window first"
+            if el is None and not cell and not renaming and self._front_kind() != "terminal" and (not act.get("enter") or self._in_office()):     # after Return a page or file with that name may show
+                self._typed_blind = text        # where it went is told with what the step changed (_note_changes)
             old = (a11y.read_value(el) or "") if el is not None else ""
             one_line = el is not None and el.role in ("entry", "text", "combo box", "spin button") and el.box[3] <= 48
             if one_line and old.strip() and not act.get("replace"):
@@ -2103,8 +2128,9 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                 if cell:
                     time.sleep(0.12)
                     now = a11y.read_value(cell[0])
+                    meant = f". If you wanted to go to {text.strip()}: ctrl+z, then select_cells with range {text.strip()}" if parse_ref(text) else ""
                     return f"wrote {text[:80]!r} into the cell {cell[1]} and pressed Return" + ("" if not now or now.strip() == cell[1] else
-                        f": {now.strip()} is selected now, no longer {cell[1]}" if ":" not in now else f": {now.strip()} is still selected, the next cell in it is the current one")
+                        f": {now.strip()} is selected now, no longer {cell[1]}" if ":" not in now else f": {now.strip()} is still selected, the next cell in it is the current one") + meant
                 return f"typed {text[:80]!r}" + (f" into window {self._front_title()!r}" if el is None and self._front_title() else "") + " and pressed Return"
             if cell:
                 return f"typed {text[:80]!r} into the cell {cell[1]}; it is still being edited (Return finishes it)"
@@ -2147,6 +2173,8 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                 return f"typed; the box now holds {now[:200]!r}"
             if field is not None:
                 return f"typed; the field {field.name!r} now holds {(a11y.read_value(field) or '')[:100]!r}"
+            if el is None and self._typed_blind and self._in_office():
+                time.sleep(0.25)        # it tells the new text a little later than it shows it, and then nobody can say where it went
             return f"typed {len(text)} characters" + (f" into window {self._front_title()!r}" if el is None and self._front_title() else "")
         if a == "key":
             keys = act.get("keys", "")
@@ -3256,6 +3284,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         tried: dict[tuple, int] = {}
         unmade: dict[tuple, int] = {}         # clicks that were called off at the last moment, because the target had moved
         away = 0      # steps taken outside a terminal: rerunning a command after work elsewhere is not a repeat
+        path: list[tuple] = []        # the last actions by name instead of by number: catches longer rounds
         lately: list[str] = []        # the last actions, without the screen: catches going back and forth
         refused, last_text = 0, None
         sp = SPEED[self.o.speed]
@@ -3681,6 +3710,18 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                     result["status"] = "stuck"
                     break
                 continue
+            self._just_copied = bool(path) and '"key"' in path[-1][0] and bool(re.search(r'"ctrl ?\+ ?[cx]"', path[-1][0], re.I))
+            path.append((json.dumps({k: v for k, v in act.items() if k not in ("thought", "names", "effect", "id", "x", "y")}, sort_keys=True),
+                         (target.role, target.name) if target is not None else None))
+            del path[:-16]
+            if (n := long_round(path)) and not self._game_seen:
+                # only told, not refused: the same round for the next row or the next picture is right
+                path.clear()
+                history[-1] += (f". NOTE: the last {n} steps, with the one you just chose, are the same as the {n} before them. If the first round did not bring what GOAL asks for, this way does not work here, even if every step of it did. "
+                               "Then take another way. If each round does the next item, go on")
+                rec.event("long_round", steps=n)
+                if not self.teaching:
+                    self._ideas = self._other_ways(history, shown)
             twice = a in ("type", "append_text") and last_text == (sig, ((front or {}).get("title") or "").lstrip("*")) and len(act.get("text") or "") > 2
             still = a == "wait" and self._quiet >= 30 and not any(e.role == "terminal" for e in shown)      # a command may work for long without a word
             if (tried[here] > (7 if only_a_door(act, target) else 2) and a not in ("wait", "scroll", "turn") and not act.get("hold")) or twice or still:   # walking and looking around in a 3D game repeat by nature

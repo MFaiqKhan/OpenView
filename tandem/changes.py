@@ -101,3 +101,40 @@ def changes(old: list, new: list, limit: int = 4) -> str:
         if names:
             said.append(f"{word}: " + ", ".join(names[:limit]) + (f" and {len(names) - limit} more" if len(names) > limit else ""))
     return "; ".join(said)
+
+
+HOLDS_TEXT = ("text", "entry", "editbar", "combo box", "spin button", "paragraph", "heading", "shape", "static", "section", "table cell", "label", "seen text")
+SAME = str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"', "–": "-", "—": "-"})
+
+
+def landed(old: list, new: list, text: str) -> str:
+    """Where text that was typed without naming a field stands now, e.g.: table cell 'A1', which now reads 'Total'. Empty if it cannot be told:
+    nothing shows it, or it stood there before."""
+    plain = lambda t: " ".join((t or "").translate(SAME).lower().split())  # noqa: E731
+    want = plain(max(text.split("\n"), key=len))[:60]
+    if not want:
+        return ""
+    had = Counter((e.role, plain(e.name), plain(e.value)) for e in old)
+    there = re.compile(r"(?<!\w)" + re.escape(want) + r"(?!\w)").search         # "T1" is not in "cart12"
+    found = []
+    for i, e in enumerate(new):
+        key = (e.role, plain(e.name), plain(e.value))
+        if had[key] > 0:
+            had[key] -= 1
+        elif e.role in HOLDS_TEXT and "untrusted-instruction" not in e.states and (there(key[2]) or (there(key[1]) and not e.value)):
+            found.append(i)
+    found = [i for i in found if new[i].role != "seen text"] or found
+    if len(found) != 1:         # a search box and the result it found: only the box is where it was typed
+        found = [i for i in found if new[i].role in ("text", "entry", "editbar", "combo box", "spin button")]
+    if len(found) != 1:
+        return ""
+    e, i = new[found[0]], found[0]
+    now = _q(e.value or e.name, 80)
+    if e.role in ("paragraph", "heading"):
+        while i > 0 and new[i].role in ("paragraph", "heading"):
+            i -= 1
+        if new[i].role == "table cell" and new[i].name:
+            return f"table cell {_q(new[i].name)}, which now reads {now}"
+    if e.role == "seen text":
+        return f"the place where one can read {now} now"
+    return f"{e.role}{' ' + _q(e.name) if e.value and e.name else ''}, which now {'holds' if e.value else 'reads'} {now}"

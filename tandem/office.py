@@ -427,6 +427,49 @@ class Documents:
                         a11y.swap(p, i, c)
                     break
 
+    def _slide_cell(self, el):
+        """The cell of a table on a slide that this element is, or is a paragraph of; else None."""
+        if el is None or el.page or el.acc is None or el.role not in ("table cell", "paragraph", "heading") or not hasattr(a11y, "cell_paragraphs"):
+            return None
+        els = [e for e in self._elements.values() if e.layer]
+        if not any(e.role == "document presentation" and e.win == el.win for e in els):
+            return None
+        if el.role == "table cell":
+            return el
+        for e in reversed(els[:next((i for i, x in enumerate(els) if x is el), 0)]):       # its paragraphs follow a cell in the list
+            if e.role not in ("paragraph", "heading"):
+                return e if e.role == "table cell" and any(p == el.acc for p in a11y.cell_paragraphs(e)) else None
+        return None
+
+    def _type_slide_cell(self, cell, el, text: str, replace: bool) -> str:
+        """Straight into the cell. Through the keyboard it went into another one: LibreOffice says yes when the cursor is to be put into a
+        cell, but leaves it in the one that is being edited, and a double-click on another cell sometimes does the same (26 December 2026)."""
+        parts = a11y.cell_paragraphs(cell)
+        old = [a11y.text_of(p) for p in parts]
+        one = next((i for i, p in enumerate(parts) if el is not cell and p == el.acc), None)
+        if one is not None:
+            want, i = old[:], one
+            want[i] = text if replace else old[i] + text
+        else:
+            want = text.split("\n") if replace else old[:-1] + ((old[-1] if old else "") + text).split("\n")
+        name = cell.name or "the cell"
+        if not parts:
+            return f"NOT typed: nothing can be written into the table cell {name!r} directly. Double-click it, look where the cursor is, then type without an id"
+        lines = [x for x in "\n".join(want).split("\n") if x]
+        put = want[:len(parts) - 1] + ["\n".join(want[len(parts) - 1:])]       # lines there is no paragraph for yet go into the last one
+        for p, now, new in zip(parts, old, put + [""] * (len(parts) - len(put))):
+            if now != new:
+                a11y.put_text(p, new)
+        t0, now = time.time(), []
+        while time.time() - t0 < 1.0:       # a new paragraph is told a little later
+            time.sleep(0.1)
+            now = [a11y.text_of(p) for p in a11y.cell_paragraphs(cell)]
+            if [x for x in now if x] == lines:
+                return f"the table cell {name!r} now reads {' / '.join(now)[:300]!r}"
+        if len(lines) > len(parts) and [x for x in now if x] == lines[:len([x for x in now if x])]:
+            return f"wrote {len(lines)} lines into the table cell {name!r}. LibreOffice does not tell all of them yet: {' / '.join(now)[:200]!r}. Do not write them again"
+        return f"typed, but the table cell {name!r} now reads {' / '.join(now)[:300]!r}. Look at it and put it right"
+
     def _type_paragraph(self, el, text: str, replace: bool) -> str | None:
         """Write into one paragraph of an open document. None: do it the usual way."""
         n = len(a11y.text_of(el.acc))

@@ -739,7 +739,10 @@ try:
         try:
             {"editor": editor, "panel": panel, "web": web, "moving": moving, "system": system, "files": files, "windows": windows, "whole": whole, "spoken": spoken, "icon": icon}[part]()
         except Exception:  # noqa: BLE001
-            check(f"{part} runs to the end", False, traceback.format_exc()[-900:].replace("\n", " | "))
+            why = traceback.format_exc()[-900:].replace("\n", " | ")
+            check(f"{part} runs to the end", False, why)
+            if os.environ.get("GITHUB_ACTIONS"):          # the log needs a login, this line does not
+                print(f"::error title=mac desktop {part}::{why}")
             with __import__("contextlib").suppress(Exception):
                 shot(f"crash-{part}")
 finally:
