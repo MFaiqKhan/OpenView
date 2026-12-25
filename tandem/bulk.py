@@ -356,9 +356,21 @@ class Node:
                 if k is None or k.path != self.path:        # something came or went before it
                     k = next((c for c in (p.get_child_at_index(i) for i in range(min(p.get_child_count(), 2000))) if c is not None and c.path == self.path), None)
                 if k is None:
+                    k = self._new_address(p)
+                if k is None:
                     raise LookupError("it is not there any more")
                 self._real = k
         return self._real
+
+    def _new_address(self, p):
+        """Qt gives the rows of its lists and trees a new address with every question (VLC's settings, 26 December 2026), so there the
+        address proves nothing. If that is so here, it is the thing at the same place of the list with the same role, name and box."""
+        a, b = p.get_child_at_index(self.at), p.get_child_at_index(self.at)
+        if a is None or b is None or a.path == b.path or self.left != 0 or self.box is None:
+            return None
+        e, mine = a.get_extents(0), self.box
+        same = (e.x, e.y, e.width, e.height) == (mine.x, mine.y, mine.width, mine.height)
+        return a if same and int(a.get_role()) == self.role and (a.get_name() or "") == (self.name or "") else None
 
     def __getattr__(self, name):
         if name.startswith("__"):

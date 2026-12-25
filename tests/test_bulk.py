@@ -406,3 +406,36 @@ def test_a_dialog_that_has_just_come_up_is_seen_at_once(tmp_path, monkeypatch):
     prog.at["/root"].kids.append(chooser)
     assert a11y.file_dialog({4242}, fresh=True) == {"title": "Save As"}
     bulk.drop()
+
+
+def test_rows_with_a_new_address_for_every_question(tree, monkeypatch):
+    """Qt's lists and trees. Every row of VLC's settings counted as gone the moment it was read, and no click on one was ever made."""
+    from types import SimpleNamespace as NS
+    prog, t = tree(page())
+    t.look_ahead()
+    win, n = t.top.get_child_at_index(0), [0]
+
+    class Row(Lib):
+        def get_extents(self, _):
+            return NS(**dict(zip(("x", "y", "width", "height"), self.prog.at[self.real].box)))
+
+        def get_role(self):
+            return ROLE[self.prog.at[self.real].role]
+
+        def get_name(self):
+            return self.prog.at[self.real].name
+
+    def child(self, i):
+        t = self.prog.at[self.path]
+        if i >= len(t.kids):
+            return None
+        row, n[0] = Row(self.prog, f"/somewhere/{n[0]}"), n[0] + 1
+        row.real = self.prog.where[id(t.kids[i])]
+        return row if self.path != "/root" else Lib(self.prog, row.real)
+    monkeypatch.setattr(Lib, "get_child_at_index", child)
+    assert bulk.own(win.get_child_at_index(5)).get_name() == "Buy 5 😀"
+    rows = prog.at["/root/0"].kids
+    del rows[7]                                             # another row stands there now
+    assert isinstance(bulk.own(win.get_child_at_index(7)), bulk.Gone)
+    rows[8].box = (10, 500, 80, 18)                         # it is somewhere else now
+    assert isinstance(bulk.own(win.get_child_at_index(8)), bulk.Gone)

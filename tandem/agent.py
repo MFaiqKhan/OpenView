@@ -430,6 +430,9 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
     def _read_screen(self):
         """A browser builds its accessibility tree only when first asked, so the first read of a new
         window or page can miss text. Read again until two reads agree (at most 2 s)."""
+        if self._hung:
+            self._raw = []
+            return []
         els = self.b.snapshot(max_elems=400)
         a = self.b.active_window() if hasattr(self.b, "active_window") else None
         if a is not None and self._mute(els, a) and self._wake():
@@ -605,8 +608,10 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
             said, secs = self.brain.ask_text(
                 f"GOAL on the user's desktop: {self.ledger.text}\nPROGRAM in front: {self._front_title()[:80]!r}\nCONTROLS it shows now: {', '.join(names[:90]) or '(none named)'}\n"
                 f"TRIED ({'without success' if claim else 'it went in a circle'}):\n" + "\n".join(tried) +
-                (f'\n\nThe one who tried now says: "{claim[:300]}" That is often wrong: it stands on another page of the settings, under another name, in a hidden settings editor, '
-                 "or in a file." if claim else "") +
+                (f'\n\nThe one who tried now says: "{claim[:300]}"\nIs that so? Sometimes the thing only stands on another page of the settings, under another name, in a hidden settings editor, '
+                 "or in a file. But some requests really cannot be done: the program never had this feature, or the thing, person or device does not exist here. If GOAL names a program or a way, "
+                 "only that one counts: another program, an extension, a download, an account or a result that is only similar is no way to reach GOAL. "
+                 "If you know no concrete way that was not tried and that surely exists, reply with the one word NONE." if claim else "") +
                 "\n\nHow else can GOAL be reached in this program, in its older versions too? Name up to three really different ways, most promising first, each in one line "
                 "as concrete steps (menu > submenu > button, dialog, or keys). Plain text, at most 110 words.")
         except Exception as e:  # noqa: BLE001
@@ -614,7 +619,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
             return ""
         said = "\n".join(x for x in said.strip().splitlines() if x.strip())[:900]
         self._rec.event("other_ways", text=said, seconds=round(secs, 2))
-        return said
+        return "" if claim and re.match(r"\W*none\b", said, re.I) else said
 
     def _note_changes(self, history: list, shown: list):
         """Behind the last line of HISTORY: what that step did to the window, so that it is neither repeated nor guessed."""
@@ -900,6 +905,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         self._front = self._front_id()
         self._note_changes(history, shown)
         lines = [f"GOAL: {goal}", "HOME: ~ is the user's home folder; write every path like ~/Documents/name.txt"]
+        lines.append("TODAY: " + today())
         if self.extra_user_text:
             lines.insert(1, "AFTER THAT THE USER SAID: " + " | ".join(map(repr, self.extra_user_text)) +
                          ". This belongs to GOAL. Where the two differ, only these later words count: a result that fits the older words is WRONG now and has to be changed")
@@ -953,6 +959,9 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                 title = "[hidden by blackout]"
             wl.append(("[active] " if w["active"] else "") + repr(title))
         lines.append("WINDOWS: " + ("; ".join(wl) if wl else "none open"))
+        if self._hung:
+            lines.append("NOTE: the program in front does not answer right now, so ELEMENTS is empty. It may be busy: wait 10 seconds and look again. "
+                         "If it stays like this, go on in another window (focus_window) or without this program")
         if any(re.search(r"document recovery|has crashed|unexpectedly quit|not responding", str(w.get("title") or ""), re.I) for w in wins):
             lines.append("NOTE: a program crashed or hangs (see WINDOWS). Its other dialogs are dead: finish the recovery window first (Start / Recover), "
                          "then go on from the recovered document")
@@ -1339,14 +1348,17 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
 
     def _second_look(self, goal: str, obs: str, act: dict, img: str | None = None) -> str:
         """What the screen says against "done" ("" = nothing). The model may answer that it is done all the same."""
-        self._seen_right = False
+        self._seen_right, self._unproven = False, []
         if not self._looks_twice():
             return ""
         got, over = {}, threading.Event()
+        obs, answer = self._evidence(obs), str(act.get("summary") or "") if asks_to_be_told(goal) else ""
 
         def look():
             try:
-                got["against"] = self.brain.review(obs, str(act.get("summary") or ""), img)[0]
+                got["against"] = self.brain.review(obs, answer, img)[0]
+                got["unseen"] = list(getattr(self.brain, "unseen", ()))
+                self._rec.event("review_parts", parts=getattr(self.brain, "parts", []))
                 got["right"] = not got["against"] and bool(getattr(self.brain, "saw_right", False))
             except Exception as e:  # noqa: BLE001  (a check that cannot run must not cost the work)
                 self._rec.event("review_error", error=repr(e))
@@ -1355,10 +1367,28 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         while not over.wait(0.02):
             if self.enough.is_set() or self.stop_event.is_set():      # the user goes on to something else: nobody waits for this answer
                 return ""
-        self._seen_right = got.get("right", False)
+        self._seen_right, self._unproven = got.get("right", False), got.get("unseen", [])
         return got.get("against", "")
 
+    def _evidence(self, obs: str) -> str:
+        """What the model was shown, without its own reasons and ideas: who checks the work should not hear why it is right."""
+        out, skip = [], False
+        for ln in obs.split("\n"):
+            if skip and ln[:1] not in (" ", ""):
+                skip = ln[:1].isdigit() or ln[:1] in "-*"
+            if ln.startswith("OTHER WAYS ("):
+                skip = True
+            if not skip:
+                out.append(ln)
+        text = "\n".join(out)
+        head, mark, log = text.rpartition("\nHISTORY:\n")
+        for i, why in self._why.items():
+            log = log.replace(f"{i}. ({why[:150]}) ", f"{i}. ", 1) if why else log
+        return head + mark + log
+
     _over = False
+    _hung = False               # the program in front did not answer for half a minute: this one look goes without its elements
+    _unproven: list = []        # parts of GOAL that nothing on the screen or in the files showed to the second look
     _seen_right = False         # the second look found every part of GOAL done
 
     def _true_to_the_files(self, said: str) -> str:
@@ -1406,6 +1436,13 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         if covered():
             raise ValueError("that spot is under OpenView's own panel; scroll or use the keyboard instead")
         return x, y
+
+    def _press_at(self, el) -> tuple[int, int]:
+        """Where to click an element: its middle. The number fields of GTK 3 have wide - and + buttons inside, and the middle of the field
+        is on the edge of one of them (LibreOffice's Position and Size); there the click goes to where the number begins. GIMP's sliders
+        are number fields, too, and take the place of a click as the value."""
+        x, y, w, h = el.box
+        return self._middle((x, y, min(w, 32), h) if el.role == "spin button" and not el.page and w > h and "gimp" not in el.app.lower() else el.box)
 
     def _middle(self, box) -> tuple[int, int]:
         """The middle of the part that is on the screen: a long list or a tall page reaches far below its edge, and KDE
@@ -1563,11 +1600,11 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
             self.b.key("Escape")        # a click outside an open list only closes the list
             time.sleep(0.2)
         try:
-            x, y = self._safe_point(*self._middle(el.box))
+            x, y = self._safe_point(*self._press_at(el))
         except ValueError:
             if not (el.page and self._into_view(el, top=True)):
                 raise
-            x, y = self._safe_point(*self._middle(el.box))
+            x, y = self._safe_point(*self._press_at(el))
         if el.role == "menu" and el.layer == 0 and button == "left" and count == 1 and not el.page:
             had = {(e.name, e.box) for e in self._elements.values()}      # an entry with a submenu: in many programs it opens
             self.b.move(x, y)                                             # under the pointer, and a click closes it again
@@ -2098,6 +2135,8 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                         time.sleep(0.2)
                     now = a11y.read_value(el)
                 if now is not None:
+                    if old.strip() and now.strip() == old.strip() and text.strip() and text.strip() not in now:
+                        return f"typed {text[:80]!r}, but {el.name or 'the field'!r} still holds {now[:100]!r}: the text did not arrive there, or it counts only after Tab. Look at the field before you go on"
                     return f"typed; the field now holds {now[:100]!r}"
                 if "content unknown" in el.states:
                     return f"typed {text[:80]!r} into {el.name!r}. This program does not say what is in its fields: go on, do not type it again"
@@ -2519,9 +2558,33 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
             if dirty:
                 return f"there are unsaved changes in {dirty[-1]!r}"
         if self.rewind is not None and FILE_GOAL.search(goal) and not self._sent and self._front_kind() != "browser" and \
-                not (hasattr(self.rewind, "skipped") and self.rewind.skipped()) and not self.rewind.changes(0):
+                not (hasattr(self.rewind, "skipped") and self.rewind.skipped()) and not self.rewind.changes(0) and \
+                self._loose is not None and self._loose_files() == self._loose:
             return "no file or folder has changed since the task started"
         return ""
+
+    def _loose_files(self, most: int = 4000) -> dict | None:
+        """What lies in the allowed folders but in no restore point, such as files directly in the home folder: path -> (size, time).
+        None: there is too much of it, or GOAL names a place that is not looked at. Then nobody can say that nothing has changed."""
+        kept = [str(r) for r in getattr(self.rewind, "roots", ())]
+        if any(not any(osp.inside(p, r) or osp.same(p, r) for r in (*kept, *self.allowed_roots)) or "/." in osp.slashes(p)
+               for p in (osp.expand(x.rstrip(".,;:"), self.home) for x in re.findall(r"(?<![\w:/])(?:~|/(?=\w+/))[^\s\"',;]+", self.ledger.text))):
+            return None
+        out: dict = {}
+        for root in self.allowed_roots:
+            if any(osp.inside(root, r) or osp.same(root, r) for r in kept):
+                continue
+            for d, dirs, files in os.walk(root):
+                dirs[:] = [x for x in dirs if not x.startswith(".") and not any(osp.same(os.path.join(d, x), r) for r in kept)]
+                for name in (*dirs, *files):
+                    if name.startswith("."):
+                        continue
+                    with contextlib.suppress(OSError):
+                        st, p = os.lstat(os.path.join(d, name)), os.path.join(d, name)
+                        out[p] = (0, 0) if name in dirs else (st.st_size, st.st_mtime_ns)
+                if len(out) > most:
+                    return None
+        return out
 
     def _check_now(self, checks, files_only: bool = False) -> dict:
         if not checks:
@@ -2592,7 +2655,17 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                     raise
                 self.on_status("acting", "the program is busy, waiting for it")
                 time.sleep(rest)
-        return self.observe(history, *how)
+        try:
+            return self.observe(history, *how)
+        except Exception as e:  # noqa: BLE001
+            if "does not answer" not in str(e):
+                raise
+            self._rec.event("observe_error", error=repr(e)[:200], went_on=True)
+        self._hung = True              # the task need not end because of it: another window may do, or it answers again later
+        try:
+            return self.observe(history, *how)
+        finally:
+            self._hung = False
 
     def _ask_about_now(self, seen: tuple, heard: int, look, sure: bool, kept: tuple, history: list, *how) -> tuple:
         """The model's answer about the screen as it is when the answer comes, what the model was shown, and how often it was asked anew."""
@@ -3122,6 +3195,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         self._copied: set[str] = set()        # and the copies it made
         self.gate.made = lambda p: any(os.path.realpath(x) == p for x in (*self._made, *self._copied))       # (the home folder may be a link)
         self._at_start = {os.path.normpath(osp.expand(f, self.home)) for f in list_files(self.home, self.allowed_roots, limit=3000)}
+        self._loose = self._loose_files()
         self._file_dialog = None
         self._finish_want, self._finish_exact, self._finish_held = [], False, 0   # finish.py: the finished result, and how often Post was held back
         self._note, self._memory_hint = None, []
@@ -3219,7 +3293,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         if self.o.dry_run:
             limit = min(limit, DRY_STEPS)        # the screen never changes in a dry run: a plan, not a task
             result["planned"] = self.planned
-        retries, looked = self.o.retries_after_failed_check, None      # looked: how much the user had said when the result was looked at a second time
+        retries, looked, shown_it = self.o.retries_after_failed_check, None, False      # looked: how much the user had said when the result was looked at a second time
         last_sig, same = None, 0
         changed_last = True
         confirmations = []
@@ -3531,6 +3605,15 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                     if self.enough.is_set() and len(self.extra_user_text) == heard:
                         result.update(status="done-claimed", summary=act.get("summary", ""))     # they have the answer and have said what comes next
                         break
+                    if not against and self._unproven and not shown_it and len(self.extra_user_text) == heard:
+                        shown_it, looked = True, -1      # once: bring it onto the screen, and it is looked at again
+                        rec.event("unproven", parts=self._unproven)
+                        self.on_claim("")
+                        history.append("done -> NOT SHOWN YET: nothing on the screen, in the files read or in the results of your steps shows this part of GOAL: "
+                                       + "; ".join(self._unproven[:4]) + ". Look at it in one or two steps (open the file, page, sheet or setting, or read it back), put right what is missing, "
+                                       "then reply done again. If it cannot be shown, reply done again")
+                        changed_last = True
+                        continue
                     if against or len(self.extra_user_text) != heard:
                         self.on_claim(None if against else "")
                         if against:
@@ -4121,6 +4204,24 @@ def list_files(home: str, roots: list[str], limit: int = 60) -> list[str]:
     if sum(map(len, per)) > limit:
         per = [p[:max(4, limit // len(per))] for p in per]
     return [f for p in per for f in p][:limit]
+
+
+def today() -> str:
+    """Like "Saturday, 26 December 2026": always in English, whatever the language of the computer. Without the time: this line stands
+    near the top, and a service reads the text anew from the first letter that is different."""
+    t = time.localtime()
+    return "{}, {} {} {}".format(("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")[t.tm_wday], t.tm_mday,
+                                 ("January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December")[t.tm_mon - 1], t.tm_year)
+
+
+def asks_to_be_told(goal: str) -> bool:
+    """Is what the assistant says at the end (a part of) the result? "How do I look?" is, "Can you make it bold?" is not."""
+    g = goal.split("\nMy computer's password")[0]
+    return bool(TOLD.search(g)) or any(s.strip() and not ASKS_TO_DO.match(s) for s in re.findall(r"[^.!?\n]*\?", g))
+
+
+ASKS_TO_DO = re.compile(r"\W*(?:(?:hey|hi|hello|ok|please|and|so|also)\W+)*(?:(?:can|could|would|will|may|might) (?:you|i ask you|we)\b|(?:do|would) you mind\b|how (?:can|do|could|would|should) (?:i|we)\b|how about\b|why don.t you\b)(?!.{0,40}\b(?:tell|say|find out|check (?:if|whether)|explain)\b)", re.I)
+TOLD = re.compile(r"\b(?:tell|show|remind) (?:me|us) (?:what|which|who|when|where|why|how|if|whether|about|the)\b|\b(?:let me know|answer me|explain|summari[sz]e .{0,40}\b(?:to|for) me|what do you think|read (?:it|this|them|that) (?:out|aloud|to me))\b", re.I)
 
 
 def recent_files(home: str, roots: list[str], since: float, limit: int = 8) -> list[str]:

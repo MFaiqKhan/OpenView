@@ -1,5 +1,19 @@
 # Changelog
 
+## Bugs from the full OSWorld run (26 December 2026)
+
+- **Rows in Qt lists and trees can be clicked.** Qt gives a row a new address with every question, and OpenView took each one for "no longer on the
+  screen". In VLC's settings 0 clicks got through before, now 14 of 14 rows; Qt Designer 5 of 5 (`tests/rows_and_numbers.py`).
+- **Number fields with - and + inside (GTK 3) take what is typed.** The click went to the edge of the - button. LibreOffice's Position and Size works now.
+  If a field still holds its old value after typing, OpenView says so instead of "typed".
+- "No file has changed" is no longer said when a file directly in the home folder changed.
+- The model is told today's date.
+- "This cannot be done" stands if there is no other real way. Before, OpenView always asked for three other ideas and went on with them.
+- A program that hangs for half a minute no longer ends the task: OpenView goes on with the other windows. (Tested with a stand-in only.)
+- **The check at the end no longer reads the worker's own reasons and report,** only what was done and what is there. An answer the user asked for is still checked.
+  What nothing shows is looked at once more instead of passing silently.
+  This made the check hardly better: on 50 wrong and 50 right results of the benchmark it objects to 4 wrong ones (before: 2) and to 2 right ones (before: 1).
+
 ## Real websites (25 December 2026)
 
 Found by reading the failed internet tasks of the full OSWorld run.
