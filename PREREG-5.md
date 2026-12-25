@@ -13,3 +13,17 @@
   before the freeze; none was ever run with a model. The two parts are reported separately.
 - Changed today, before the freeze: the mark `impossible` with its line in the instructions (it did not exist, and an agent without it cannot score on those 26).
 - Pilot: tasks 0 and 9 (seen before) with the model; setup and grader only for 256, 260, 274, 287, 343, 345, 356.
+
+## After the run: the failed internet tasks once more (written 25 December 2026, before this second run)
+
+- **Tasks:** the 84 internet tasks without full marks in the main run (43), and all tasks that ended in a crash of OpenView (8; two of them are among the 43): 49 in all.
+- **Code:** commit fb5e407 (long pages, waiting, drop-downs, zooming in before a click), frozen in `eval/results/osworld-rerun-1`. Everything else as in the main run. Once each.
+- **This is not a score for unseen tasks.** The failures were read to make the fixes, and only tasks that failed get a second try, so luck alone makes the number go up.
+  It is reported as "of the 49, so many now pass", next to the main score, never in its place.
+
+### Results (25 December 2026)
+
+- **Main run, 361 graded:** mean 0.665, 231 with full marks. Offline (seen before) 0.754, internet 0.499, impossible 0.346; the 110 not seen before 0.463.
+  Task 0 counts as 0 (its grader could not reach Chrome, twice).
+- **Second run, 49 of 49 graded:** 13 now have full marks; 2 of these 49 had them in the main run. Mean on these 49: 0.075 -> 0.330.
+  This is not a second score for the benchmark (see the rule above). The main result stays 0.665.
