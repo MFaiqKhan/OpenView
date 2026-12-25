@@ -1298,16 +1298,27 @@ class CloudTest(unittest.TestCase):
             self.assertNotIn("k-secret", str(e.exception))
 
     def test_it_points_and_then_looks_closer(self):
-        """The first answer is roughly right; the second one is given on the part around it."""
-        b, sizes = cloud.DeepSeek("deepseek", key="k"), []
-        for second, want in (('{"x": 500, "y": 250}', (900 + 480, 480 + 135)), ('{"x": 5000, "y": 1}', (1380, 750))):
-            self.replies, self.got = [(200, '{"x": 719, "y": 694}'), (200, second)] + [(200, second)] * 2, []
-            x, y = cloud.Pointer(b).find(np.zeros((1080, 1920, 3), np.uint8), "click the gear")
-            self.assertTrue(abs(x - want[0]) < 3 and abs(y - want[1]) < 3, (x, y))
-            for _, body in self.got[:2]:
-                url = next(p for p in body["messages"][-1]["content"] if p["type"] == "image_url")["image_url"]["url"]
-                sizes.append(Image.open(io.BytesIO(base64.b64decode(url.split(",")[1]))).size)
-        self.assertEqual(sizes[:2], [(1280, 720), (960, 540)])
+        """The first answer is roughly right; the next ones are given on the enlarged part around it, until two of them agree."""
+        b, black = cloud.DeepSeek("deepseek", key="k"), np.zeros((1080, 1920, 3), np.uint8)
+        whole = lambda x, y: json.dumps({"x": x, "y": y})  # noqa: E731
+        part = lambda x, y: json.dumps({"shows": True, "x": x, "y": y})  # noqa: E731
+        there, gone = part(500, 500), '{"shows": false}'            # the middle of the part = the same place again
+        for says, start, want, looks in (
+                ([whole(500, 500), there], None, (960, 540), 2),                                # agrees at once
+                ([whole(500, 500), part(900, 500), there], None, (1152, 540), 3),               # corrected by 192 px, and that is confirmed
+                ([whole(500, 500), part(900, 500), part(100, 500)], None, None, 3),             # never the same place twice: no click
+                ([whole(500, 500), gone, whole(200, 500), gone], None, None, 4),                # not there, and not at the next place either: no click
+                ([there, there], (100, 1000), (240, 945), 3),                                   # the model said about where; near a corner the part does not leave the picture
+                ([gone, whole(250, 500), there], (1800, 500), (480, 540), 4),                   # not where the model said: found in the whole picture
+                ([gone, whole(940, 463), *[whole(500, 500)] * 2], (1800, 500), (1680, 500), 5)):       # the whole picture says the same place again: so it is there
+            self.replies, self.got = [(200, s) for s in says], []
+            p = cloud.Pointer(b)
+            got = p.find(black, "click the gear", start=start)
+            self.assertEqual((len(p.looks), self.replies), (looks, []))
+            self.assertEqual(got and tuple(round(v) for v in got), want)
+            sizes = [Image.open(io.BytesIO(base64.b64decode(next(q for q in body["messages"][-1]["content"] if q["type"] == "image_url")["image_url"]["url"].split(",")[1]))).size
+                     for _, body in self.got]
+            self.assertEqual(sizes[0 if start else 1], (960, 540))       # the part: 480 x 270 pixels, twice as large
         a = Agent(FakeBackend([]), b, home=tempfile.mkdtemp(dir=TMP), options=Options(speed="fast"))
         with mock.patch.object(type(a.eyes), "can_find", lambda s: False):
             self.assertIsInstance(a._finder(), cloud.Pointer)
@@ -2606,7 +2617,11 @@ class WhatChangedTest(unittest.TestCase):
         self.assertNotRegex(unsure, r"x,y|0-1000|to_x|cannot see")
         self.assertIn("read ELEMENTS and the screenshot", unsure)
         self.assertNotIn('"look"', unsure)
-        self.assertIn('"look"', system_for(NS(sees=True, aims=False, finds=True, series=True)))
+        closer = system_for(NS(sees=True, aims=False, finds=True, series=True))         # it points roughly, and is asked again on the enlarged part
+        self.assertIn('"look": "the yellow triangle", "x": 420', closer)
+        from tandem.brain import schema_for
+        act = {"thought": "t", "action": "click", "look": "the yellow triangle", "x": 420, "y": 310}
+        self.assertEqual(cloud.fits(act, schema_for(NS(sees=True, aims=False, finds=True, series=True))), "")
         self.assertFalse(points(cloud.DeepSeek))
 
 
@@ -2667,8 +2682,47 @@ class CanvasTest(unittest.TestCase):
     def test_a_guessed_place_is_refused(self):
         did, seen = self.blind([{"action": "drag", "id": 13, "to_x": 950, "to_y": 525}, {"action": "drag", "x": 20, "y": 500, "to_x": 300, "to_y": 500}, {"action": "click", "x": 950, "y": 10}])
         self.assertEqual(did, [])
-        self.assertIn("NOT dragged: you cannot aim by eye", seen[2])
+        self.assertIn("NOT dragged: you cannot aim a drag by eye", seen[2])
         self.assertIn("NOT clicked: you cannot aim by eye", seen[3])
+
+
+class CloserLookTest(unittest.TestCase):
+    """A model that sees well and aims badly points at a place: OpenView enlarges that part and asks again before it clicks."""
+    def go(self, script, answers, els=(), **opts):
+        b, br, asked = FakeBackend([el(1, "push button", "Other", box=(10, 10, 60, 20)), *els]), FakeBrain(script), []
+        W, H = b.screen_size()
+        b.focus_boxes = lambda: [(0, 0, W, H)]
+        shot = np.random.default_rng(1).integers(0, 255, (H, W, 3), np.uint8)
+        b.frame = lambda: (shot, time.time())
+        br.sees, br.aims, br.picture = True, False, (1280, 80)
+        a = Agent(b, br, home=tempfile.mkdtemp(dir=TMP), options=Options(speed="fast", **opts))
+
+        class Finder(cloud.Pointer):
+            def find(self, img, what, zoom=True, start=None):
+                asked.append((what, start and tuple(round(v) for v in start), img.shape[:2]))
+                self.looks = [start, None]
+                return answers.pop(0)
+        with mock.patch.object(a, "_finder", lambda: Finder(br) if a.o.grounding not in ("local", "verify") else None):
+            a.run("make the drawing on this page ready for the class")
+        return b, br, asked, (W, H)
+
+    def test_a_place_is_looked_at_again_and_then_clicked(self):
+        point = {"thought": "The yellow triangle is on the right", "action": "click", "x": 800, "y": 500}
+        for more, what in (({}, point["thought"]), ({"look": "the yellow triangle"}, "the yellow triangle")):
+            b, br, asked, (W, H) = self.go([{**point, **more}], [(W0 := 500, 210)])
+            self.assertEqual(asked[0][:2], (what, (round(.8 * W), round(.5 * H))))
+            clicks = [d for d in b.did if d[0] == "click"]
+            self.assertEqual([tuple(clicks[0][1:3])], [(W0, 210)], br.seen[-1][-600:])
+
+    def test_what_is_listed_at_that_place_is_clicked_by_its_number(self):
+        b, br, *_ = self.go([{"action": "double_click", "x": 800, "y": 500}], [(505, 208)], [el(2, "push button", "Triangle", box=(480, 200, 60, 20))])
+        self.assertIn("double_click push button 'Triangle'", br.seen[1])
+
+    def test_no_click_if_the_looks_do_not_agree_or_nothing_may_look(self):
+        for answers, opts, why in (([None], {}, "was not found for sure in the picture"), ([], {"grounding": "local"}, "cannot aim by eye")):
+            b, br, *_ = self.go([{"action": "click", "look": "", "x": 800, "y": 500}] if not opts else [{"action": "click", "x": 800, "y": 500}], answers, **opts)
+            self.assertEqual([d for d in b.did if d[0] == "click"], [])
+            self.assertIn(why, br.seen[1])
 
 
 class MailProgramTest(unittest.TestCase):

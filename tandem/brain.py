@@ -45,7 +45,7 @@ ACTION_SCHEMA = {"oneOf": [
     _act("select_text", {"text": _S, "id": _I, "all": _B}, ["text"]),
     _act("choose", {"id": _I, "option": _S}, ["id", "option"]),
     _act(CLICKS, {"x": _I, "y": _I}, ["x", "y"]),
-    _act(CLICKS, {"look": _S}, ["look"]),
+    _act(CLICKS, {"look": _S, "x": _I, "y": _I}, ["look"]),
     _act("type", {"text": _S, "id": _I, "look": _S, "replace": _B, "enter": _B}, ["text"]),
     _act("key", {"keys": _S, "hold": {"type": "number"}}, ["keys"]),
     _act("turn", {"dx": _I, "dy": _I}, ["dx", "dy"]),
@@ -304,7 +304,8 @@ _SEES_ONLY = ("You get a screenshot to understand the screen: what a photo, char
               "If what you need is not listed, open the menu, tab, panel or dialog that should have it, scroll, or use a key.")
 
 
-_BY_LOOK = ' A thing that shows in the screenshot and is not in ELEMENTS: describe it instead of giving an id, {"action": "click", "look": "the yellow triangle"}. That is slow, so only when there is no id.'
+_BY_LOOK = (' A thing that shows in the screenshot and is not in ELEMENTS: say what it is and about where, {"action": "click", "look": "the yellow triangle", "x": 420, "y": 310} '
+            "(x and y on a 0-1000 grid over the screenshot, 0,0 top left). OpenView then enlarges that part and asks once more where it is. That is slower, so only when there is no id.")
 
 
 def points(brain) -> bool:

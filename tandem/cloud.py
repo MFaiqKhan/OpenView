@@ -10,6 +10,7 @@ import contextlib
 import copy
 import getpass
 import json
+import math
 import os
 import queue
 import re
@@ -982,33 +983,61 @@ class DeepSeek(Brain):
 
 
 class Pointer:
-    """Finds a thing by its look with a cloud model that sees well and aims badly: it points, and points again in the part around
-    that place. Slow (two pictures), so only for things without a name in the list, and only if no finder runs on this computer."""
+    """Finds a thing by its look with a cloud model that sees well and aims badly: it points, and points again in the enlarged part around
+    that place, until two looks agree. Slow (two or three pictures), so only for things without a name in the list, and only if no finder runs on this computer."""
     SCHEMA = {"type": "object", "properties": {"x": {"type": "integer"}, "y": {"type": "integer"}}, "required": ["x", "y"]}
     ASK = "Where on this screenshot must one click to do this: {what}\nx and y are on a 0-1000 grid over the whole picture, 0,0 is the top left corner."
+    PART = {"type": "object", "properties": {"shows": {"type": "boolean"}, "x": {"type": "integer"}, "y": {"type": "integer"}}, "required": ["shows"]}
+    ASK_PART = ("This is an enlarged part of a screenshot. What must be clicked here is: {what}\nshows: is that in this part? false if it is not. "
+                "If it shows: x and y of its middle, on a 0-1000 grid over this picture, 0,0 is the top left corner.")
 
     def __init__(self, brain):
-        self.brain, self.seconds = brain, 0.0
+        self.brain, self.seconds, self.looks = brain, 0.0, []
 
-    def once(self, img, what: str) -> tuple[float, float] | None:
-        said, _ = self.brain._chat([{"role": "user", "images": [vision.jpeg_b64(img, *self.brain.picture)], "content": self.ASK.format(what=what)}], self.SCHEMA)
+    def once(self, img, what: str, part: bool = False) -> tuple[float, float] | None:
+        said, _ = self.brain._chat([{"role": "user", "images": [vision.jpeg_b64(img, *self.brain.picture)], "content": (self.ASK_PART if part else self.ASK).format(what=what)}],
+                                   self.PART if part else self.SCHEMA)
         d = json_or_none(said) or {}
         x, y = d.get("x"), d.get("y")
-        if not all(isinstance(v, (int, float)) and 0 <= v <= 1000 for v in (x, y)):
+        if part and d.get("shows") is not True or not all(isinstance(v, (int, float)) and 0 <= v <= 1000 for v in (x, y)):
             return None
         return x / 1000 * img.shape[1], y / 1000 * img.shape[0]
 
-    def find(self, img, what: str, zoom: bool = True) -> tuple[float, float] | None:
-        """The point in pixels of this picture (rows, columns, colors)."""
-        t0, p = time.time(), self.once(img, what)
+    def close(self, img, at, what: str, sure: bool = False) -> tuple[float, float] | None:
+        """Point again in a quarter of the picture around a place, enlarged. None: it does not show there (sure: it does, only where?)."""
+        import numpy as np
+        from PIL import Image
         H, W = img.shape[:2]
-        if p is not None and zoom and W * H > 200_000:
-            w, h = W // 2, H // 2
-            x, y = min(max(0, int(p[0]) - w // 2), W - w), min(max(0, int(p[1]) - h // 2), H - h)
-            q = self.once(img[y:y + h, x:x + w], what)
-            p = p if q is None else (x + q[0], y + q[1])
+        w, h = min(W, max(W // 4, 320)), min(H, max(H // 4, 180))
+        x, y = min(max(0, int(at[0]) - w // 2), W - w), min(max(0, int(at[1]) - h // 2), H - h)
+        k = max(1, min(4, 1280 // w))
+        cut = Image.fromarray(img[y:y + h, x:x + w])
+        q = self.once(np.asarray(cut.resize((w * k, h * k), Image.LANCZOS) if k > 1 else cut), what, part=not sure)
+        return q and (x + q[0] / k, y + q[1] / k)
+
+    def find(self, img, what: str, zoom: bool = True, start: tuple | None = None) -> tuple[float, float] | None:
+        """The point in pixels of this picture (rows, columns, colors), or None if the looks do not agree on one. start: about where
+        it is, if that is known. Measured on OSWorld-G (bench/pointing.py): looks that agree are mostly right, others hardly ever."""
+        t0, p, H, W = time.time(), start or self.once(img, what), *img.shape[:2]
+        self.looks = [p]
+        if zoom and W * H > 200_000:
+            p = self._agreed(img, p, what) if p is not None else None
+            if p is None and self.looks[-1] is None and len(self.looks) > 1:         # "it does not show here": where is it, in the whole picture? The same place again: it does show there
+                self.looks.append(q := self.once(img, what))
+                if q is not None:
+                    p = self._agreed(img, q, what, sure=math.dist(q, self.looks[0]) < W / 16)
         self.seconds = time.time() - t0
         return p
+
+    def _agreed(self, img, p, what: str, sure: bool = False) -> tuple[float, float] | None:
+        W = img.shape[1]
+        for near in (W / 160, W / 77):           # 12 and 25 pixels on a screen of 1920
+            q = self.close(img, p, what, sure)
+            self.looks.append(q)
+            if q is None or math.dist(p, q) <= max(near, 6):
+                return q
+            p = q
+        return None
 
 
 def json_or_none(text: str):

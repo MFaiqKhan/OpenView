@@ -762,8 +762,21 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                     "or use look instead of x and y")
         return ""
 
-    def _look_for(self, act: dict) -> str:
-        """The model describes a thing that has no number: find it in the picture and give it one."""
+    def _point_again(self, act: dict) -> str:
+        """A model that aims badly gave a place instead of a number. Its point says roughly where: the picture is enlarged there, it
+        points once more, and what stands at that place gets a number. What cannot be done that way stays refused (_click)."""
+        if not getattr(self.brain, "sees", True) or points(self.brain) or self._direct or self._finder() is None or \
+                not (act.get("look") or self._blind_guess(act, "x", "y")):        # on a drawing sheet a bare place may be worked out from the places of other things
+            return ""
+        at = self._xy(act)
+        for k in ("x", "y"):
+            act.pop(k)
+        if not act.get("look"):
+            act["look"] = " ".join(str(act.get("thought") or "").split())[:200] or "click here"
+        return self._look_for(act, at)
+
+    def _look_for(self, act: dict, around: tuple | None = None) -> str:
+        """The model describes a thing that has no number: find it in the picture and give it one. around: where the model says it is."""
         what = " ".join(str(act.get("look") or "").split())[:200]
         if self._front_hidden():
             return "NOT done: the window in front is private. Open an app or focus another window first"
@@ -776,11 +789,18 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         a = self.b.active_window()
         x0, y0, w, h = next((w["box"] for w in self.b.windows() if a and w.get("id") == a["id"]), (0, 0, W, H))
         cut = frame[max(0, int(y0 * fh / H)):int((y0 + h) * fh / H), max(0, int(x0 * fw / W)):int((x0 + w) * fw / W)]
+        if around is not None and not (x0 <= around[0] < x0 + w and y0 <= around[1] < y0 + h):       # beside the front window, on a panel for example
+            x0, y0, w, h, cut = 0, 0, W, H, frame
         self.on_status("thinking", f"looking for {what}")
-        p = finder.find(cut, what)
-        self._rec.event("look_for", what=what, point=p, seconds=round(finder.seconds, 2))
+        if around is not None and isinstance(finder, cloud.Pointer):
+            p = finder.find(cut, what, start=((around[0] - max(0, x0)) * fw / W, (around[1] - max(0, y0)) * fh / H))
+        else:
+            p = finder.find(cut, what)
+        self._rec.event("look_for", what=what, around=around, point=p, seconds=round(finder.seconds, 2))
         if p is None:
-            return f"error: {what!r} was not found in the picture"
+            return (f"NOT clicked: {what!r} was not found for sure in the picture, also after looking closer. "
+                    "Use an id from ELEMENTS, a menu or a key, or describe it differently" if isinstance(finder, cloud.Pointer) and len(finder.looks) > 1 else
+                    f"error: {what!r} was not found in the picture")
         x, y = max(0, x0) + p[0] * W / fw, max(0, y0) + p[1] * H / fh
         on = self._element_over(x, y)
         if on is not None and on.acc is not None:       # the list is older than this picture: does what was listed there still stand there?
@@ -1635,7 +1655,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         if (el is None and not ("x" in act and "y" in act)) or (end is None and not ("to_x" in act and "to_y" in act)):
             return "error: drag needs id and to from ELEMENTS, or x, y, to_x and to_y on the 0-1000 grid"
         if (el is None and self._blind_guess(act, "x", "y")) or (end is None and self._blind_guess(act, "to_x", "to_y")):
-            return ("NOT dragged: you cannot aim by eye, so this place would be a guess. Use ids from ELEMENTS, or set the place or size with numbers: "
+            return ("NOT dragged: you cannot aim a drag by eye, so this place would be a guess. Use ids from ELEMENTS, or set the place or size with numbers: "
                     "most programs have a dialog, a field or a menu for that")
         canvas = self._canvas if end is None or end.role == "seen text" else None
         was = self._picture(canvas) if canvas else None
@@ -3407,15 +3427,18 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
             given = self._elements.get(act.get("id")) if act.get("id") is not None else None
             if act.get("look") and given is not None and a in ("click", "double_click", "right_click", "type") and not looks_like(given, act["look"]):
                 act.pop("id")       # the description is what the model means; an id that does not match it was a guess
-            if act.get("look") and act.get("id") not in self._elements and a in ("click", "double_click", "right_click", "type"):
+            not_seen = ""
+            if "x" in act and "y" in act and act.get("id") not in self._elements and a in ("click", "double_click", "right_click"):
+                not_seen = self._point_again(act)
+            if not not_seen and act.get("look") and act.get("id") not in self._elements and a in ("click", "double_click", "right_click", "type"):
                 not_seen = self._look_for(act)
-                if not_seen:
-                    history.append(f"{a} {act['look']!r} -> {not_seen}")
-                    st = {"step": step, "action": act, "decide_s": round(tdec, 3), "outcome": not_seen}
-                    rec.event("step", **st)
-                    steps.append(st)
-                    changed_last = True
-                    continue
+            if not_seen:
+                history.append(f"{a} {act['look']!r} -> {not_seen}")
+                st = {"step": step, "action": act, "decide_s": round(tdec, 3), "outcome": not_seen}
+                rec.event("step", **st)
+                steps.append(st)
+                changed_last = True
+                continue
             target = self._elements.get(act.get("id")) if act.get("id") is not None else None
             if target is None and act.get("id") is not None and "x" not in act and a in ("click", "double_click", "right_click", "type", "choose", "drag"):
                 # a number that is not in the list (small models invent long ones): back to the model, never a question for the user

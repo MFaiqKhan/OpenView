@@ -17,6 +17,16 @@ Found by reading the failed internet tasks of the full OSWorld run.
 - Commands are checked on Python 3.10 too (only the benchmark's containers use it; seven tasks crashed there).
 - New rule for the model: stay on the site that is open and use its own search and filters.
 
+## Zooming in before a click (25 December 2026)
+
+- **A model that sees well but aims badly may point again.** It says what it wants and about where. OpenView enlarges that part of the picture and asks
+  once more, until two looks agree, then clicks. If the thing does not show in that part, the whole picture is searched again. If the looks never agree,
+  there is no click. Before, a place that was not in the list was refused ("you cannot aim by eye").
+- Measured with DeepSeek V4.1 Flash on 210 pictures of OSWorld-G that were not used before, once: right 129 times (61%), 26 times no click. The way
+  before (one closer look, not enlarged): 105 (50%). One look at the whole picture: 102 (49%). The closer looks take 1.8 s (median), so what has a number is still clicked by its number.
+- On a page whose buttons are only drawn: 12 of 12, and 11 of 12 when the first point was 150 to 420 pixels off (`tests/closer_look.py`).
+- Dragging between two places that are not in the list is still refused for such a model.
+
 ## Right after 0.3.1 (24 December 2026)
 
 - **Clicks on things that move were aimed about 20 ms too far ahead** on Wayland and on the Mac. 0.3.1 aims a second time right before
