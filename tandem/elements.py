@@ -49,6 +49,13 @@ def fit(els: list, most: int) -> list:
     """At most so many elements, in their order. Long lists are shortened first: a dialog with 150 colors must not lose its OK button."""
     if len(els) <= most:
         return els
+    # of a web page, what is scrolled out of view goes first: an open calendar at the end of a long page must keep its days
+    out_of_view = [e for e in els if e.page and "offscreen" in e.states]
+    if out_of_view:
+        gone = {id(e) for e in out_of_view[max(0, most - (len(els) - len(out_of_view))):]}
+        els = [e for e in els if id(e) not in gone]
+        if len(els) <= most:
+            return els
     keep = [e for e in els if e.role not in MANY]
     room = max(0, most - len(keep))
     out = []
@@ -228,6 +235,29 @@ def _inside(e: Element, n: Element) -> bool:
     return n.role in INTERACTIVE and n.role not in PROSE and e.name.strip() in n.name and x >= a - 2 and y >= b - 2 and x + w <= a + c + 2 and y + h <= b + d + 2
 
 
+SAYS_ONLY = {"static", "paragraph", "label", "heading", "image", "caption", "section"}      # roles that only show words
+EMPTY_ROWS = {"list item", "table row", "landmark", "paragraph", "section"}
+
+
+def repeats(e: Element, before: list[Element]) -> bool:
+    """On a web page: does this one only say again what was just listed at the same place (a paragraph, then its words), or nothing at all?
+    Such lines were a quarter of the long lists, and the end of the page was cut off for them."""
+    if not e.page or e.value or "focusable" in e.states or "focused" in e.states:
+        return False
+    if not e.name.strip():
+        return e.role in EMPTY_ROWS and "selected" not in e.states and "checked" not in e.states
+    if e.role == "static" and e.name.strip() in "\u2022\u25e6\u25aa\u2023\u00b7":
+        return True         # the dot in front of a list row
+    if e.role not in SAYS_ONLY:
+        return False
+    (x, y, w, h), said = e.box, squeezed(e.name)
+    for n in before[-4:]:
+        a, b, c, d = n.box
+        if n.page and n.win == e.win and said == squeezed(n.name) and x >= a - 3 and y >= b - 3 and x + w <= a + c + 3 and y + h <= b + d + 3:
+            return True
+    return False
+
+
 def tidy_page(els: list[Element]) -> list[Element]:
     """Drop labels that only repeat the field next to them, and mark controls that share a name."""
     out = []
@@ -239,6 +269,11 @@ def tidy_page(els: list[Element]) -> list[Element]:
             if n is not None and n.page and n.name and (e.name.startswith(n.name) or n.name.startswith(e.name)) and \
                     (n.role in FIELDS or (e.role == "label" and n is els[i + 1] and n.role not in PROSE)):
                 continue
+        if repeats(e, out):
+            continue
+        if e.page and e.role == "list item" and not e.value and not {"focusable", "selected", "checked", "expandable"} & e.states and i + 1 < len(els) and \
+                els[i + 1].page and els[i + 1].role in ("link", "button", "push button") and squeezed(els[i + 1].name) == squeezed(e.name):
+            continue        # the row of a menu, and then the link that is all of it
         out.append(e)
     for i, e in enumerate(out):     # Chrome's settings: a small bubble points at the row behind which the search found something
         if e.page and e.role == "paragraph" and (m := re.fullmatch(r"(\d+) results?", e.name)):

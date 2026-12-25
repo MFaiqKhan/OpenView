@@ -375,6 +375,7 @@ class Tree:
         self.bus, self.root, self.pid, self.enough, self.takes = bus, app, pid, enough, takes
         self.texts, self.blocks, self.unlisted, self.wide = frozenset(texts), frozenset(blocks), frozenset(unlisted), wide
         self.queue, self.flying, self.good, self.n, self.silent, self.lost = [], 0, 0, 0, 0, 0
+        self.away = 0          # of the good ones, those scrolled out of view: the list takes only half of its length of them
         self.windows, self.front, self.behind = 0, False, []     # windows whose facts are still on their way; is an ordinary one in front? the others
         self._toolkit = None
         bus.forget()
@@ -488,8 +489,11 @@ class Tree:
                 return
         elif not (showing or role == "application" or d.page and d.bits >> VISIBLE & 1) or d.depth >= (72 if d.page else 40):
             return
+        if not showing and not inner and d.page and self.away >= self.enough // 2:
+            return
         if (role in self.texts or d.name and role not in self.unlisted) and self._listed(d):
             self.good += 1
+            self.away += not showing
         if role in self.texts and role not in ("password text", "terminal") or role in self.blocks and not (d.name or "").strip():
             d.words = Words(d)
             d.words.have = ()

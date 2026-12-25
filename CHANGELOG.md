@@ -1,5 +1,22 @@
 # Changelog
 
+## Real websites (25 December 2026)
+
+Found by reading the failed internet tasks of the full OSWorld run.
+
+- **Long web pages: calendar days, search results and open menus were missing from what the model gets.** The list was cut at 160 things, in the
+  order of the page, and web pages say most texts twice. Now repeats and empty rows are left out, what is on the screen comes before what is
+  scrolled away, and a strong model gets up to 240 things (a small local one still 160).
+- **Waiting costs one step instead of twenty.** In a terminal one wait lasts until the command has ended, for a download until it is there (at most
+  90 seconds each). "Watch until calm" no longer ends while a silent command is still running.
+- A drop-down that does not tell its choices is opened by a click. Before, OpenView asked for a choice by name and named none.
+- Several web pages or files read at once fit for a strong model. Before, each was cut, and the same pages were read again and again.
+- "Apply Filters" and "Search" no longer want every field filled in. Calendar days, date fields and arrows no longer count as sending something.
+- An address that stood in full on a web page may be opened, even if its words also stand in one of your files.
+- A program that does not answer for a few seconds no longer ends the task.
+- Commands are checked on Python 3.10 too (only the benchmark's containers use it; seven tasks crashed there).
+- New rule for the model: stay on the site that is open and use its own search and filters.
+
 ## Right after 0.3.1 (24 December 2026)
 
 - **Clicks on things that move were aimed about 20 ms too far ahead** on Wayland and on the Mac. 0.3.1 aims a second time right before

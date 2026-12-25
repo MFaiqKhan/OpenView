@@ -12,6 +12,7 @@ import threading
 import time
 from concurrent.futures import Future
 from dataclasses import dataclass, field, replace
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -50,6 +51,8 @@ SPEED = {  # settle timeout, quiet window, image policy
 HAND_GRACE = 1.0      # seconds at the start of a task in which the mouse may still move
 DRY_STEPS = 15        # a dry run plans at most this many steps: the screen does not change, so more would be guesses
 SETTLE_MORE = 2.5     # change gate: seconds a screen that still builds up may take before the model is asked about it
+BUSY_AT_MOST = 90.0   # one wait step for a command or a download that is still going on
+SILENT_AT_MOST = 25.0 # ... and while nothing at all changes on the screen
 LOCAL_WAITS = 1       # change gate: waits OpenView adds by itself when the model's wait saw nothing change
 BUSY = re.compile(r"\b(loading|please wait|one moment|processing|uploading|searching)\b", re.I)   # a window that says it is not ready
 NO_CHANGE = " (screen did not change)"
@@ -128,6 +131,57 @@ def gives_up(said: str, goal: str) -> bool:
     if re.search(r"https?://|\bwww\.", goal, re.I) or re.match(r"\s*(what|which|who|whose|when|where|why|how|is|are|does|do|did|has|have|was|were)\b", goal, re.I) and "?" in goal:
         return False
     return bool(GIVES_UP.search(re.sub(r"'[^']*'|\"[^\"]*\"", "''", said)))
+
+
+PROMPT = re.compile(r"(^|[^\s\d#$])\s?[$#\u276f\u279c\u00bb]\s*$|[A-Za-z~\])]%\s*$|[\w~/\\)\]:]\s?>\s*$|^(>>>|\.\.\.|In \[\d+\]:|mysql>|sqlite>)\s*$")
+ASKS = re.compile(r"(\?|:|\[[yn]/[yn]\]|\([yn]/[yn]\)|\(yes/no[^)]*\))\s*$|\bpress (any|enter|return|q)\b|\(END\)\s*$|^:\s*$", re.I)
+
+
+def terminal_state(text: str) -> str:
+    """By its last line: "ready" (the prompt), "asks" (it wants an answer), "busy" (a command is running), "" (empty)."""
+    lines = text.rstrip().splitlines()
+    if not lines:
+        return ""
+    last = lines[-1].strip()
+    return "ready" if PROMPT.search(last) else "asks" if ASKS.search(last) else "busy"
+
+
+def shell_busy(pid) -> bool | None:
+    """Is a command running in the only shell of this terminal program? None: not known (several tabs, another system)."""
+    if not pid or not sys.platform.startswith("linux"):
+        return None
+    try:
+        rows = {}
+        for d in os.listdir("/proc"):
+            if d.isdigit():
+                try:
+                    f = Path("/proc", d, "stat").read_text(errors="replace").rpartition(")")[2].split()
+                except OSError:
+                    continue
+                rows[int(d)] = [int(x) for x in f[1:6]]        # parent, group, session, terminal, the group in front on that terminal
+        own = {int(pid)}
+        for _ in range(3):              # the shell is a child of the terminal, or of a helper of it
+            own |= {p for p, r in rows.items() if r[0] in own}
+        shells = [r for p, r in rows.items() if p in own and r[2] == p and r[3] and r[4] > 0]
+        if len(shells) != 1:
+            return None
+        front = shells[0][4]
+        if front == shells[0][1]:
+            return False
+        argv = Path("/proc", str(front), "cmdline").read_bytes().decode(errors="replace").split("\0")
+        waiting = os.path.basename(argv[0]).lstrip("-") in ("bash", "zsh", "fish", "sh", "dash", "ksh") and all(x.startswith("-") and not re.match(r"-\w*c", x) for x in argv[1:] if x)
+        return not waiting          # a shell started in the shell waits for the next command; "bash build.sh" works
+    except (OSError, ValueError, IndexError):
+        return None
+
+
+def loading(folder: str) -> bool:
+    """Is a browser writing a download here right now?"""
+    try:
+        with os.scandir(folder) as d:
+            return any(f.name.endswith((".crdownload", ".part", ".download")) and time.time() - f.stat().st_mtime < 20 for f in d)
+    except OSError:
+        return False
 
 
 def plain_list(els: list, blind: bool) -> list:
@@ -345,6 +399,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         self._page_now: dict[str, list[str]] = {}
         self._why: dict[int, str] = {}        # number in HISTORY -> the model's own reason for that step
         self._was_title = ""
+        self._prompts: set = set()            # terminal windows whose prompt was recognized
         self._waits, self._quiet = 0, 0.0     # waits in a row, and how long the screen stood still in them
         self.before = ""                      # what the last task was, when this one seems to correct it
         self.early: dict | None = None        # a program that was started while the user was still speaking: {"app", "at", "windows", "front", "ready", "started" or "error"}
@@ -787,6 +842,9 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                 self._read_cells(e)
                 if (f := self._cell_field(els)) is not None:
                     f.name, e.place = "Name Box", f"{f.value.strip()} is selected"
+        for e in els:
+            if e.role == "terminal" and front is not None and e.win == front["title"] and terminal_state(e.value or "") == "ready":
+                self._prompts.add(front.get("id"))
         if self._ran:
             self._whole_output(els, front)
         if not self._sent_cmd:      # a reused terminal shows old results: a model read an old "main -> main" as the push it was asked for
@@ -814,7 +872,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
             els = [e for e in els if e.page or not of_web(e) or e.role == "seen text" or not e.layer or e.role == "document web" or "menu item" in e.role or (e.role == "page tab" and tabs > 1) or e.name in ("Back", "Forward", "Reload") or
                    re.search(r"search .*address|enter address|address and search", e.name, re.I)]
         own_rows(els)
-        shown = fit(els, self.o.max_elements)
+        shown = fit(els, self.o.max_elements if self.steers() else self.o.max_elements * 3 // 2)      # a small model loses its way in a long list
         for i, e in enumerate(shown, 1):
             e.id = i
         self._elements = {e.id: e for e in shown}
@@ -1616,7 +1674,8 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
     def _empty_fields(self, el) -> list:
         """The empty text fields on a web page, if el is a button that looks like it submits."""
         if not any(b in el.app.lower() for b in APP_CLASSES["browser"][1]) or "button" not in el.role or \
-                not re.search(r"\b(submit|send|sign up|register|request|book|order|post|save|subscribe|continue|apply|join|confirm|finish|reserve|enrol|enroll|rsvp)\b", el.name, re.I):
+                not re.search(r"\b(submit|send|sign up|register|request|book|order|post|save|subscribe|continue|apply|join|confirm|finish|reserve|enrol|enroll|rsvp)\b", el.name, re.I) or \
+                re.search(r"\b(filters?|search|sort|results?)\b", el.name, re.I):          # "Apply Filters": most of them stay empty
             return []
         return [e for e in self._page_fields(el) if not (e.value or "").strip() and "content unknown" not in e.states]
 
@@ -1732,7 +1791,9 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
             return (f"NOT clicked: {el.role} {el.name!r} is disabled (greyed out) and does nothing yet. "
                     "Something before it is missing: a selection, a file name, a required field")
         combo = next((e for e in (el, *(self._elements.get(i) for i in act.get("ids") or [])) if e is not None and e.role == "combo box" and (e.page or e.options)), None)
-        if combo is not None and a in ("click", "double_click", "select") and combo.name not in self._choose_failed:
+        if combo is not None and not combo.options and combo.page and a in ("click", "double_click"):
+            combo.options = a11y.options(combo)[0]
+        if combo is not None and a in ("click", "double_click", "select") and combo.name not in self._choose_failed and combo.options:      # without choices to name, only a click opens it
             return (f'NOT opened: choose in a drop-down by name: {{"action": "choose", "id": {combo.id}, "option": "<one of its choices>"}}. '
                     f"{combo.name!r} shows {combo.value!r} now; its choices: {' / '.join(combo.options)}")
         if a == "choose":
@@ -2253,7 +2314,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
             finally:
                 self.b.hands_busy(False)
 
-        r = reflex.Watch(self.b, read_text=read_text, click=do_click, **self._reflex_args(act, 120))
+        r = reflex.Watch(self.b, read_text=read_text, click=do_click, busy=self._working, **self._reflex_args(act, 120))
         return r.run(until=until, words=words, seconds=act.get("seconds") or 120, click=click) + why
 
     def _watch_video(self, act: dict) -> str:
@@ -2345,14 +2406,53 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         if n == 0:
             self._quiet = 0.0
         limit, t0, was, heard = (1.0, 2.0, 4.0, 8.0)[min(n, 3)], time.time(), self._changing(), len(self.extra_user_text)
-        while time.time() - t0 < limit and not self.stop_event.is_set() and len(self.extra_user_text) == heard and not self.b.user_moved_since(t0):
+        go_on = lambda: not self.stop_event.is_set() and len(self.extra_user_text) == heard and not self.b.user_moved_since(t0)  # noqa: E731
+        busy = self._working()
+        if not busy and any(t in self._front_kind() for t in TERMINALS):       # between two commands of a loop or a script the shell is free for a moment
+            time.sleep(0.25)
+            busy = self._working()
+        if busy:         # its end is known: one step for all of it, not one for every line it prints
+            said, moved = busy, t0
+            while go_on() and time.time() - t0 < BUSY_AT_MOST:
+                time.sleep(0.5)
+                if not self._working() and (time.sleep(0.3) or not self._working()):
+                    self._quiet = 0.0
+                    return f"waited {time.time() - t0:.0f} s: {said} has ended"
+                if (now := self._changing()) != was:
+                    was, moved = now, time.time()
+                elif time.time() - moved > SILENT_AT_MOST:
+                    break
+            self._quiet = time.time() - moved
+            return f"waited {time.time() - t0:.0f} s: {said} is still going on" + (f", but nothing has changed for {self._quiet:.0f} s" if self._quiet > 5 else "") + ". Wait again if GOAL needs its end"
+        while time.time() - t0 < limit and go_on():
             time.sleep(0.25)
             if time.time() - t0 >= 1 and self._changing() != was:
                 self._quiet = 0.0
                 time.sleep(0.3)
+                still, now = time.time(), self._changing()
+                while n and go_on() and time.time() - still < 0.8 and time.time() - t0 < 4 * limit:      # it was waited for before: until it has come to rest
+                    time.sleep(0.25)
+                    if (new := self._changing()) != now:
+                        still, now = time.time(), new
                 return f"waited {time.time() - t0:.0f} s; something changed on the screen"
         self._quiet += time.time() - t0
         return f"waited {time.time() - t0:.0f} s" + (f"; nothing has changed for {self._quiet:.0f} s, so it is probably finished or it needs something. Look at the result (it may be on another sheet, tab or window) and do the next step of GOAL" if n else "")
+
+    def _working(self) -> str:
+        """What is surely still going on: a command in the terminal in front, or a download. "": nothing that is known."""
+        front = self.b.active_window() if hasattr(self.b, "active_window") else None
+        if front is not None and any(t in self._front_kind() for t in TERMINALS) and not self._front_hidden():
+            e = next((e for e in self._elements.values() if e.role == "terminal" and e.acc is not None and e.pid == front.get("pid")), None)
+            try:
+                rows = [r for r in (a11y.rows_shown(e) or []) if r.strip()] if e is not None and hasattr(a11y, "rows_shown") else []
+            except Exception:  # noqa: BLE001
+                rows = []
+            state, runs = terminal_state("\n".join(rows)), shell_busy(front.get("pid"))
+            if state == "ready":
+                self._prompts.add(front.get("id"))
+            elif state != "asks" and runs is not False and (runs or state == "busy" and front.get("id") in self._prompts):
+                return "the command in the terminal"      # by its text alone only where the prompt is one that is recognized when it comes back
+        return "the download" if loading(os.path.join(self.home, "Downloads")) else ""
 
     def _changing(self) -> bytes:
         """The window in front, coarse enough that a blinking cursor does not count."""
@@ -2462,6 +2562,15 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                 return self.observe(history, *how)
             except Exception as e:  # noqa: BLE001
                 self._rec.event("observe_error", error=repr(e)[:200])
+                time.sleep(rest)
+        for rest in (3, 6, 12):         # a busy program (a page that loads, a big file that opens) answers again after a while
+            try:
+                return self.observe(history, *how)
+            except Exception as e:  # noqa: BLE001
+                self._rec.event("observe_error", error=repr(e)[:200])
+                if "does not answer" not in str(e) or self.stop_event.is_set():
+                    raise
+                self.on_status("acting", "the program is busy, waiting for it")
                 time.sleep(rest)
         return self.observe(history, *how)
 
@@ -2973,7 +3082,8 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         self._all_selected = False
         self._elements = {}
         self._after, self._early = None, [0, 0]
-        self._shelf = reading.Shelf()
+        self._shelf = reading.Shelf(reading.TOTAL if self.steers() else reading.TOTAL * 2)
+        self._library.total = pages.TOTAL if self.steers() else pages.TOTAL * 2      # eight pages at once were each cut to a half, and read again and again for the rest
         self._still = self._still_first = self._refused = None
         self._game_mouse = False                 # a game has the mouse captured (after a turn): clicks stay at the crosshair
         self._game_seen = False                  # this task plays a game (turns or walking keys were used)
@@ -3435,7 +3545,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
             in_term = any(t in ((front or {}).get("app") or "").lower() for t in TERMINALS)
             # a terminal shows new text after every command, so "the same screen" never comes back there: the same command is the repeat
             away += 0 if in_term else 1
-            here = (sig, (front or {}).get("title"), ("terminal", away) if in_term else
+            here = (sig, "read", str(self._acted)) if a in ("read_pages", "read_files") else (sig, (front or {}).get("title"), ("terminal", away) if in_term else
                     hash(tuple((e.role, e.name, e.value, "selected" in e.states, "checked" in e.states) for e in shown)))
             tried[here] = tried.get(here, 0) + 1
             lately.append(sig)
@@ -3470,6 +3580,8 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
             if (tried[here] > (7 if only_a_door(act, target) else 2) and a not in ("wait", "scroll", "turn") and not act.get("hold")) or twice or still:   # walking and looking around in a 3D game repeat by nature
                 refused += 1
                 why = "you typed exactly this a moment ago" if twice else \
+                    f"you read exactly this {tried[here] - 1} times already: all that fits is shown in {'PAGES' if a == 'read_pages' else 'FILES'} READ. For the rest of one of them read only that one, with the \"from\" it names" \
+                    if a in ("read_pages", "read_files") else \
                     f"nothing has changed for {self._quiet:.0f} s, more waiting shows nothing new. What you look for is not on this screen: open the sheet, tab or window where it must be" if still else f"you did exactly this {tried[here] - 1} times already from this same screen. What you read there is in EARLIER WINDOWS"
                 st["outcome"] = f"NOT done: {why}. Do the next step of GOAL, or try a different way"
                 history.append(f"{describe_action(act, target)} -> {st['outcome']}")

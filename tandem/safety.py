@@ -165,6 +165,11 @@ HARMLESS_BUTTONS = re.compile(r"\b(search|find|go|next|previous|back|cancel|clos
                               r"more|less|edit|preview|reload|refresh|stop|tab|bookmark|extensions?|account|firefox|accept all|reject all|"
                               r"add (another )?(post|tweet|reply|item|row|line|field|option|answer|step|image|photo|media))\b", re.I)
 RISKY_BUTTONS = re.compile(r"\b(account|send|submit|pay|payment|order|delete|remove|sign|register|subscribe|confirm|create|apply|join|book)\b", re.I)
+# buttons that only open a list or a calendar, or pick a day in it: "Monday, July 12, 2027. Times available", "Flight Date Field, DepartDate", "Next month"
+MONTHS = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?"
+PICKS = re.compile(r"\W*(((mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,? )?(\d{1,2}(st|nd|rd|th)?,? " + MONTHS + "|" + MONTHS + r" \d{1,2}(st|nd|rd|th)?)\b(,? \d{4})?[^!]{0,60}|"
+                   r"(enter|choose|select|pick|open|change)( the| a| your)? (date|day|time|month|check.?(in|out)|pick.?up|drop.?off|origin|destination|guests|travell?ers)\b.{0,80}|"
+                   r"[\w ]{0,30}\b(date field|date picker|calendar|(next|previous) (month|year))\b.{0,60}|\W*[\u2190-\u21ff\u203a\u2039\u00bb\u00ab]\W*)", re.I)
 # buttons that end a form
 FINAL = re.compile(r"^\W*(send|submit|register|sign ?up|confirm|create (an |my |your )?account|apply(?! (filters?|coupon|code|sort))|join|book|finish|complete|publish|request|enrol+)\b", re.I)
 # buttons that go on, and with a saved card they pay; and how a page names such a card: "Visa ending in 1234", "\u2022\u2022\u2022\u2022 4242"
@@ -1117,6 +1122,12 @@ class Gate:
                         return app
         return None
 
+    def _shown_on_page(self, url: str) -> bool:
+        """This whole address stood on a web page (a search result): then it carries nothing from this computer, whatever words are in it."""
+        bare = re.sub(r"^https?://(www\.)?", "", url.strip().lower()).rstrip("/")
+        return "." in bare and "?" not in bare and "#" not in bare and \
+            bool(re.search(r"(?<![\w.-])" + re.escape(bare) + r"/?(?![\w./?=&%#-])", self.web_seen.lower()))
+
     # ---- the line in the terminal ----
     def _standing(self, window: str) -> tuple[str, bool]:
         """What OpenView typed on the terminal's line and did not run yet, and whether that is surely all that stands there."""
@@ -1633,6 +1644,7 @@ class Gate:
                 return Decision(CONFIRM, f"'{name}' may spend money" + (f" ({near})" if near else ""), "purchase")
             if role in ("push button", "button") and any(x in app_l for x in EGRESS_APPS) and window in self.typed_into and \
                     not (HARMLESS_BUTTONS.search(name) and not RISKY_BUTTONS.search(name) or OPENS_ONLY.fullmatch(name)) and \
+                    not (PICKS.fullmatch(name.strip()) and not RISKY_BUTTONS.search(name)) and not ("expandable" in target.states and not RISKY_BUTTONS.search(name)) and \
                     not (seen and len(name.split()) > 4 and not RISKY_BUTTONS.search(name)):   # a whole sentence is hardly a button
                 return Decision(CONFIRM, f"'{name}' may send what was typed on this page", "send")
             if role in ("push button", "button") and any(x in app_l for x in EGRESS_APPS) and FINAL.search(name) and self.sites.get(window) in self.typed_sites:       # the last page of a form that began on another one
@@ -1726,7 +1738,7 @@ class Gate:
                 src = self.link_from(url)
                 if src:
                     return Decision(CONFIRM, f"opening a link found in {src}", "open-link")
-                src = self.flows_from(re.sub(r"[/?&=%+]+", " ", url))
+                src = None if self._shown_on_page(url) else self.flows_from(re.sub(r"[/?&=%+]+", " ", url))
                 if src and not self.flags.texts and self.asked_flow(src, url, "browser"):
                     src = None             # no page has given orders yet, and the task asks to send with this file
                 if src:

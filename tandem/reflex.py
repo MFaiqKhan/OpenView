@@ -594,9 +594,10 @@ class Watch(Reflex):
     """Wait for something on the screen. until: 'text' (the words show), 'gone' (they go away),
     'calm' (nothing changes for 2 s), 'change' (anything changes)."""
 
-    def __init__(self, *a, read_text=None, click=None, **k):
+    def __init__(self, *a, read_text=None, click=None, busy=None, **k):
         super().__init__(*a, **k)
         self.read_text = read_text          # frame -> [(text, (x, y, w, h))] in frame pixels
+        self.busy = busy or (lambda: "")    # what is still going on although the screen stands still
         self.click = click                  # (x, y) in frame pixels -> None
 
     @staticmethod
@@ -635,6 +636,8 @@ class Watch(Reflex):
             if until == "calm":
                 if (c != last).mean() > 0.001:
                     calm_since = time.time()
+                elif time.time() - calm_since >= 2.0 and self.busy():
+                    calm_since = time.time() - 1.0
                 elif time.time() - calm_since >= 2.0:
                     return f"the screen has been still for 2 s (after {time.time() - self.t0:.1f} s)"
             last = c

@@ -10,7 +10,7 @@ gi.require_version("Atspi", "2.0")
 from gi.repository import Atspi, GLib  # noqa: E402
 
 from . import bulk  # noqa: E402
-from .elements import col_number, INTERACTIVE, last_lines, other_words, PROSE, SAYS, SKIP_SUBTREE, TEXT_ROLES, Element, tidy_page  # noqa: E402,F401
+from .elements import col_number, INTERACTIVE, last_lines, other_words, PROSE, SAYS, SKIP_SUBTREE, TEXT_ROLES, Element, repeats, tidy_page  # noqa: E402,F401
 
 S = Atspi.StateType
 Atspi.set_timeout(700, 1500)  # ms: a busy app must not freeze the agent (the default waits 15 s)
@@ -727,7 +727,7 @@ def snapshot(screen: tuple[int, int] = (1280, 800), max_elems: int = 400,
     desk = Atspi.get_desktop(0)
     W, H = screen
     out: list[Element] = []
-    ctx = {"win": "", "wide": 0, "layer": 1, "off": (0, 0), "page": False, "near": [], "form": 0, "forms": 0, "clip": None, "slow": 0, "lift": (0, 0), "list": False, "pane": None, "qt": False, "at": None, "said": None, "doc": None}
+    ctx = {"win": "", "wide": 0, "layer": 1, "off": (0, 0), "page": False, "near": [], "form": 0, "forms": 0, "clip": None, "slow": 0, "lift": (0, 0), "list": False, "pane": None, "qt": False, "at": None, "said": None, "doc": None, "away": 0}
 
     def wanted(w, pid):
         """Is this window of a program to be read?"""
@@ -783,6 +783,10 @@ def snapshot(screen: tuple[int, int] = (1280, 800), max_elems: int = 400,
         if ctx["page"]:
             if not acc.get_state_set().contains(S.SHOWING):
                 e.states.add("offscreen")
+            if repeats(e, out):
+                return
+            if "offscreen" in e.states:
+                ctx["away"] += 1
             if role == "combo box":
                 e.options = _options(acc)
             if role == "heading":
@@ -835,8 +839,8 @@ def snapshot(screen: tuple[int, int] = (1280, 800), max_elems: int = 400,
                     add(acc, *drawn[:2], box, app, pid, [], drawn[2] or None)
                     out[-1].place, out[-1].host = drawn[3], (bulk.own(around), acc.get_index_in_parent())
                 return
-        if not showing and ctx["page"] and not st.contains(S.VISIBLE):
-            return
+        if not showing and ctx["page"] and (not st.contains(S.VISIBLE) or ctx["away"] >= max_elems // 2):
+            return          # the rest of a long page may not take the room of what is on the screen: an open calendar often comes last
         if depth == 1:
             ctx["page"], ctx["pane"], ctx["qt"] = False, None, is_qt(acc)
             ctx["win"] = acc.get_name() or ""

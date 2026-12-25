@@ -94,7 +94,7 @@ def destroys(line: str, home: str = "", places=(), script: bool = False, code: b
     homes = sorted({h.replace("\\", "/") for h in homes}, key=lambda h: (h != home.replace("\\", "/").rstrip("/"), h))         # the user's own comes first: "~" is that one
     look = _Look(homes, [str(p).replace("\\", "/").rstrip("/") for p in places], script)
     look.hidden = bool(re.search(r"=\s*[\"']?(/usr)?(/bin/)?(sudo |command )?(" + "|".join(sorted(DELETES | {"shred", "find", "mv", "rsync"})) + r")\b", text))          # RM=/bin/rm; $RM -rf ...
-    for m in re.finditer(r"(?:^|[;&|\n{]|\bfunction)\s*+([\w-]++)\s*+(?:\(\s*\)\s*\{?|(?<=\w)\s*\{)((?:[^{}]|\$\{[^{}]*\}|\{[^{}]*\}){0,4000})\}|\bfunction\s+([\w-]+)\s*[;\n]?(.{0,4000}?)[;\n]\s*end\b", text, re.S) if re.search(r"\(\s*\)|\bfunction\b", text) else ():          # nuke() { rm -rf "$1"; }; nuke ~
+    for m in re.finditer(r"(?:^|[;&|\n{]|\bfunction)\s*([\w-]+)\s*(?:\(\s*\)\s*\{?|(?<=\w)\s*\{)((?:[^{}]|\$\{[^{}]*\}|\{[^{}]*\}){0,4000})\}|\bfunction\s+([\w-]+)\s*[;\n]?(.{0,4000}?)[;\n]\s*end\b", text, re.S) if re.search(r"\(\s*\)|\bfunction\b", text) else ():          # nuke() { rm -rf "$1"; }; nuke ~
         if _worth_it(body := m.group(2) or m.group(4) or ""):
             look.own[m.group(1) or m.group(3)] = body
             look.hidden = True

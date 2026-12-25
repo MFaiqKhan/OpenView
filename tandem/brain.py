@@ -248,7 +248,7 @@ select: ids to select together
 drag: press at id (or x,y), move to the element with the id in "to" (or to_x,to_y), let go. For sliders, shapes, selecting a range and dropping an item into another list (give the id of that "list area", not of its label); never for files
 scroll: direction up/down; optional id of the area or of something in the list; optional text = scroll until these words show (the way to find an entry in a long list)
 focus_window: window = part of the window title
-wait: one second for something to load
+wait: for something to load; in a terminal until the command has ended, for a download until it is there (at most 90 seconds)
 play: game = "tetris". A fast player on this computer plays the game in front by itself for "seconds" (a timed task: the time that is left) and reports. Get the game running in the window first (start button, click into it); never play a real-time game with key steps
 watch: wait longer than a wait, on this computer, without a model step per second. until = "text" (the words in "text" show on the screen), "gone" (they go away), "calm" (the screen stops changing) or "change"; seconds = at most how long (default 120). click=true also clicks the words when they show, only for words GOAL names. For downloads, exports, builds, renders, a reply to come
 watch_video: watch the video playing in the window in front, on this computer: hears its sound (written down with times), looks at it twice a second, keeps each new scene and reads text on it. seconds = how long (default 60, at most 900; it ends earlier when the picture stands still and it is silent). question = what GOAL wants to know about it. from = where the video is now by the player's clock ("6:57"; "0:00" at the start), so the timeline uses the video's own times; the player's time also shows in its controls. Start the video first (press play, unmute); afterwards you get a timeline "[m:ss] said: ..." / "[m:ss] on screen: ..." and, if you see pictures, a sheet of its scenes. Answer from that timeline, never from the title alone. For a long video watch it in parts
@@ -266,6 +266,8 @@ Tips:
 - A new text file: write_file. Read what it needs first; what you read stays in EARLIER WINDOWS.
 - Answer a question: read ELEMENTS and the screenshot, then reply done with the answer.
 - ELEMENTS lists the whole web page, also the parts you would have to scroll to; click or type by id and OpenView scrolls there. Read all of it before you choose, and compare every option.
+- GOAL is about the site that is open: use that site's own search, menus and filters, and stay on it. Do not go to a search engine or another site unless this one cannot do it. If GOAL asks to find, browse or show something, end on the page that shows it, with every filter GOAL names set on the page itself.
+- A command or download that takes long: one wait step lasts until it ends. In a list where many rows must be ticked, try key ctrl+a first.
 - "belongs to" tells which item a button or link is for.
 - FINISH LINE (when shown) lists what is still different from the finished result GOAL asks for. Post, Send or Submit only when it is gone; fix those parts first.
 - Web forms: fill each field with one type action (id and text), set each drop-down with choose, tick boxes by clicking them, then click the submit button. Leave optional fields empty unless GOAL gives them.
