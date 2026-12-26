@@ -57,6 +57,8 @@ def _clone(src: Path, dst: Path, share: str = "auto") -> bool:
     if osp.MAC:
         if share == "always" and not src.is_dir():
             return mac.clone(str(src), str(dst))
+        if src.is_dir() and not src.is_symlink() and not os.path.lexists(dst) and mac.clone(str(src), str(dst)):
+            return True          # the whole folder in one go: 41,000 files in 1.6 s, and in 25 s one by one with cp
         return subprocess.run(["cp", "-ac", "--", str(src), str(dst)], capture_output=True).returncode == 0        # -c: shares the data where the disk can
     if not osp.WINDOWS:
         return subprocess.run(["cp", "-a", f"--reflink={share}", "--", str(src), str(dst)], capture_output=True).returncode == 0
@@ -97,6 +99,7 @@ def _shares(root: Path, store: Path) -> bool:
 HASH_LIMIT = 8_000_000
 SMALL = 1_000_000                 # above this, size and date are enough where nothing speaks against them: a task that sorts photos moves gigabytes
 SPARE = 2_000_000_000             # a copy that needs space of its own must leave this much on the disk
+MOST = 150_000 if osp.MAC else None  # files and folders in one protected folder. More take too long before every task: a Downloads folder with 887,000 looked like a hang
 LOCKS = re.compile(r"\.~lock\..*#|~\$.*|\.goutputstream-\w+")      # what an office program or an editor keeps beside a file while it is open: no change of the user's files
 
 
@@ -134,6 +137,18 @@ def _looks_same(a: Path, b: Path) -> bool:
         return True
     except OSError:
         return False
+
+
+def _too_many(root: Path) -> bool:
+    """More in this folder than can be copied before a task? Stops counting at the limit."""
+    if MOST is None:
+        return False
+    n = 0
+    for _, dirs, files in os.walk(root):
+        n += len(dirs) + len(files)
+        if n > MOST:
+            return True
+    return False
 
 
 def _stats(root: Path, closed: list | None = None) -> dict[str, os.stat_result]:
@@ -408,6 +423,9 @@ class Rewind:
                 continue
             if self.store.resolve().is_relative_to(root):
                 rec["roots"].append({"root": str(root), "method": "skipped", "why": "the snapshots are kept inside this folder"})
+                continue
+            if _too_many(root):
+                rec["roots"].append({"root": str(root), "method": "skipped", "why": "there are too many files in it to copy before every task"})
                 continue
             dst = _far(self.store / f"{idx:03d}" / f"root{i}")
             dst.parent.mkdir(parents=True, exist_ok=True)
@@ -1057,6 +1075,10 @@ def _delete(d: Path):
         with contextlib.suppress(OSError):
             shutil.rmtree(path, ignore_errors=True) if os.path.isdir(path) and not os.path.islink(path) else os.unlink(path)
     shutil.rmtree(d, onexc=again)
+    if osp.MAC and os.path.lexists(d):       # Desktop, Documents and Downloads carry the rule "everyone deny delete", and so do their copies; or a file is locked
+        for tool in (["chmod", "-RN"], ["chflags", "-R", "nouchg"]):          # neither follows links
+            subprocess.run([*tool, str(d)], capture_output=True)
+        shutil.rmtree(d, onexc=again)
 
 
 def _away(run: Path):

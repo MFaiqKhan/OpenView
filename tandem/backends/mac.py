@@ -56,6 +56,11 @@ def ask_for(name: str):
         Q.CGRequestScreenCaptureAccess()
 
 
+def by_hand(e) -> bool:
+    """From a real mouse or keyboard. What another program sends carries the number of that program; on Windows such moves do not count either."""
+    return Q.CGEventGetIntegerValueField(e, Q.kCGEventSourceUnixProcessID) == 0
+
+
 def _wait(call, seconds: float = 10.0):
     """The answer of a function that calls back: (what, error)."""
     got, done = [], threading.Event()
@@ -200,9 +205,9 @@ class MacDesktop(Sent, Polled):
                 if kind == Q.kCGEventKeyDown:
                     if code is not None and Q.CGEventGetIntegerValueField(e, Q.kCGKeyboardEventKeycode) == code and Q.CGEventGetFlags(e) & every == flags:
                         threading.Thread(target=self.on_stop, daemon=True).start()
-                    else:
+                    elif by_hand(e):
                         self._typed = [*self._typed[-50:], time.time()]
-                else:
+                elif by_hand(e):
                     p = Q.CGEventGetLocation(e)
                     self._moved = [*self._moved[-200:], (time.time(), p.x, p.y)]
             return e

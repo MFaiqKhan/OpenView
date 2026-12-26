@@ -29,7 +29,12 @@ fi
 echo "==> Installing OpenView's packages into $(pwd)/.venv (about a minute)"
 [ -d .venv ] || "$py" -m venv .venv
 .venv/bin/python -m pip install -q --upgrade pip
-.venv/bin/python -m pip install -q -e ".[voice,phone,claude,live]"
+if .venv/bin/python -m pip install -q --dry-run --no-deps --only-binary :all: "onnxruntime>=1.20" >/dev/null 2>&1; then
+  .venv/bin/python -m pip install -q -e ".[voice,phone,claude,live]"
+else
+  echo "    There is no listening model for this Mac and this Python yet (Intel Macs, or a very new Python). OpenView works with typed tasks."
+  .venv/bin/python -m pip install -q -e ".[phone,claude,live]"
+fi
 if command -v npm >/dev/null; then
   echo "==> OpenView's own voice"
   (cd node && npm install --silent --no-audit --no-fund) || echo "    That did not work; the voice of macOS speaks instead."

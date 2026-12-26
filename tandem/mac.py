@@ -147,7 +147,8 @@ def lock() -> tuple[bool, str]:
 
 # ---------- copies ----------
 def clone(src: str, dst: str) -> bool:
-    """A copy of one file that shares its data with the original until one of them changes (APFS)."""
+    """A copy of one file, or of a whole folder in one go, that shares its data with the original until one of them changes (APFS).
+    All or nothing: False leaves nothing behind."""
     if sys.platform != "darwin":
         return False
     lib = ctypes.CDLL(None, use_errno=True)
