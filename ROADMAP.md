@@ -20,7 +20,7 @@ Smaller bugs, with details, are in [KNOWN_ISSUES.md](KNOWN_ISSUES.md). Want to h
 **Platforms**
 - **Linux:** tested on KDE Plasma 6 Wayland. GNOME, X11 desktops and other distributions are barely tested.
 - **Windows:** the desktop test passes on a real Windows machine in CI, but no full tasks with a model have run on
-  real Windows yet. Edge drop-downs do not list their choices in advance (choosing still works).
+  real Windows yet.
 - **macOS:** in development, not used by anybody yet ([KNOWN_ISSUES.md](KNOWN_ISSUES.md#macos)).
 
 **Privacy**

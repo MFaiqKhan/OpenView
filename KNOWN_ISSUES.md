@@ -142,8 +142,9 @@ Tested under Wine (Proton 11) and, without a model, on GitHub's Windows machine.
 - **No settings, phone or changes window.** They are built with a toolkit that Windows does not have, so "Settings…", "Phone…" and "What changed…"
   in the island's menu do nothing there yet. Use the options of `openview start`, `openview phone` in a terminal, and `openview changes --text`.
 - **Run under Wine only**: the check of a button right before the click (`tandem/a11y_windows.py`) and the following of moving things (8 of 8 sliding buttons hit). Not run at all: the island coming back after it moved out of the way.
-- **Edge drop-downs do not list their choices**, neither closed nor opened. Choosing still works: OpenView steps through them with the arrow keys and
-  watches the value. The model just does not see the list in advance.
+- **Drop-downs in Edge and Chrome keep their choices to themselves until they are opened** (a rule of the browser). OpenView opens one when it needs the
+  choices, reads them and closes it; until then the model only sees that there is a drop-down and what it shows now. Tested in Edge on GitHub's Windows
+  machine with one simple page, not in Chrome.
 - **Keyboard and permission limits.** Windows does not let OpenView type into programs that run as administrator. Windows does not always say so, and
   then the step just has no effect.
 - **The new Notepad of Windows 11** may open a file as a tab in a window that was open before. If that window is hidden (`--hide-open-windows`),
