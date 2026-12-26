@@ -172,10 +172,14 @@ has run there yet. `tests/mac_desktop.py` checks TextEdit, the Save dialog, Find
   something that is moving, and says so.
 - **Not there on a Mac**: background mode, unlocking the screen from the phone (macOS lets no program do that), echo cancellation.
 
-## LibreOffice 7.3 can crash after a dialog that stayed open for half a minute (26 December 2026)
+## LibreOffice can crash after a dialog that stayed open for half a minute (26 December 2026)
 
-Seen in the OSWorld containers (LibreOffice 7.3 on Ubuntu 22.04); newer versions were not tested. If OpenView reads a dialog (Format Cells), the dialog then
-stays open for about 28 s because the model thinks, and is confirmed with OK, LibreOffice crashes when it opens the next document. What was saved before is safe.
-Each case was run once: with reading it crashed (4 of 4 such cases), with the same clicks and no reading it did not, nor with the reading done in a process
-of its own that ended before the wait, nor when the dialog was open only briefly. Throwing away the cached copies did not help. Likely cause, not proven: the
-accessibility bridge in LibreOffice drops things after 30 s that it still uses. A way out would be to read in a helper process that ends; not built.
+Seen in the OSWorld containers (Ubuntu 22.04). OpenView reads a dialog (Format Cells), the dialog stays open for about 28 s because the model thinks, and OK
+closes it. Later the benchmark's grader goes to work, and LibreOffice crashes. What was saved before is safe.
+
+- **Where it crashes:** in the accessibility library of the system (`atk-bridge`), while it answers a request for its whole list of things on the screen.
+  One entry in that list no longer exists. This was seen in a debugger. How the dead entry gets there is not known.
+- **It is not the version of LibreOffice:** 26.8.4 on the same system crashed 3 of 3 times, 7.3 did every time on that path.
+- **It needs something after the dialog.** Without the grader LibreOffice did not crash (3 runs), whether OpenView went on working, waited or had quit.
+- **Whether newer systems have it is open.** A small test without OpenView did not crash on Ubuntu 24.04 and 26.04, but not on 22.04 either, so it shows nothing.
+- With the reading in a process of its own that ended before the wait it did not crash (2 runs). That is not built: every new reader may ask for that list.
