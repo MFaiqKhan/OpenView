@@ -1,17 +1,22 @@
-# The Mac side on a real Mac. No model and no key are used. Until there is a Mac version this runs on the branch `macos` only.
-# What it saw (text and pictures of the test machine's screen) goes to the branches `mac-results`, `mac-results-intel`, `mac-results-tests` and `mac-results-app`.
+# The Mac side on a real Mac. No model and no key are used. It runs for every push to the branch `macos` and for every pull request.
+# What it saw after a push (text and pictures of the test machine's screen) goes to the branches `mac-results`, `mac-results-intel`, `mac-results-tests` and `mac-results-app`.
+# For a pull request it is kept as a file on the run's page instead: those branches show how `macos` itself is doing. A pull request from a fork gets a
+# token from GitHub that can only read (so never use pull_request_target here).
 name: mac
 
 on:
   push:
     branches: [macos]
+  pull_request:
+    branches: [macos, main]
+    paths-ignore: ["**.md", "docs/**"]
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: mac
+  group: mac-${{ github.event.pull_request.number || github.ref }}      # a newer push ends the older run of the same pull request or branch, and no other one
   cancel-in-progress: true
 
 jobs:
@@ -94,8 +99,15 @@ jobs:
           name: OpenView-mac
           path: dist/OpenView-mac.zip
       - name: keep the results
-        if: always()
+        if: always() && github.event_name != 'pull_request'
         run: |
           cd out && git init -q -b results && git add -A
           git -c user.name=mac-test -c user.email=actions@users.noreply.github.com commit -qm "Results of ${GITHUB_SHA::7}"
           git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" results:${{ matrix.branch }}
+      - name: keep the results of a pull request
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.branch }}
+          path: out
+          retention-days: 14

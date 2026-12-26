@@ -12,11 +12,48 @@ openview key --provider NAME  # a cloud model (optional; without one OpenView us
 openview start --typed        # type tasks instead of speaking
 ```
 
-You need KDE Plasma 6 on Wayland and Python 3.12 or newer. Other desktops are the most wanted contribution (see below).
+This is for Linux: KDE Plasma 6 on Wayland and Python 3.12 or newer. For a Mac see below. Other desktops are the most wanted contribution (see below).
+
+## On a Mac
+
+The Mac version is worked on in the branch `macos`. You need macOS 14 or newer and Python 3.12 or newer.
+
+**Once.** Use the address of your own fork if you cannot push to this repository:
+
+```bash
+git clone -b macos https://github.com/MFaiqKhan/OpenView.git && cd OpenView
+bash scripts/install-mac.sh
+.venv/bin/python -m pip install pytest pytest-timeout
+```
+
+GitHub does not take your account's password for a push. The easy way is its tool `gh`: `gh auth login`.
+
+**For every change:**
+
+```bash
+git switch macos && git pull                     # start from the newest code (in a fork: press "Sync fork" on GitHub first)
+git switch -c short-name-of-the-change           # your own branch
+# change the code, then try it: .venv/bin/openview quit, and open OpenView again
+.venv/bin/python -m pytest -q tests/test_*.py    # offline, several minutes
+.venv/bin/python tests/mac_desktop.py            # on your real desktop, see below
+git add the-files-you-changed
+git commit -m "What is better now, in one sentence"
+git push -u origin short-name-of-the-change
+```
+
+Then open a pull request and choose **`macos`** as its base; GitHub suggests `main`. The Mac tests (an Apple chip and an Intel one) and the Windows tests run
+by themselves. In a fork, somebody here may have to allow the first run. What the Macs showed is at the bottom of the run's page under "Artifacts". A
+job that was cancelled after 15 minutes has most likely found no free Mac: run it again.
+
+`tests/mac_desktop.py` takes over the mouse and the keyboard for some minutes and opens windows of its own; it works in a new folder. Save your work, and
+do not touch the Mac until it is done. Your terminal needs Accessibility and Screen & System Audio Recording in System Settings > Privacy & Security.
+Parts of it can be run alone, for example `--only editor,web`.
+
+Never commit keys or session logs: a log holds the text of the windows OpenView looked at.
 
 ## Test without risking your files
 
-Run the desktop tests only behind the wall:
+On Linux, run the desktop tests only behind the wall:
 
 ```bash
 .venv/bin/python -m pytest tests/test_offline.py tests/test_mcp.py tests/test_local_tools.py tests/test_fast_paths.py tests/test_bug_hunt.py   # fast, no desktop needed: run this before every pull request
