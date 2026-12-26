@@ -25,10 +25,13 @@ except ImportError as e:         # pyobjc 13.0 and 13.1 cannot load it: then the
 
 from .. import a11y
 from .. import mac_typing
+from ..mac_lazy import guard
 from ..mac_keys import CODES, FLAGS, FN, FN_KEYS, MEDIA, code_of, on_mac
 from .base import LONGEST
 from .polled import Polled
 from .sent import Sent, SentFilm
+
+guard()
 
 BUTTONS = {"left": (Q.kCGMouseButtonLeft, Q.kCGEventLeftMouseDown, Q.kCGEventLeftMouseUp, Q.kCGEventLeftMouseDragged),
            "right": (Q.kCGMouseButtonRight, Q.kCGEventRightMouseDown, Q.kCGEventRightMouseUp, Q.kCGEventRightMouseDragged),

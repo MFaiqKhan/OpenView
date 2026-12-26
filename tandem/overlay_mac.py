@@ -19,7 +19,10 @@ import objc
 import Quartz as Q
 
 from . import draw
+from .mac_lazy import guard
 from .overlay import LOOK, colours, frame_level, load_pos, rgb, save_pos, theme_now
+
+guard()
 
 AIM_LIFE = 2.2                   # seconds the ring stays after a step
 EVERYWHERE = AK.NSWindowCollectionBehaviorCanJoinAllSpaces | AK.NSWindowCollectionBehaviorFullScreenAuxiliary | AK.NSWindowCollectionBehaviorStationary | AK.NSWindowCollectionBehaviorIgnoresCycle

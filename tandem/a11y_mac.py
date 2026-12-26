@@ -12,6 +12,9 @@ from Foundation import NSURL
 
 from .elements import INTERACTIVE, last_lines, other_words, PROSE, SAYS, SKIP_SUBTREE, TEXT_ROLES, Element, name_by_label, tidy_page  # noqa: F401
 from .mac_keys import BROWSERS, TERMINALS
+from .mac_lazy import guard
+
+guard()
 
 ROLES = {"AXButton": "button", "AXCheckBox": "check box", "AXRadioButton": "radio button", "AXPopUpButton": "combo box", "AXComboBox": "combo box", "AXTextField": "entry",
          "AXTextArea": "text", "AXLink": "link", "AXImage": "image", "AXMenuItem": "menu item", "AXMenuBarItem": "menu", "AXMenuButton": "button", "AXStaticText": "static",

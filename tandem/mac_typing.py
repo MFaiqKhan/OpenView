@@ -47,7 +47,8 @@ def wrong(now: Field | None, text: str) -> bool:
     if now.secret:
         n = len(now.value)
         return n < len(text) or n == len(text) + 1
-    return part_of(now.value, text) or now.value == text[0] + text
+    v = now.value
+    return v != text and (part_of(v, text) or v[:2] == 2 * text[0] and (v[1:] == text or part_of(v[1:], text)))      # (or twice, and the others are not here yet)
 
 
 def put(text: str, look, one, select_all, back, hold=None, delay: float = 0.004, most: float = 1.2) -> int:
@@ -63,7 +64,9 @@ def put(text: str, look, one, select_all, back, hold=None, delay: float = 0.004,
         time.sleep(0.03)
         was = look()
 
-    def first(c: str, was: Field):
+    def first(c: str, was: Field, before: int):
+        t0 = time.monotonic()
+
         def there():
             now = look()
             if now is None:
@@ -74,9 +77,19 @@ def put(text: str, look, one, select_all, back, hold=None, delay: float = 0.004,
         if _until(there, most) or stop():
             return
         one(c)
-        before = 0 if was.fresh else len(was.value)
-        if _until(lambda: (now := look()) is not None and len(now.value) == before + 2, most / 2):
-            back()                                        # the first one was only late
+        t1 = time.monotonic()
+        end, came = t1 + most / 2, None
+        while True:
+            t, now = time.monotonic(), look()             # (once more after the end, too: this computer may have stood still until then)
+            n = len(now.value) - before if now is not None else 0
+            if n == 2:
+                return back()                             # the first one was only late
+            if n == 1 and came is None:                   # is this the first one, late, or the second? If the first one took so long, the second one will, too
+                came = t - t0
+                end = max(end, t1 + 1.3 * came + 0.05)
+            if t >= end:
+                return
+            time.sleep(0.015)
 
     def settled() -> bool:
         """Is it all there? The field is given time until it holds the text, or has not changed for a while."""
@@ -92,13 +105,13 @@ def put(text: str, look, one, select_all, back, hold=None, delay: float = 0.004,
             time.sleep(0.015)
         return not wrong(look(), text)
 
-    def run(was: Field | None) -> int:
+    def run(was: Field | None, anew: bool = False) -> int:
         for n, c in enumerate(text):
             if stop():
                 return n
             one(c)
             if n == 0 and was is not None and c not in "\n\t":
-                first(c, was)
+                first(c, was, 0 if anew or was.fresh else len(was.value))       # anew: all of it is selected, even if that does not show yet
             time.sleep(delay or 0.001)
         return len(text)
     n = run(was)
@@ -109,6 +122,6 @@ def put(text: str, look, one, select_all, back, hold=None, delay: float = 0.004,
             break
         select_all()
         time.sleep(0.05)
-        if (n := run(look())) < len(text):
+        if (n := run(look(), True)) < len(text):
             break
     return n

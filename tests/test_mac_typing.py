@@ -60,6 +60,22 @@ def test_a_late_letter_is_not_there_twice(late, secret):
     assert f.v == "k-test"
 
 
+def test_a_doubled_letter_is_wrong_before_the_others_are_here():
+    """The field had been slower than all the waiting. "kk" was taken for something the field does with a text, and it stayed."""
+    from tandem.mac_typing import wrong
+    for v in "kk", "kk-", "kk-test", "k-te":
+        assert wrong(Field("f", v), "k-test"), v
+    for v, text in ("k-test", "k-test"), ("aab", "aab"), ("openai.com", "o"):
+        assert not wrong(Field("f", v), text), v
+
+
+@pytest.mark.parametrize("secret", [False, True])
+def test_the_second_first_letter_comes_after_the_waiting(secret):
+    f = Slow(late=0.27, secret=secret)
+    f.type("k-test")
+    assert f.v == "k-test" and f.backs == 1
+
+
 def test_what_was_selected_is_replaced_and_what_stands_there_stays():
     f = Slow("old", swallow=(1,), selected=True)
     f.type("new")

@@ -13,6 +13,9 @@ import objc
 from Foundation import NSObject, NSOperationQueue
 
 from . import app as A
+from .mac_lazy import guard
+
+guard()
 
 GAP, WIDE = 12, 330
 PANES = {"Accessibility": "Privacy_Accessibility", "Screen & System Audio Recording": "Privacy_ScreenCapture", "Microphone": "Privacy_Microphone"}

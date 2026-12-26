@@ -9,6 +9,8 @@
 - **Clicking something that moves, on a slow computer.** OpenView aims at it for 0.6 seconds, and on a slow computer one look could take all of that; then
   it refused the click. It now gets three looks at least, for up to 4 seconds. Each one checks as strictly as before that it is the right thing.
   And if the next picture of the screen only came late, OpenView no longer takes the thing for one that has stopped: it goes on following it.
+- Mac: OpenView could crash when two parts of it used the same function of macOS for the first time at the same moment.
+- Mac: in a field that takes in what is typed very late, the first letter could stay there twice.
 
 ## 0.3.3 (26 December 2026)
 
