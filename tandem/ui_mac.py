@@ -304,19 +304,43 @@ def service_window() -> int:
                 later(show, [], str(e))
         threading.Thread(target=run, daemon=True).start()
 
-    def save():
+    failed = []         # what was tried last and did not work: pressing Save once more keeps it all the same
+
+    def keep(what, works, said):
         try:
-            r = pv.add(p()["id"], words(key), words(model) or "", pictures.value, url=words(url))
+            r = pv.add(*what[:4], url=what[4])
+            s = A.load()
+            A.save({**s, "model": "cloud", **({"service": r["name"]} if works else {})})
+        except (CloudError, OSError) as e:
+            return status.setStringValue_(f"Not saved: {e}")
+        status.setStringValue_(f"Saved. {said}" + (" Press “Start or Restart OpenView” to use it." if works else ""))
+
+    def tried(what, works, said):
+        save_b.setEnabled_(True)
+        if works:
+            return keep(what, works, said)
+        failed[:] = [what]
+        status.setStringValue_(f"{said} Not saved. Change something, or press Save again to keep it anyway.")
+
+    def save():
+        what = p()["id"], words(key), words(model) or "", pictures.value, words(url)
+        if what in failed:
+            return keep(what, False, "It did not answer when it was tried.")
+        try:
+            r = pv.entry(*what[:4], url=what[4])
         except CloudError as e:
             return status.setStringValue_(str(e))
-        s = A.load()
-        if s["model"] in ("local", "none"):
-            A.save({**s, "model": "cloud"})
-        status.setStringValue_(f"Saved: {r['name']}. It counts from the next start of OpenView.")
+        save_b.setEnabled_(False)
+        status.setStringValue_("Asking the model one small question…")
+        threading.Thread(target=lambda: later(tried, what, *pv.try_out(r)), daemon=True).start()
+
+    def go():
+        threading.Thread(target=lambda: later(status.setStringValue_, "OpenView is starting." if A.restart() else "The running OpenView did not close."), daemon=True).start()
+    save_b = button("Save", save, main=True)
     changed()
     window("Add a Model Service", grid([("Service", which, None), ("Address", url, None), ("API key", key, None), ("", hint, None), ("Model", model, None),
                                         ("", button("Read Its Models", ask), None), ("Send pictures", pictures, "Of the window it works in."), ("", status, None)]),
-           [button("Save", save, main=True), button("Close", close)])
+           [save_b, button("Start or Restart OpenView", go), button("Close", close)])
     return _run(app)
 
 

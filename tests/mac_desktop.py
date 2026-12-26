@@ -594,6 +594,27 @@ def windows():
                 check(f"{title} closes and its program ends", until(lambda: p.poll() is not None, 5), front())
         finally:
             p.kill()
+    # a model service is tried before it is saved: the model is full the first time, and answers the second time
+    log, services = (shots or BASE) / "try-service.log", BASE / "conf/tandem/services"
+    kept = lambda: [json.loads(f.read_text())["model"] for f in services.glob("*.json")]  # noqa: E731
+    with open(log, "w") as out:
+        p = subprocess.Popen([sys.executable, "tests/service_window.py"], cwd=Path(__file__).resolve().parent.parent, stdout=out, stderr=out)
+    try:
+        until(lambda: "Add a Model Service" in front(), 20)
+        time.sleep(0.5)
+        had, box = kept(), find("API key", "password text") or next((e for e in b.snapshot() if "password" in e.role), None)
+        if box:
+            b.click(*box.center)
+            b.type_text("k-test")
+        b.key("Return")
+        told = until(lambda: next((e for e in b.snapshot() if "is full right now" in f"{e.name} {e.value}"), None), 15)
+        real_shot("service-full")
+        check("a model that is full is said, and not saved", bool(told) and kept() == had, f"{box and box.line()} {listed(40)} {kept()} {log.read_text()[-600:]}")
+        b.key("Return")             # once more: keep it all the same
+        check("pressing Save again keeps it", until(lambda: len(kept()) > len(had), 10), f"{listed(40)} {log.read_text()[-600:]}")
+        real_shot("service-kept")
+    finally:
+        p.kill()
 
 
 def whole():

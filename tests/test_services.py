@@ -502,6 +502,76 @@ class TriesTest(Case):
             providers.fetch_models(providers.provider("custom"), "k", "http://127.0.0.1:9/v1")
 
 
+class TryOutTest(Case):
+    """Add a model service: the model is asked once before it is saved, and what is wrong is said in words (a friend's Mac said only "Saved")."""
+    def tried(self, on, pictures=False, model="big:free", url=None):
+        s = self.service(on)
+        r = providers.entry("custom", "k-secret", model, pictures, url=url or s.base)
+        with mock.patch.object(cloud, "pause", side_effect=AssertionError("it waited")):
+            works, said = providers.try_out(r)
+        self.assertNotIn("k-secret", said)
+        self.assertEqual(cloud.extra_services(), [])             # trying saves nothing
+        return works, said, s
+
+    def test_a_model_that_answers(self):
+        works, said, s = self.tried(lambda n, body: says('{"ok": true}'), pictures=True)
+        self.assertTrue(works, said)
+        self.assertIn("big:free answered in", said)
+        self.assertEqual(s.heads[0]["authorization"], "Bearer k-secret")
+        self.assertIn(b"image/jpeg", s.asked[0])
+
+    def test_a_full_free_model_is_said_at_once(self):
+        works, said, s = self.tried(lambda n, body: no(429, "Provider returned error: temporarily rate-limited upstream, limit_source upstream_provider_shared_pool"))
+        self.assertEqual((works, len(s.asked)), (False, 1))
+        self.assertIn("big:free at 127.0.0.1 is full right now", said)
+        self.assertIn("Choose another model", said)
+
+    def test_a_used_up_day_and_a_refused_key(self):
+        self.assertIn("today's free questions", self.tried(lambda n, body: no(429, "Rate limit exceeded: free-models-per-day"))[1])
+        works, said, _ = self.tried(lambda n, body: no(401, "User not found"))
+        self.assertFalse(works)
+        self.assertIn("refused the API key", said)
+        self.assertIn("127.0.0.1 has no model named big:free", self.tried(lambda n, body: no(400, "big:free is not a valid model ID"))[1])
+        self.assertNotIn("{", self.tried(lambda n, body: no(400, "something else"))[1])
+
+    def test_a_model_that_cannot_read_pictures(self):
+        works, said, s = self.tried(lambda n, body: no(404, "No endpoints found that support image input") if "image_url" in str(body) else says('{"ok": true}'), pictures=True)
+        self.assertEqual((works, len(s.asked)), (False, 2))
+        self.assertIn("cannot read pictures", said)
+
+    def test_no_server_and_no_certificates(self):
+        works, said, _ = self.tried(None, url="http://127.0.0.1:9/v1")
+        self.assertFalse(works)
+        self.assertIn("does not work yet", said)
+        self.assertIn("certificate", providers.in_plain_words("[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: unable to get local issuer certificate"))
+
+    def test_the_end_of_a_task_says_it_too(self):
+        from tandem.session import in_words
+        said = in_words(cloud.refusal(429, "temporarily rate-limited upstream", "openrouter.ai", "x:free"), False)
+        self.assertIn("x:free at openrouter.ai is full right now", said)
+        self.assertNotIn("Something went wrong", said)
+
+
+class TrustTest(unittest.TestCase):
+    """Python from python.org on a Mac has no list of certificate authorities until a script beside it is run."""
+    def told(self, cafile, capath=None):
+        import ssl
+        import tandem
+        with mock.patch.dict(os.environ), mock.patch.object(ssl, "get_default_verify_paths", return_value=mock.Mock(cafile=cafile, capath=capath)):
+            os.environ.pop("SSL_CERT_FILE", None)
+            tandem.trust()
+            return os.environ.get("SSL_CERT_FILE")
+
+    def test_the_list_that_comes_along_is_used_only_if_there_is_none(self):
+        import certifi
+        self.assertEqual(self.told(None), certifi.where())
+        self.assertIsNone(self.told("/etc/ssl/cert.pem"))
+        with tempfile.TemporaryDirectory(dir=fakes.TMP) as d:
+            self.assertEqual(self.told(None, d), certifi.where())         # a folder that is there but empty
+            Path(d, "a.pem").write_text("x")
+            self.assertIsNone(self.told(None, d))
+
+
 class WordsTest(Case):
     HALF = b"Caf\xe9.txt".decode("utf-8", "surrogateescape")                    # a file name with a byte that is no UTF-8, as os.listdir gives it
 

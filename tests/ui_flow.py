@@ -162,6 +162,37 @@ try:
     p.wait(timeout=10)
     err = p.stderr.read()
     check("no Python errors in the settings window", "Traceback" not in err, err[-600:])
+
+    # ---- a service is tried before it is saved ----
+    p = subprocess.Popen([sys.executable, "tests/service_window.py"], env=env, stderr=subprocess.PIPE, text=True)
+    kept = lambda: [f for f in (A.CONF / "services").glob("*.json")] if (A.CONF / "services").exists() else []  # noqa: E731
+    t0 = time.time()
+    is_key = lambda c: c.get_role_name() == "password text" and c.get_state_set().contains(Atspi.StateType.EDITABLE)  # noqa: E731
+    while (k := find(is_key)) is None and time.time() - t0 < 20:
+        time.sleep(0.3)
+    put = k is not None and k.get_editable_text_iface() is not None and k.get_editable_text_iface().insert_text(0, "k-test", 6)
+    time.sleep(0.5)
+    press("Save")
+    t0 = time.time()
+    while (told := find(lambda c: "is full right now" in (c.get_name() or ""))) is None and time.time() - t0 < 15:
+        time.sleep(0.3)
+    from tandem import vision
+    bk = wayland.WaylandDesktop(stop_shortcut=None).start()
+    time.sleep(1)
+    vision.save_png(bk.frame()[0], Path("eval/results/scratch/ui_flow_service.png"))
+    bk.stop()
+    check("a model that is full is said, and not saved", told is not None and not kept(), f"key typed={put} {told and told.get_name()}")
+    changed = (k := find(is_key)) is not None and k.get_editable_text_iface().insert_text(0, "a", 1)          # another key; now the service answers
+    time.sleep(0.5)
+    press("Save")
+    t0 = time.time()
+    while not kept() and time.time() - t0 < 15:
+        time.sleep(0.3)
+    check("another one that answers is saved, and the window closes", bool(kept()) and kept()[0].with_suffix(".key").read_text().strip() == "ak-test" and p.wait(timeout=10) == 0,
+          f"changed={changed} {[f.read_text() for f in kept()]}")
+    p.kill()
+    err = p.stderr.read()
+    check("no Python errors in the service window", "Traceback" not in err, err[-600:])
 finally:
     sb.stop()
 print(f"{sum(ok_all)}/{len(ok_all)} passed")

@@ -1797,6 +1797,10 @@ def in_words(error: str, local: bool) -> str:
             "The model service does not answer at its address. Try again, or choose another one in Settings, Model."
     if re.search(r"name resolution|Name or service not known|getaddrinfo|Network is unreachable|No route to host", error, re.I):
         return "I cannot reach the model: this computer seems to be offline. Quick commands and timers still work."
+    if re.search(r"certificate verify|CERTIFICATE_VERIFY_FAILED", error, re.I):
+        return "The connection to the model could not be proven safe (certificate). Check the date of this computer, and whether a filter or antivirus reads your traffic."
+    if re.search(r"is full right now|are used up|refused the API key|has no balance left", error):
+        return f"The model does not answer: {error.rstrip('.')}. (Settings, Model.)"
     if re.search(r"timed? ?out", error, re.I):
         return "The model took too long to answer, so I stopped. Give the task again, or choose a faster one in Settings, Model."
     return f"Something went wrong: {error}"

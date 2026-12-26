@@ -791,17 +791,36 @@ def service_window(parent=None, done=None):
     def on_model(*_):
         pictures.set_active(pv.sees_guess(model.get_child().get_text()))
 
-    def on_save(*_):
-        p = pv.provider(prov.get_active_id())
+    failed = []         # what was tried last and did not work: Save once more keeps it all the same
+
+    def keep(what):
         try:
-            r = pv.add(p["id"], key.get_text().strip() or None, model.get_child().get_text().strip(), pictures.get_active(),
-                       url=url.get_text().strip() or None)
-        except CloudError as e:
-            status.set_text(str(e))
-            return
+            r = pv.add(*what[:4], url=what[4])
+        except (CloudError, OSError) as e:
+            return status.set_text(str(e))
         if done:
             done(r["name"])
         win.destroy()
+
+    def tried(what, works, said):
+        save_b.set_sensitive(True)
+        if works:
+            return keep(what)
+        failed[:] = [what]
+        status.set_text(f"{said} Not saved. Change something, or press Save again to keep it anyway.")
+
+    def on_save(*_):
+        what = (prov.get_active_id(), key.get_text().strip() or None, model.get_child().get_text().strip(), pictures.get_active(),
+                url.get_text().strip() or None)
+        if what in failed:
+            return keep(what)
+        try:
+            r = pv.entry(*what[:4], url=what[4])
+        except CloudError as e:
+            return status.set_text(str(e))
+        save_b.set_sensitive(False)
+        status.set_text("Asking the model one small question\u2026")
+        threading.Thread(target=lambda: GLib.idle_add(lambda got: tried(what, *got) and False, pv.try_out(r)), daemon=True).start()
 
     prov.connect("changed", changed)
     model.connect("changed", on_model)

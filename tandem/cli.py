@@ -651,12 +651,15 @@ def cmd_add_provider(a):
             pick = input("Which model? Number or name [1]: ").strip() or "1"
             model = names[int(pick) - 1] if pick.isdigit() and 0 < int(pick) <= len(names[:60]) else pick
         pictures = a.pictures if a.pictures else (False if a.no_pictures else None)
+        asked = pv.entry(p["id"], key, model, pictures, name=a.name, url=url)
         r = pv.add(p["id"], key, model, pictures, name=a.name, url=url)
     except (CloudError, EOFError, KeyboardInterrupt) as e:
         print(e or "Nothing changed.")
         return 2
     print(f"Saved {r['name']}: {r['model']} at {r['url']}." + ("" if p["tested"] else " OpenView has not been tried with this service yet; tell us how it goes.") +
           f"\nUse it first: openview start --model cloud --service {r['name']}   (the other saved services stay as fallbacks)")
+    print("Asking the model one small question...", flush=True)
+    print(pv.try_out(asked)[1])
     return 0
 
 

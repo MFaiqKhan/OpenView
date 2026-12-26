@@ -62,7 +62,7 @@ CATALOG: dict[str, dict] = {
 # Not chat models: these names come back from /models too
 _NOT_CHAT = re.compile(r"embed|tts|whisper|dall-e|davinci|babbage|moderation|audio|realtime|transcri|image|rerank|guard|search|computer-use", re.I)
 # A guess from the name alone; the user can switch pictures on or off
-_SEES = re.compile(r"claude|gpt-4o|gpt-4\.1|gpt-5|\bo[34]\b|o[34]-|gemini|vision|[-_]vl\b|vl[-_]|llava|pixtral|llama-4|gemma-?3|qwen.*vl|grok-[2-9].*vision|mistral-(small|medium)", re.I)
+_SEES = re.compile(r"claude|gpt-4o|gpt-4\.1|gpt-5|\bo[34]\b|o[34]-|gemini|vision|[-_]vl\b|vl[-_]|llava|pixtral|llama-4|gemma-?[3-9]|qwen.*vl|grok-[2-9].*vision|mistral-(small|medium)", re.I)
 
 
 def sees_guess(model: str) -> bool:
@@ -123,8 +123,8 @@ def fetch_models(p: dict, key: str | None, url: str | None = None, timeout: floa
     return sorted(set(ids), key=lambda i: (":free" not in i and "-free" not in i, i))     # free models first
 
 
-def add(pid: str, key: str | None, model: str, pictures: bool | None = None, name: str | None = None, url: str | None = None) -> dict:
-    """Save a service from the catalog; it is used after the ones saved before it (or first with --service NAME)."""
+def entry(pid: str, key: str | None, model: str, pictures: bool | None = None, name: str | None = None, url: str | None = None) -> dict:
+    """A service as it would be saved. Says what is missing."""
     p = provider(pid)
     name = _name_ok(name or p["id"])
     url = clean_url(url or p["url"]) if (url or p["url"]) else None
@@ -134,7 +134,56 @@ def add(pid: str, key: str | None, model: str, pictures: bool | None = None, nam
         raise CloudError("pick a model")
     if needs_key(p) and not key:
         raise CloudError(f"{p['label']} needs an API key ({p['key_from']})")
-    auth = "profile" if p["kind"] == "anthropic" and not key else "key"
-    save_extra(name, url, model, sees_guess(model) if pictures is None else pictures,
-               key or ("local" if p.get("local") else None), kind=p["kind"], auth=auth, provider=p["id"])
-    return {"name": name, "url": url, "model": model, "kind": p["kind"]}
+    return {"name": name, "url": url, "model": model, "kind": p["kind"], "provider": p["id"], "pictures": sees_guess(model) if pictures is None else pictures,
+            "auth": "profile" if p["kind"] == "anthropic" and not key else "key", "key": key or ("local" if p.get("local") else "")}
+
+
+def add(pid: str, key: str | None, model: str, pictures: bool | None = None, name: str | None = None, url: str | None = None) -> dict:
+    """Save a service from the catalog; it is used after the ones saved before it (or first with --service NAME)."""
+    r = entry(pid, key, model, pictures, name, url)
+    save_extra(r["name"], r["url"], r["model"], r["pictures"], r["key"] or None, kind=r["kind"], auth=r["auth"], provider=r["provider"])
+    return {k: r[k] for k in ("name", "url", "model", "kind")}
+
+
+def try_out(r: dict, timeout: float = 45) -> tuple[bool, str]:
+    """Ask the service one small question, the way a step of a task is asked (JSON, and a picture if it is to get them), before anybody
+    relies on it. Nothing of the screen is sent. (does it work, what to tell the user)"""
+    import base64
+    import io
+
+    from PIL import Image
+
+    from .cloud import DeepSeek
+    b = DeepSeek("deepseek", key="-")          # no saved service: only this one is asked, once
+    b.routes, b.waits = [], ((), ())
+    schema = {"type": "object", "properties": {"ok": {"type": "boolean"}}, "required": ["ok"]}
+    pic = io.BytesIO()
+    Image.new("RGB", (256, 256), "white").save(pic, "JPEG")
+
+    def ask(sees: bool) -> float:
+        b._use({**r, "pictures": sees})
+        said = {"role": "user", "content": 'This is a test of the connection. Reply with {"ok": true}.'}
+        return b._chat_once([{**said, "images": [base64.b64encode(pic.getvalue()).decode()]} if sees else said], schema, timeout)[1]
+    try:
+        return True, f"It works: {r['model']} answered in {ask(r['pictures']):.1f} seconds."
+    except Exception as e:  # noqa: BLE001  (Anthropic's own errors, too)
+        why = e
+    finally:
+        b.rest()
+    if r["pictures"] and not getattr(why, "busy", False):
+        try:
+            ask(False)
+            return False, f"{r['model']} answers, but it cannot read pictures. Switch “Send pictures” off."
+        except Exception:  # noqa: BLE001, S110
+            pass
+        finally:
+            b.rest()
+    return False, f"It does not work yet: {in_plain_words(str(why))}."
+
+
+def in_plain_words(error: str) -> str:
+    if re.search(r"CERTIFICATE_VERIFY_FAILED|certificate verify", error, re.I):
+        return "the connection could not be proven safe (certificate). Check the date of this computer, and whether a filter or antivirus reads your traffic"
+    if re.search(r"name resolution|not known|nodename nor servname|getaddrinfo|unreachable|No route", error, re.I):
+        return "this computer is offline, or the address is wrong"
+    return error.rstrip(".")

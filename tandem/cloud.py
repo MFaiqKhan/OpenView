@@ -33,10 +33,29 @@ KEY_FILE = config_dir() / "deepseek-key"
 MODELS = {"deepseek": ("deepseek-flash", True), "deepseek-flash": ("deepseek-flash", True), "deepseek-pro": ("deepseek-v4-pro", False),
           "deepseek-v4-pro": ("deepseek-v4-pro", False),
           "cloud": ("deepseek-flash", True)}     # any saved service: the first that answers
-PROBLEMS = {401: "{who} refused the API key. Set it again: openview key", 402: "the account at {who} has no balance left",
-            403: "{who} refused access", 404: "{who} does not know this address or model",
+PROBLEMS = {401: "{who} refused the API key. Add the service again with a new key", 402: "the account at {who} has no balance left",
+            403: "{who} refused access", 404: "{who} cannot reach this model. Choose another one, or check the address",
             400: "{who} did not accept the request", 422: "{who} did not accept the request", 429: "too many requests to {who}",
             413: "one step is larger than what {who} allows per minute on this key (free tiers are small; a paid tier or another service is needed)"}
+
+
+def refusal(code: int, said: str, who: str, model: str) -> str:
+    """Why a service said no, for somebody who has never seen an error number."""
+    if code == 429 and re.search(r"per[- ]day|daily", said, re.I):
+        return f"today's free questions at {who} are used up. Choose another service, or try again tomorrow"
+    if code == 429 and re.search(r"upstream|shared_pool|overloaded|capacity", said, re.I):
+        return f"{model} at {who} is full right now, too many people are using it. Choose another model, or try again later"
+    if code == 404 and re.search(r"image|vision|picture", said, re.I):
+        return f"{model} at {who} cannot read pictures"
+    if code == 404 and re.search(r"data policy|privacy|guardrail", said, re.I):
+        return f"your privacy settings at {who} do not allow {model}. Change them there, or choose another model"
+    if code >= 500:
+        return f"{who} has a problem of its own right now (error {code}). Try again later, or choose another model"
+    if code in (400, 404) and re.search(r"not a valid model|model.{0,60}(not found|does not exist)|no endpoints found", said, re.I):
+        return f"{who} has no model named {model}. Read its models and pick one"
+    with contextlib.suppress(ValueError, KeyError, TypeError, AttributeError):      # its own words without the code around them
+        said = str(json.loads(said)["error"]["message"]) or said
+    return PROBLEMS.get(code, "{who} answered with error " + str(code)).format(who=who) + (": " + said[:300] if said and code in (400, 422) else "")
 
 
 # "Answer at once, do not think first": every service has another word for it, and most take a word they do not know without a
@@ -373,6 +392,7 @@ class DeepSeek(Brain):
         """Asking a little too early costs a few tokens, never time; but not where there is hardly room for one question."""
         return not self.local and time.monotonic() - self._full > 60
 
+    waits = (2, 4, 8, 15), (1, 3)     # seconds before each new try: at a service that is full, and at one that does not answer
     PICTURE = (60, 1280)          # services make a picture smaller anyway; at full size it took up to 40 s to send over a slow line
     SMALLER = (60, 1280, True)    # as WebP: half the bytes of that JPEG and closer to the screen (ten screens: SSIM 0.993 against 0.987)
 
@@ -400,7 +420,7 @@ class DeepSeek(Brain):
         else:
             model, sees, kind, maker = r["model"], r["pictures"], r.get("kind", "openai"), r.get("provider")
             url, who = r["url"] + ("" if kind == "anthropic" else "/chat/completions"), host(r["url"])
-            key = r["key_file"].read_text().strip() if r["key_file"].exists() else ""
+            key = r["key"] if "key" in r else r["key_file"].read_text().strip() if r["key_file"].exists() else ""
         if os.environ.get("TANDEM_API_PICTURES") in ("0", "1"):      # for one run; the saved answer (openview key --pictures) stays as it is
             sees = os.environ["TANDEM_API_PICTURES"] == "1"
         self._hang_up()
@@ -525,7 +545,7 @@ class DeepSeek(Brain):
     def _post(self, line: Wire, body: dict, timeout: float) -> dict:
         """The answer of the service that this line goes to, after as many tries as it takes. A setting that it refuses is taken out of
         body itself: who asks once more with the same body asks without it."""
-        full, broken = iter((2, 4, 8, 15)), iter((1, 3))        # a free model that is full often has room again within half a minute
+        full, broken = iter(self.waits[0]), iter(self.waits[1])        # a free model that is full often has room again within half a minute
         word, named, guess, plain = self._word(line, body), set(), [], False
         while True:
             code, said, told = 0, "", 0.0
@@ -535,8 +555,7 @@ class DeepSeek(Brain):
                 code, said = e.code, e.read(3000).decode("utf-8", "replace")
                 with contextlib.suppress(ValueError):
                     told = float(e.headers.get("retry-after") or 0)
-                why = PROBLEMS.get(code, "{who} answered with error " + str(code)).format(who=line.who)
-                why += ": " + said[:300] if said and code in (400, 422) else ""
+                why = refusal(code, said, line.who, str(body.get("model") or "the model"))
             except (urllib.error.URLError, TimeoutError, ConnectionError, ValueError) as e:
                 why = f"could not reach {line.who} ({getattr(e, 'reason', e)})"
             else:

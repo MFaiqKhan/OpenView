@@ -275,6 +275,9 @@ def service_dialog(parent, done=None):
     prefs = Adw.PreferencesPage()
     prefs.add(group(None, None, prov, url, key, hint))
     prefs.add(group("Model", None, model, pictures))
+    problem = Gtk.Label(wrap=True, xalign=0, visible=False, margin_top=12, margin_start=18, margin_end=18)
+    problem.add_css_class("error")
+    tv.add_top_bar(problem)
     toast.set_child(prefs)
     tv.set_content(toast)
     d.set_child(tv)
@@ -323,16 +326,41 @@ def service_dialog(parent, done=None):
         pstat.set_text(err or (f"{len(got)} models, free ones first" if got else "No models listed: type the name"))
         fill(names)
 
-    def on_save(*_):
-        p = pv.provider(prov.value())
+    failed = []         # what was tried last and did not work: Save once more keeps it all the same
+
+    def say(words, seconds=6):
+        toast.add_toast(Adw.Toast(title=GLib.markup_escape_text(words), timeout=seconds))
+
+    def keep(what):
         try:
-            r = pv.add(p["id"], key.get_text().strip() or None, model.get_text().strip(), pictures.get_active(), url=url.get_text().strip() or None)
-        except CloudError as e:
-            toast.add_toast(Adw.Toast(title=str(e), timeout=6))
-            return
+            r = pv.add(*what[:4], url=what[4])
+        except (CloudError, OSError) as e:
+            return say(str(e))
         d.close()
         if done:
             done(r["name"])
+
+    def tried(what, works, said):
+        save.set_sensitive(True)
+        save.set_label("Save")
+        if works:
+            return keep(what)
+        failed[:] = [what]
+        problem.set_text(f"{said} Not saved. Change something, or press Save again to keep it anyway.")
+        problem.set_visible(True)
+
+    def on_save(*_):
+        what = prov.value(), key.get_text().strip() or None, model.get_text().strip(), pictures.get_active(), url.get_text().strip() or None
+        if what in failed:
+            return keep(what)
+        try:
+            r = pv.entry(*what[:4], url=what[4])
+        except CloudError as e:
+            return say(str(e))
+        problem.set_visible(False)
+        save.set_sensitive(False)
+        save.set_label("Trying it…")
+        threading.Thread(target=lambda: GLib.idle_add(lambda got: tried(what, *got) and False, pv.try_out(r)), daemon=True).start()
 
     prov.connect("notify::selected", changed)
     model.connect("changed", lambda *_: pictures.set_active(pv.sees_guess(model.get_text())))

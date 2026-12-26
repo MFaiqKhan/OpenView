@@ -2752,7 +2752,7 @@ class WaitTest(unittest.TestCase):
         threading.Timer(1.2, lambda: setattr(b, "n", 200)).start()
         t0 = time.time()
         self.assertIn("something changed", a._wait())
-        self.assertLess(time.time() - t0, 3)
+        self.assertLess(time.time() - t0, 5)          # not the 8 s of a wait without a change; GitHub's Intel Mac needs 3.04
 
     def test_stuck_is_not_called_done_because_half_of_the_checks_pass(self):
         for steers, status in ((False, "stuck"), (True, "done-checked")):

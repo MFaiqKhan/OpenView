@@ -13,7 +13,7 @@ done
 iconutil -c icns "$set" -o "$work/openview.icns"
 python -m PyInstaller --noconfirm --clean --log-level WARN --windowed --name OpenView --icon "$work/openview.icns" \
   --osx-bundle-identifier org.tandem.OpenView --workpath "$work/build" --specpath "$work" --distpath dist --paths . \
-  --collect-data tandem --collect-submodules tandem --collect-submodules segno --collect-data google.genai \
+  --collect-data tandem --collect-submodules tandem --collect-submodules segno --collect-data google.genai --collect-data certifi \
   --exclude-module tkinter --exclude-module gi --exclude-module matplotlib --exclude-module pytest packaging/mac/start.py
 app=dist/OpenView.app; plist=$app/Contents/Info.plist
 version=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')

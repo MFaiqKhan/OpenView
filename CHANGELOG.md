@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **A model service is tried before it is saved.** "Add a model service" (and `openview key --provider`) asks the model one small question first and
+  says in words what is wrong: the free model is full right now, today's free questions are used up, the key was refused, there is no such model, it
+  cannot read pictures. Before, the window only said "Saved", and the first task failed. Pressing Save again keeps it anyway.
+- On the Mac the window has a button that restarts OpenView, and the new service is asked first.
+- A task that ends because the model is full or the key was refused says so, too.
+- **Mac: OpenView brings its own list of certificate authorities** where Python has none (Python from python.org), so https connections work there.
+
 ## 0.3.2 (26 December 2026)
 
 For Linux and Windows. The Mac version is still in development. This version comes from one big test: all 361 OSWorld tasks that need no Google
