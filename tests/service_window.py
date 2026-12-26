@@ -37,4 +37,15 @@ s = HTTPServer(("127.0.0.1", 0), Full)
 threading.Thread(target=s.serve_forever, daemon=True).start()
 for p in providers.CATALOG.values():
     p.update(url=f"http://127.0.0.1:{s.server_port}/v1", suggest=["big:free"])
+if sys.platform == "darwin":
+    # a slow Mac loses letters; here the 1st and the 4th key never reach the window, on every Mac
+    import AppKit as K
+    keys = []
+
+    def swallow(e):
+        keys.append(1)
+        gone = len(keys) in (1, 4)
+        print(f"key {len(keys)}{' swallowed' if gone else ''}", flush=True)
+        return None if gone else e
+    app._keep_monitor = K.NSEvent.addLocalMonitorForEventsMatchingMask_handler_(K.NSEventMaskKeyDown, swallow)
 sys.exit(app.service_window())

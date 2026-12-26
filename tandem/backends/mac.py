@@ -24,6 +24,7 @@ except ImportError as e:         # pyobjc 13.0 and 13.1 cannot load it: then the
     CM, NO_STREAM = None, str(e)
 
 from .. import a11y
+from .. import mac_typing
 from ..mac_keys import CODES, FLAGS, FN, FN_KEYS, MEDIA, code_of, on_mac
 from .base import LONGEST
 from .polled import Polled
@@ -632,19 +633,20 @@ class MacDesktop(Sent, Polled):
     def type_text(self, text: str, delay: float = 0.004, hold=None) -> int:
         """hold() is asked before every character; True ends the typing. Returns how many were typed.
         Characters go as characters, not as keys, so the keyboard layout and Caps Lock do not matter."""
-        for n, ch in enumerate(text):
-            if hold is not None and hold():
-                return n
-            if ch in "\n\t":
-                self._press(["return" if ch == "\n" else "tab"])
-            else:
-                for down in (True, False):
-                    e = Q.CGEventCreateKeyboardEvent(self._source, 0, down)
-                    Q.CGEventSetFlags(e, 0)
-                    Q.CGEventKeyboardSetUnicodeString(e, len(ch.encode("utf-16-le", "surrogatepass")) // 2, ch)
-                    self._post(e)
-            time.sleep(delay or 0.001)
-        return len(text)
+        return mac_typing.put(text, self._field, self._one, lambda: self._press(["cmd", "a"]), lambda: self._press(["backspace"]), hold, delay)
+
+    def _one(self, ch: str):
+        if ch in "\n\t":
+            return self._press(["return" if ch == "\n" else "tab"])
+        for down in (True, False):
+            e = Q.CGEventCreateKeyboardEvent(self._source, 0, down)
+            Q.CGEventSetFlags(e, 0)
+            Q.CGEventKeyboardSetUnicodeString(e, len(ch.encode("utf-16-le", "surrogatepass")) // 2, ch)
+            self._post(e)
+
+    @staticmethod
+    def _field() -> mac_typing.Field | None:
+        return a11y.line_field()
 
     def drag(self, x1, y1, x2, y2, add=False):
         self.move(x1, y1)

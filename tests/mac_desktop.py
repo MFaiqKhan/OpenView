@@ -613,6 +613,8 @@ def windows():
         b.key("Return")             # once more: keep it all the same
         check("pressing Save again keeps it", until(lambda: len(kept()) > len(had), 10), f"{listed(40)} {log.read_text()[-600:]}")
         real_shot("service-kept")
+        there = [f.read_text().strip() for f in services.glob("*.key")]
+        check("the key is whole although the window swallowed two of its letters", "k-test" in there and "swallowed" in log.read_text(), f"{there} {log.read_text()[-500:]}")
     finally:
         p.kill()
 

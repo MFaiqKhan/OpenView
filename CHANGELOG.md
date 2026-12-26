@@ -8,6 +8,9 @@
 - On the Mac the window has a button that restarts OpenView, and the new service is asked first.
 - A task that ends because the model is full or the key was refused says so, too.
 - **Mac: OpenView brings its own list of certificate authorities** where Python has none (Python from python.org), so https connections work there.
+- **Mac: no letter gets lost on a slow computer.** The first letter has to show in the field before the others follow, and at the end the field is looked at
+  once more; if letters are missing, it is typed again. This holds for password fields, too: they show how many letters they hold. Fields of web pages
+  are checked by OpenView's own look at the field, as before.
 
 ## 0.3.2 (26 December 2026)
 

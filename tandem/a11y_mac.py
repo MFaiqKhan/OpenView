@@ -184,6 +184,21 @@ def typing_in(pids) -> str | None:
     return v if isinstance(v, str) else None
 
 
+def line_field():
+    """The field of one line that gets the keys now, if it is the program's own and not one of a page (mac_typing.py)."""
+    from .mac_typing import Field
+    el = get(program(front_pid()), "AXFocusedUIElement")
+    f = many(el, ["AXRole", "AXSubrole", "AXValue", "AXSelectedTextRange", "AXDOMClassList"]) if el is not None else {}
+    if f.get("AXRole") not in ("AXTextField", "AXComboBox") or "AXDOMClassList" in f:
+        return None
+    v, r = f.get("AXValue"), f.get("AXSelectedTextRange")
+    secret = f.get("AXSubrole") == "AXSecureTextField"
+    if not isinstance(v, str) and not (v is None and secret):
+        return None
+    ok, at = AX.AXValueGetValue(r, AX.kAXValueCFRangeType, None) if r is not None else (False, None)
+    return Field(el, str(v or ""), ((at.location, at.length) if hasattr(at, "location") else tuple(at)) if ok else None, secret)
+
+
 def write_in(pids, text: str) -> bool:
     """Put this into the field that gets the keys now, at once instead of key by key, with the cursor after it."""
     pid = front_pid()
