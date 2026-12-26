@@ -327,5 +327,61 @@ class WhileTheModelThinksTest(unittest.TestCase):
         self.assertNotIn("changes", r)
 
 
+class TooManyTest(Base):
+    def test_a_huge_folder_is_skipped_and_the_others_are_saved(self):
+        small = self.dir / "Desktop"
+        small.mkdir()
+        (small / "a.txt").write_text("before")
+        for i in range(6):
+            self.put(f"{i}.txt")
+        rw = Rewind("t", [str(self.root), str(small)], self.store)
+        with mock.patch.object(rewind, "MOST", 5):
+            rw.snapshot("start")
+        self.assertEqual([Path(r["root"]).name for r in rw.skipped()], ["Documents"])
+        self.assertIn("too many files", rw.skipped()[0]["why"])
+        self.assertFalse(rw.saved(str(self.root.resolve() / "0.txt")))
+        self.assertTrue(rw.saved(str(small.resolve() / "a.txt")))
+
+    def test_at_the_limit_it_is_saved(self):
+        for i in range(5):
+            self.put(f"{i}.txt")
+        rw = Rewind("t", [str(self.root)], self.store)
+        with mock.patch.object(rewind, "MOST", 5):
+            rw.snapshot("start")
+        self.assertEqual(rw.skipped(), [])
+
+
+@unittest.skipUnless(sys.platform == "darwin", "macOS")
+class MacCopiesTest(Base):
+    def test_a_copy_of_a_folder_nobody_may_delete_can_be_deleted(self):
+        import subprocess
+        self.put("sub/a.txt", "mine")
+        os.symlink(self.root / "sub", self.root / "link")
+        subprocess.run(["chmod", "+a", "everyone deny delete", str(self.root)], check=True)
+        self.addCleanup(subprocess.run, ["chmod", "-N", str(self.root)])
+        rw = Rewind("t", [str(self.root)], self.store)
+        rw.snapshot("start")
+        subprocess.run(["chflags", "uchg", str(Path(rw.snaps[0]["roots"][0]["path"]) / "sub" / "a.txt")], check=True)
+        rewind._away(rw.store)
+        self.assertEqual(list(self.store.iterdir()), [])
+        self.assertEqual((self.root / "sub" / "a.txt").read_text(), "mine")
+
+    def test_what_changes_later_is_not_in_the_copy(self):
+        f = self.put("sub/a.txt", "before") or self.root / "sub" / "a.txt"
+        rw = Rewind("t", [str(self.root)], self.store)
+        rw.snapshot("start")
+        Path(f).write_text("after")
+        self.assertEqual((Path(rw.snaps[0]["roots"][0]["path"]) / "sub" / "a.txt").read_text(), "before")
+
+    def test_only_a_hand_counts_as_the_user(self):
+        import Quartz as Q
+        from tandem.backends.mac import by_hand
+        e = Q.CGEventCreateKeyboardEvent(None, 0, True)
+        Q.CGEventSetIntegerValueField(e, Q.kCGEventSourceUnixProcessID, 0)
+        self.assertTrue(by_hand(e))
+        Q.CGEventSetIntegerValueField(e, Q.kCGEventSourceUnixProcessID, 4242)
+        self.assertFalse(by_hand(e))
+
+
 if __name__ == "__main__":
     unittest.main()
