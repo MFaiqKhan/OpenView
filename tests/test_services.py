@@ -520,6 +520,17 @@ class TryOutTest(Case):
         self.assertEqual(s.heads[0]["authorization"], "Bearer k-secret")
         self.assertIn(b"image/jpeg", s.asked[0])
 
+    def test_a_key_of_another_service_is_named(self):
+        """A key from Google AI Studio was pasted for OpenRouter (a user's Mac, 26 December 2026)."""
+        s = self.service(lambda n, body: no(401, "Missing Authentication header"))
+        r = providers.entry("custom", "AIza" + "x" * 35, "big:free", False, url=s.base)
+        works, said = providers.try_out(r)
+        self.assertFalse(works)
+        self.assertIn("a key for Google Gemini", said)
+        self.assertNotIn("xxxx", said)
+        for key, url, owner in (("sk-or-1", providers.CATALOG["openrouter"]["url"], ""), ("AQ.x", "https://x.y", "Google Gemini"), ("sk-or-1", "https://x.y", "OpenRouter"), ("other", "https://x.y", "")):
+            self.assertEqual(providers.other_owner(key, url), owner)
+
     def test_a_full_free_model_is_said_at_once(self):
         works, said, s = self.tried(lambda n, body: no(429, "Provider returned error: temporarily rate-limited upstream, limit_source upstream_provider_shared_pool"))
         self.assertEqual((works, len(s.asked)), (False, 1))

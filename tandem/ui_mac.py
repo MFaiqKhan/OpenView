@@ -307,7 +307,7 @@ def service_window() -> int:
                 later(show, [], str(e))
         threading.Thread(target=run, daemon=True).start()
 
-    failed = []         # what was tried last and did not work: pressing Save once more keeps it all the same
+    failed = []         # (and why:) what was tried last and did not work: pressing Save once more keeps it all the same
 
     def keep(what, works, said):
         try:
@@ -322,13 +322,13 @@ def service_window() -> int:
         save_b.setEnabled_(True)
         if works:
             return keep(what, works, said)
-        failed[:] = [what]
+        failed[:] = [what, said]
         status.setStringValue_(f"{said} Not saved. Change something, or press Save again to keep it anyway.")
 
     def save():
         what = p()["id"], words(key), words(model) or "", pictures.value, words(url)
-        if what in failed:
-            return keep(what, False, "It did not answer when it was tried.")
+        if what in failed[:1]:
+            return keep(what, False, failed[1])          # what is wrong stays there to read
         try:
             r = pv.entry(*what[:4], url=what[4])
         except CloudError as e:

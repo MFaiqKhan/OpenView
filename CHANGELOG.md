@@ -11,6 +11,8 @@
   And if the next picture of the screen only came late, OpenView no longer takes the thing for one that has stopped: it goes on following it.
 - Mac: OpenView could crash when two parts of it used the same function of macOS for the first time at the same moment.
 - Mac: in a field that takes in what is typed very late, the first letter could stay there twice.
+- Adding a model service: a key that belongs to another service is said to be one ("This looks like a key for Google Gemini"). On the Mac the reason why a
+  service does not work stays readable after pressing Save a second time.
 
 ## 0.3.3 (26 December 2026)
 

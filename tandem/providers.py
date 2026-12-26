@@ -24,7 +24,7 @@ CATALOG: dict[str, dict] = {
                "key_from": "platform.openai.com, API keys", "tested": False},
     "gemini": {"label": "Google Gemini", "url": "https://generativelanguage.googleapis.com/v1beta/openai", "kind": "openai",
                "key_from": "aistudio.google.com, Get API key",
-               "suggest": ["gemini-3.8-flash", "gemini-4-neon", "gemini-4-hydrogen"],   # names from Google's OpenAI-layer page, 2026-12-17
+               "suggest": ["gemini-3-flash-preview", "gemini-3.1-flash-lite", "gemini-3.8-flash"],   # the first two answered in 1 second on a free key, the third one not at all (2026-12-27)
                "tested": False},
     "openrouter": {"label": "OpenRouter (many models, some free)", "url": "https://openrouter.ai/api/v1", "kind": "openai",
                    "key_from": "openrouter.ai, Keys", "tested": False},
@@ -67,6 +67,15 @@ _SEES = re.compile(r"claude|gpt-4o|gpt-4\.1|gpt-5|\bo[34]\b|o[34]-|gemini|vision
 
 def sees_guess(model: str) -> bool:
     return bool(_SEES.search(model))
+
+
+BEGINS = {"AIza": "gemini", "AQ.": "gemini", "sk-or-": "openrouter", "sk-ant-": "anthropic", "gsk_": "groq", "xai-": "xai"}     # how the keys of some services begin
+
+
+def other_owner(key: str, url: str) -> str:
+    """The service in the catalog that this key belongs to by its first letters, if that is not the one at this address."""
+    p = next((CATALOG[i] for b, i in BEGINS.items() if (key or "").startswith(b)), None)
+    return p["label"].split(" (")[0] if p and p["url"] != url else ""
 
 
 def provider(pid: str) -> dict:
@@ -178,6 +187,8 @@ def try_out(r: dict, timeout: float = 45) -> tuple[bool, str]:
             pass
         finally:
             b.rest()
+    if owner := other_owner(r["key"], r["url"]) if "API key" in str(why) or "refused access" in str(why) else "":
+        return False, f"This looks like a key for {owner}. Choose {owner} as the service, or paste a key for the one you chose."
     return False, f"It does not work yet: {in_plain_words(str(why))}."
 
 
