@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.3.3 (26 December 2026)
+
+For Linux and Windows. The Mac version is still in development; its repairs here come from the first person who tried it on their own Mac.
 
 - **A model service is tried before it is saved.** "Add a model service" (and `openview key --provider`) asks the model one small question first and
   says in words what is wrong: the free model is full right now, today's free questions are used up, the key was refused, there is no such model, it

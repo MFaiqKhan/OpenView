@@ -180,7 +180,7 @@ def _mac_app(home: Path | None = None) -> Path:
     top = (home or Path.home()) / "Applications" / "OpenView.app"
     about = {
         "CFBundleName": "OpenView", "CFBundleDisplayName": "OpenView", "CFBundleIdentifier": "org.tandem.OpenView", "CFBundlePackageType": "APPL",
-        "CFBundleIconFile": "openview", "CFBundleShortVersionString": "0.3.2", "LSUIElement": True,
+        "CFBundleIconFile": "openview", "CFBundleShortVersionString": "0.3.3", "LSUIElement": True,
         "NSMicrophoneUsageDescription": "OpenView listens for what you ask it to do. The words are worked out on this Mac.",
         "NSAppleEventsUsageDescription": "OpenView works in other programs for you."}
     made = _mac_script(ROOT, sys.executable) + "\n-- " + json.dumps(about, sort_keys=True)
