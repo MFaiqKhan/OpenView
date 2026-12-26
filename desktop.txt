@@ -1,0 +1,37 @@
+PASS the picture has the size of the screen 1024x768 -> (768, 1024, 3) in 0.72s [1 s]
+   a picture takes 30 ms
+PASS not locked  [1 s]
+PASS the stop key is registered Cmd+Shift+Esc [1 s]
+PASS the mouse goes where it should (512.0, 384.0) [2 s]
+PASS its own moves do not look like the user's  [2 s]
+PASS a new Mac is asked for the permissions first Welcome to OpenView [5 s]
+   allow Accessibility 0 
+   allow ScreenCapture 0 
+   allow ListenEvent 0 
+   allow PostEvent 0 
+   allow Microphone 0 
+   front 
+   its windows [('OpenView', {'X': 341.0, 'Height': 72.0, 'Y': 25.0, 'Width': 341.0})]
+PASS it starts from its icon 2255 --- openview app with ['start', '--mode', 'drive', '--model', 'none', '--hide-open-windows', '--no-voice']
+The programs of your 0 open windows are hidden from the model.
+Listening model: 10 of 131 MB
+Listening model: 21 of 131 MB
+Listening model: 31 of 131 MB
+Listening model: 42 of 131 MB
+Listening model: 52 of 131 MB
+Listening model: 63 of 131 MB
+Listening model: 73 of 131 MB
+Listening model: 84 of 131 MB
+Listening model: 94 of 131 MB
+Listening model: 105 of 131 MB
+Listening model: 115 of 131 MB
+Listening model: 126 of 131 MB
+While OpenView speaks, the microphone is muted (off).
+No model: only commands that need none work (open the terminal, volume up, scroll down, click Save, close this window ...). Add one in Settings, Model.
+Ready. Say: "OpenView, open the text editor." Stop: say "stop", press the Stop button or Cmd+Shift+Esc, or move the mouse. Ctrl+C quits.
+ [18 s]
+    OpenView is closed.
+PASS and closes  [18 s]
+
+8/8 passed
+::notice title=mac desktop::8/8 passed
