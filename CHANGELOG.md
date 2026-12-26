@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.3.4 (27 December 2026)
+
+For Linux and Windows. The Mac version is still in development; this version has the first code from a contributor, [@IkramahAhmed](https://github.com/IkramahAhmed).
 
 - **Windows: the choices of a drop-down in Edge and Chrome.** These browsers tell other programs a drop-down's choices only while it is open.
   OpenView now opens it when the choices are needed, waits until they are there, reads them, closes it again and remembers them for the page.
@@ -18,6 +20,8 @@
 - **Mac: undo in very large folders.** A Downloads folder with hundreds of thousands of files looked like a hang, because all of them were copied before
   every task. Now up to 150,000 files and folders are copied before the task, and what stands in the rest just before OpenView touches it. A folder in the
   rest that was moved, renamed or put in the trash goes back as it is.
+- Mac, by @IkramahAhmed: restore points of whole folders are made in seconds, old copies of protected folders can be deleted, mouse and key events that
+  other programs send no longer count as your hand, and the installer goes on where onnxruntime cannot be installed.
 
 ## 0.3.3 (26 December 2026)
 
