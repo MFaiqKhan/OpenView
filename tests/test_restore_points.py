@@ -236,7 +236,7 @@ class RealCopyTest(Base):
         self.put("cloud.docx")
         real = rewind._stats
 
-        def stats(root, *more):
+        def stats(root, *more, **kw):
             out = real(root, *more)
             if os.path.samefile(root, self.root):
                 out["cloud.docx"] = mock.Mock(st_mode=out["cloud.docx"].st_mode, st_size=99, st_mtime_ns=1, st_ctime_ns=1, st_ino=7, st_file_attributes=0x400000 | 0x20)
@@ -327,28 +327,215 @@ class WhileTheModelThinksTest(unittest.TestCase):
         self.assertNotIn("changes", r)
 
 
-class TooManyTest(Base):
-    def test_a_huge_folder_is_skipped_and_the_others_are_saved(self):
-        small = self.dir / "Desktop"
-        small.mkdir()
-        (small / "a.txt").write_text("before")
-        for i in range(6):
-            self.put(f"{i}.txt")
-        rw = Rewind("t", [str(self.root), str(small)], self.store)
-        with mock.patch.object(rewind, "MOST", 5):
-            rw.snapshot("start")
-        self.assertEqual([Path(r["root"]).name for r in rw.skipped()], ["Documents"])
-        self.assertIn("too many files", rw.skipped()[0]["why"])
-        self.assertFalse(rw.saved(str(self.root.resolve() / "0.txt")))
-        self.assertTrue(rw.saved(str(small.resolve() / "a.txt")))
+class HugeTest(Base):
+    """A folder with more files than can be copied before every task: 27 December 2026 it was not saved at all."""
 
-    def test_at_the_limit_it_is_saved(self):
-        for i in range(5):
-            self.put(f"{i}.txt")
-        rw = Rewind("t", [str(self.root)], self.store)
-        with mock.patch.object(rewind, "MOST", 5):
-            rw.snapshot("start")
+    def setUp(self):
+        super().setUp()
+        for name, n in (("MOST", 40), ("AT_ONCE", 15)):
+            one = mock.patch.object(rewind, name, n)
+            one.start()
+            self.addCleanup(one.stop)
+        self.put("letter.txt", "mine")
+        self.put("Taxes/2025/bill.txt", "100")
+        for i in range(8):
+            for k in range(20):
+                self.put(f"code/modules/m{i}/src/f{k}.js", f"{i} {k}")
+
+    def begin(self):
+        rw = self.rw()
+        with self.later():
+            rw.snapshot("s")
+        self.was = self.all()
+        return rw
+
+    def all(self):
+        return {p.relative_to(self.root).as_posix(): p.read_text() if p.is_file() else None for p in self.root.rglob("*")}
+
+    def undo(self, rw):
+        rw.mark_end()
+        done = Rewind.load(rw.session, self.store).restore()
+        self.assertEqual(self.all(), self.was, done)
+        self.assertEqual(rw.changes(), [])
+        return done
+
+    def test_the_rest_of_it_is_saved_and_no_more_is_copied_than_allowed(self):
+        rw = self.begin()
+        r = rw.snaps[0]["roots"][0]
         self.assertEqual(rw.skipped(), [])
+        self.assertTrue(r["apart"])
+        self.assertTrue(all(k.startswith("code/modules/") for k in r["apart"]), r["apart"])
+        self.assertLessEqual(len(rewind._stats(Path(r["path"]))), 40 + 20)
+        self.assertTrue(rw.saved(str(self.root.resolve() / "Taxes/2025/bill.txt")))
+        self.assertEqual(rw.changes(), [])
+        (self.root / "letter.txt").write_text("changed")
+        (self.root / "Taxes/2025/bill.txt").unlink()
+        self.undo(rw)
+
+    def deep(self, rw):
+        """A file in a folder that stands apart."""
+        return next(f for f in sorted(self.root.rglob("f3.js")) if not rw.saved(str(f.resolve())))
+
+    def test_what_is_about_to_be_touched_is_saved_just_before(self):
+        rw = self.begin()
+        f = self.deep(rw)
+        self.assertFalse(rw.saved(str(f.resolve())))
+        self.assertTrue(rw.cover([str(f), str(f.with_name("f4.js"))]))
+        self.assertTrue(rw.saved(str(f.resolve())))
+        self.assertEqual(rw.changes(), [])
+        f.write_text("changed")
+        f.with_name("f4.js").unlink()
+        f.with_name("new.js").write_text("new")
+        self.assertEqual(sorted(c["change"] for c in rw.changes()), ["added", "modified", "removed"])
+        self.undo(rw)
+
+    def test_into_a_new_folder_deep_in_it(self):
+        rw = self.begin()
+        d = self.deep(rw).parent
+        self.assertTrue(rw.cover([str(d / "a" / "letter.txt"), str(self.root / "letter.txt")]))
+        (d / "a").mkdir()
+        os.rename(self.root / "letter.txt", d / "a" / "letter.txt")
+        self.undo(rw)
+
+    def test_a_folder_that_stands_apart_is_renamed_moved_or_put_in_the_trash(self):
+        from tandem import files
+        for how in ("rename", "move", "trash", "above", "trash above"):
+            with self.subTest(how):
+                rw = Rewind(how.replace(" ", ""), [str(self.root)], self.store)
+                with self.later():
+                    rw.snapshot("s")
+                self.was = self.all()
+                d = self.deep(rw).parent.parent
+                number = os.stat(d / "src/f3.js").st_ino
+                if how == "rename":
+                    d.rename(d.with_name("other"))
+                elif how == "move":
+                    d.rename(self.root / "Taxes" / "other")
+                elif how == "above":
+                    (self.root / "code").rename(self.root / "Taxes" / "code2")
+                else:
+                    x = str((d if how == "trash" else self.root / "code").resolve())
+                    rw.binned[x] = files.trash(x)
+                self.assertTrue(rw.changes())
+                self.undo(rw)
+                self.assertEqual(os.stat(d / "src/f3.js").st_ino, number)      # the very same files, not copies
+
+    def test_it_is_never_put_in_the_trash_when_it_cannot_go_back(self):
+        rw = self.begin()
+        d = self.deep(rw).parent.parent
+        (self.root / "new").mkdir()
+        d.rename(self.root / "new" / "other")
+        rw.mark_end()
+        d = d / "src"
+        d.mkdir(parents=True)                    # the user has made something in the old place
+        (d / "x.txt").write_text("theirs")
+        done = rw.restore()
+        self.assertTrue((self.root / "new" / "other" / "src" / "f3.js").exists(), done)
+        self.assertEqual((d / "x.txt").read_text(), "theirs")
+
+    def test_a_command_may_change_everything_below_the_folder_it_names(self):
+        import shutil
+        rw = self.begin()
+        d = self.deep(rw).parent.parent
+        self.assertTrue(rw.cover([str(d)], deep=True))
+        shutil.rmtree(d)
+        self.undo(rw)
+
+    def test_changed_after_its_folder_was_moved(self):
+        rw = self.begin()
+        f = self.deep(rw)
+        away = self.root / "Taxes" / "moved"
+        (self.root / "code").rename(away)
+        f = away / f.relative_to(self.root / "code")
+        self.assertTrue(rw.cover([str(f), str(f.with_name("new.js"))]))
+        f.write_text("changed")
+        f.with_name("new.js").write_text("new")
+        self.undo(rw)
+
+    def test_put_in_the_trash_after_something_in_it_was_changed(self):
+        from tandem import files
+        rw = self.begin()
+        (self.root / "code" / "new.txt").write_text("new")
+        x = str((self.root / "code").resolve())
+        rw.binned[x] = files.trash(x)
+        self.undo(rw)
+
+    def test_a_command_deletes_a_folder_with_very_many_files(self):
+        import shutil
+        for i in range(35):
+            self.put(f"flat/{i}.txt", str(i))
+        rw = self.begin()
+        self.assertTrue(rw.cover([str(self.root / "flat" / "3.txt")]))          # opened for one file, the others are only noted
+        self.assertTrue(rw.cover([str(self.root / "flat")], deep=True))
+        shutil.rmtree(self.root / "flat")
+        self.undo(rw)
+
+    def test_very_many_files_in_one_folder(self):
+        for i in range(100):
+            self.put(f"flat/{i:03d}.txt", str(i))
+        rw = self.begin()
+        f = self.root / "flat" / "077.txt"
+        self.assertTrue(rw.cover([str(f)]))
+        f.write_text("changed")
+        self.undo(rw)
+        self.assertTrue(rw.cover([str(f.with_name("078.txt"))]))
+        f.with_name("078.txt").unlink()
+        f.with_name("099.txt").rename(f.with_name("moved.txt"))        # not in the copy, but known
+        self.undo(rw)
+
+    def test_very_many_files_right_in_the_protected_folder(self):
+        for i in range(100):
+            self.put(f"{i:03d}.txt", str(i))
+        rw = self.begin()
+        for i in range(100):
+            self.assertTrue(rw.cover([str(self.root / f"{i:03d}.txt")]))
+            (self.root / f"{i:03d}.txt").write_text("changed")
+        self.undo(rw)
+
+    def test_on_a_drive_where_files_cannot_share_their_data(self):
+        with mock.patch.object(rewind, "_shares", return_value=False):
+            rw = self.begin()
+        self.assertTrue(rw.snaps[0]["roots"][0]["method"].startswith("copy"))
+        f = self.deep(rw)
+        self.assertTrue(rw.cover([str(f)]))
+        f.write_text("changed")
+        (self.root / "letter.txt").unlink()
+        self.undo(rw)
+
+    def test_what_fits_is_copied_as_before(self):
+        with mock.patch.object(rewind, "MOST", 10_000):
+            rw = self.begin()
+        self.assertFalse(rw.parted())
+        self.assertNotIn("missing", rw.snaps[0]["roots"][0])
+
+    def test_the_agent_saves_what_a_step_names(self):
+        from types import SimpleNamespace as NS
+        from tandem.agent import Agent
+        rewind.AT_ONCE = 30
+        rw = self.begin()
+        f = self.deep(rw)
+        short = "~/" + f.relative_to(self.root).as_posix()
+        def me(kind="editor", open_file=None):
+            return NS(rewind=rw, _front_kind=lambda: kind, _line="", home=str(self.root), _open_file=lambda: open_file, _rec=NS(event=lambda *a, **k: self.fail(k)),
+                      _abs_path=lambda p: osp.expand(p, str(self.root)))
+        Agent._cover(me(), {"action": "read_files", "files": [short]}, {})
+        Agent._cover(me("terminal"), {"action": "type", "text": f"cat {f}"}, {})
+        self.assertFalse(rw.saved(str(f.resolve())))                          # it is only read
+        Agent._cover(me("files"), {"action": "move_files", "files": ["~/letter.txt"], "to": short.rpartition("/")[0]}, {})
+        self.assertTrue(rw.saved(str(f.resolve())))
+        f = self.deep(rw)
+        Agent._cover(me(open_file=str(f)), {"action": "key", "keys": "ctrl+s"}, {})
+        self.assertTrue(rw.saved(str(f.resolve())))
+        f = self.deep(rw)
+        Agent._cover(me("terminal"), {"action": "type", "text": f"rm -r '{f.parent}'"}, {})
+        self.assertTrue(rw.saved(str(f.resolve())))
+
+    def test_the_paths_a_command_names(self):
+        from tandem.agent import named_paths
+        r = str(self.root)
+        got = named_paths(f"cd '{r}/code' && rm -rf modules/m1 of=modules/m2 && echo x > modules/new.txt", [], r)
+        for x in ("code", "code/modules/m1", "code/modules/m2", "code/modules/new.txt"):
+            self.assertIn(os.path.join(r, *x.split("/")), got)
 
 
 @unittest.skipUnless(sys.platform == "darwin", "macOS")
@@ -365,6 +552,26 @@ class MacCopiesTest(Base):
         rewind._away(rw.store)
         self.assertEqual(list(self.store.iterdir()), [])
         self.assertEqual((self.root / "sub" / "a.txt").read_text(), "mine")
+
+    def test_a_folder_with_too_many_files_is_saved_in_part_and_the_rest_when_it_is_touched(self):
+        for i in range(30):
+            for k in range(20):
+                self.put(f"code/m{i}/f{k}.js", f"{i} {k}")
+        self.put("letter.txt", "mine")
+        with mock.patch.object(rewind, "MOST", 200):
+            rw = Rewind("t", [str(self.root)], self.store)
+            rw.snapshot("start")
+            self.assertTrue(rw.parted())
+            self.assertEqual(rw.changes(), [])
+            f = next(f for f in sorted(self.root.rglob("f3.js")) if not rw.saved(str(f.resolve())))
+            was = f.read_text()
+            self.assertTrue(rw.cover([str(f)]))
+            f.write_text("changed")
+            (self.root / "letter.txt").unlink()
+            rw.mark_end()
+            rw.restore()
+        self.assertEqual((f.read_text(), (self.root / "letter.txt").read_text()), (was, "mine"))
+        self.assertEqual(rw.changes(), [])
 
     def test_what_changes_later_is_not_in_the_copy(self):
         f = self.put("sub/a.txt", "before") or self.root / "sub" / "a.txt"

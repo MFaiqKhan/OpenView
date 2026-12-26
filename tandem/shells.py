@@ -56,3 +56,15 @@ def waits(pid: int | None) -> bool:
     """Surely a shell waits for a command in this window: every terminal below its program stands at its prompt."""
     all_of_them = running(pid) if pid else []
     return bool(all_of_them) and all(t["runs"] is None for t in all_of_them)
+
+
+def folder(pid: int) -> str | None:
+    """The folder a shell stands in."""
+    try:
+        if sys.platform == "darwin":
+            import subprocess
+            said = subprocess.run(["lsof", "-a", "-p", str(pid), "-d", "cwd", "-Fn"], capture_output=True, text=True, timeout=2).stdout
+            return next((x[1:] for x in said.splitlines() if x.startswith("n/")), None)
+        return os.readlink(f"/proc/{pid}/cwd")
+    except Exception:  # noqa: BLE001  it has ended, is somebody else's, or did not answer in time
+        return None

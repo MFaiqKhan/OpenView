@@ -15,12 +15,14 @@ from __future__ import annotations
 import contextlib
 import errno
 import hashlib
+import heapq
 import json
 import re
 import shutil
 import stat
 import subprocess
 import time
+from collections import deque
 from pathlib import Path
 
 from . import mac, osp
@@ -99,7 +101,9 @@ def _shares(root: Path, store: Path) -> bool:
 HASH_LIMIT = 8_000_000
 SMALL = 1_000_000                 # above this, size and date are enough where nothing speaks against them: a task that sorts photos moves gigabytes
 SPARE = 2_000_000_000             # a copy that needs space of its own must leave this much on the disk
-MOST = 150_000 if osp.MAC else None  # files and folders in one protected folder. More take too long before every task: a Downloads folder with 887,000 looked like a hang
+MOST = 150_000 if osp.MAC else None  # files and folders of one protected folder that are copied before every task. A Downloads folder with 887,000 looked like
+#                                      a hang: of such a folder the rest stands apart, and is copied just before OpenView touches it (cover)
+AT_ONCE = 5_000                   # and so many are copied then, or MOST of them before a command
 LOCKS = re.compile(r"\.~lock\..*#|~\$.*|\.goutputstream-\w+")      # what an office program or an editor keeps beside a file while it is open: no change of the user's files
 
 
@@ -139,20 +143,9 @@ def _looks_same(a: Path, b: Path) -> bool:
         return False
 
 
-def _too_many(root: Path) -> bool:
-    """More in this folder than can be copied before a task? Stops counting at the limit."""
-    if MOST is None:
-        return False
-    n = 0
-    for _, dirs, files in os.walk(root):
-        n += len(dirs) + len(files)
-        if n > MOST:
-            return True
-    return False
-
-
-def _stats(root: Path, closed: list | None = None) -> dict[str, os.stat_result]:
-    """Everything below a folder with size and dates, without opening a file. closed: gets the folders that could not be looked into."""
+def _stats(root: Path, closed: list | None = None, stop=frozenset()) -> dict[str, os.stat_result]:
+    """Everything below a folder with size and dates, without opening a file. closed: gets the folders that could not be looked into.
+    stop: numbers of folders on the drive that are named, but not looked into."""
     out, todo = {}, [("", os.fspath(root))]
     while todo:
         rel, here = todo.pop()
@@ -163,12 +156,79 @@ def _stats(root: Path, closed: list | None = None) -> dict[str, os.stat_result]:
                         out[rel + e.name] = st = os.lstat(e.path) if osp.WINDOWS else e.stat(follow_symlinks=False)
                     except OSError:
                         continue
-                    if stat.S_ISDIR(st.st_mode):
+                    if stat.S_ISDIR(st.st_mode) and st.st_ino not in stop:
                         todo.append((rel + e.name + "/", e.path))
         except OSError:
             if closed is not None:
                 closed.append(rel.rstrip("/"))
     return out
+
+
+def _portion(root: Path, most: int, want: str = "", flat: bool = False) -> tuple[dict[str, os.stat_result], list, dict[str, int], dict[str, list]]:
+    """As much of a folder as can be copied in a short time. The folders in it take turns, and whoever has had the least is next: one
+    giant (node_modules, a data set) costs the others nothing, and what lies near the top comes first. want: a name in it that must be there.
+    flat: only what lies directly in it.
+    Returns what is to be copied, the folders that could not be looked into, those that stand apart (path -> number on the drive), and
+    the files for which there was no room in the folder itself (path -> mark)."""
+    out, closed, apart, over = {}, [], {}, {}
+
+    def look(rel: str, room: int | None) -> list[str] | None:
+        """The folders in this one. None: it does not fit."""
+        try:
+            with os.scandir(os.path.join(root, rel) if rel else root) as entries:
+                here = list(entries)
+        except OSError:
+            closed.append(rel)
+            return []
+        if room is not None and len(here) > room:
+            return None
+        folders, left = [], most
+        for e in sorted(here, key=lambda e: e.name != want):
+            try:
+                st = os.lstat(e.path) if osp.WINDOWS else e.stat(follow_symlinks=False)
+            except OSError:
+                continue
+            name = f"{rel}/{e.name}" if rel else e.name
+            if stat.S_ISDIR(st.st_mode):
+                folders.append(name)
+                inos[name] = st.st_ino
+            elif room is None and left <= 0 and e.name != want:
+                over[name] = _mark(st)
+                continue
+            out[name] = st
+            left -= 1
+        return folders
+    inos: dict[str, int] = {}
+    first = look("", None)
+    turns = [] if flat else [(0, i, deque([f])) for i, f in enumerate(first)]
+    if flat:
+        apart.update((f, inos[f]) for f in first)
+    read = len(out)
+    while turns:
+        had, i, todo = heapq.heappop(turns)
+        rel, n = todo.popleft(), len(out)
+        inside = look(rel, most - n) if n < most and read < 2 * most else None
+        if inside is None:
+            apart[rel] = inos[rel]
+            read += 1000                         # its names were read for nothing, or not at all
+        else:
+            had, read = had + 1 + len(out) - n, read + 1 + len(out) - n
+            todo += inside
+        if todo:
+            heapq.heappush(turns, (had, i, todo))
+    for rel in apart:
+        out.pop(rel, None)
+    return out, closed, apart, over
+
+
+def _share_many(src: Path, dst: Path, names: list[str]) -> None:
+    """These files and whole folders, in copies that share their data. What cannot be copied so is not there afterwards."""
+    if osp.MAC:
+        for n in names:
+            _clone(src / n, dst / n, "always")
+        return
+    for i in range(0, len(names), 500):
+        subprocess.run(["cp", "-a", "--reflink=always", "-t", str(dst), "--", *(str(src / n) for n in names[i:i + 500])], capture_output=True)
 
 
 def _untouched(copy: os.stat_result, now: os.stat_result, since: float, number: int | None = None) -> bool:
@@ -188,11 +248,16 @@ ONLY_A_NAME = 0x441000      # Windows: the file itself is in the cloud (OneDrive
 HALF_WAY = re.compile(r"\.openview-\d+(-\d+)?\.part")      # what an undo that was broken off left behind
 
 
-def _index(root: Path) -> dict[str, tuple]:
+def _index(root: Path, without=frozenset()) -> dict[str, tuple]:
+    """without: paths that are left out, with all that is in them."""
     out = {}
     for dirpath, dirs, files in os.walk(root):
-        for name in dirs + files:
+        for name in [*dirs, *files]:
             fp = Path(dirpath) / name
+            if without and fp.relative_to(root).as_posix() in without:
+                if name in dirs:
+                    dirs.remove(name)
+                continue
             try:
                 out[fp.relative_to(root).as_posix()] = _fingerprint(fp)
             except OSError:
@@ -337,14 +402,16 @@ class Rewind:
                 rest.append((rel, st))
         return rest, len(files) - len(rest)
 
-    def _copy(self, root: Path, dst: Path) -> dict:
+    def _copy(self, root: Path, dst: Path, part: tuple | None = None) -> dict:
         """A real copy, for drives where two files cannot share their data. Until 22 December 2026 every task copied everything again, up
         to 2 GB for each folder, and a folder above that was not saved at all. Of a folder that is larger the biggest files are left out;
         their size, date and number are noted, so that undo finds them again when the task has moved them.
         Returns {"why": ...} if it cannot be done."""
         old, made, ids = self._earlier(root)
         files, folders, left, closed = [], [], {}, []
-        for rel, st in _stats(root, closed).items():
+        if part is not None:
+            closed, left = part[1], {**dict.fromkeys(part[2]), **part[3]}
+        for rel, st in (_stats(root, closed) if part is None else part[0]).items():
             if stat.S_ISDIR(st.st_mode):
                 folders.append(rel)
             elif not stat.S_ISREG(st.st_mode) and not stat.S_ISLNK(st.st_mode):
@@ -381,15 +448,37 @@ class Rewind:
                 shutil.copystat(root / rel, dst / rel)
         return {"bytes": size, "linked": linked, **({"missing": left} if left else {})}
 
-    def _share(self, root: Path, dst: Path) -> dict:
+    @staticmethod
+    def _share_part(root: Path, dst: Path, part: tuple) -> set[str]:
+        """Whole folders in one go where nothing in them stands apart, and the others piece by piece."""
+        out, closed, apart, over = part
+        split = {"", *(a for rel in (*apart, *over, *closed) for a in _above(rel)), *closed}
+        dst.mkdir()
+        inside: dict[str, list[str]] = {}
+        for rel in out:
+            up, _, name = rel.rpartition("/")
+            if up in split and rel not in split:
+                inside.setdefault(up, []).append(name)
+        for d in sorted(split, key=lambda d: (d != "", d.count("/"))):
+            if d:
+                (dst / d).mkdir(exist_ok=True)
+            _share_many(root / d, dst / d, inside.get(d, []))
+        return split
+
+    def _share(self, root: Path, dst: Path, part: tuple | None = None) -> dict:
         """A copy that shares its data with the original. What cannot share it (the disk of a virtual machine is often kept without
         copy-on-write) was copied in full before every task, however large (until 22 December 2026): now as in _copy, up to the limit."""
-        if _clone(root, dst, "always"):
+        split = ()
+        files, left, closed = [], {}, []
+        if part is not None:
+            split = self._share_part(root, dst, part)
+            closed, left = part[1], {**dict.fromkeys(part[2]), **part[3]}
+        elif _clone(root, dst, "always"):
             return {}
         if not dst.is_dir():
             return {"why": "it could not be copied"}
-        files, left, closed, got = [], {}, [], _stats(dst)
-        for rel, st in _stats(root, closed).items():
+        got = _stats(dst)
+        for rel, st in (_stats(root, closed) if part is None else part[0]).items():
             g = got.get(rel)
             if g is not None and (g.st_size == st.st_size or not stat.S_ISREG(st.st_mode)):
                 continue
@@ -408,6 +497,9 @@ class Rewind:
             size = self._fits(rest, left)
             if size is None or not self._fill(root, dst, rest, left):
                 return {"why": "not enough free space on the disk"}
+        for rel in sorted(split, key=lambda r: (r == "", -r.count("/"))):
+            with contextlib.suppress(OSError):
+                shutil.copystat(root / rel, dst / rel)
         return {"bytes": size, "linked": linked, **({"missing": left} if left else {})}
 
     def snapshot(self, label: str, ahead: bool = False) -> dict:
@@ -424,15 +516,15 @@ class Rewind:
             if self.store.resolve().is_relative_to(root):
                 rec["roots"].append({"root": str(root), "method": "skipped", "why": "the snapshots are kept inside this folder"})
                 continue
-            if _too_many(root):
-                rec["roots"].append({"root": str(root), "method": "skipped", "why": "there are too many files in it to copy before every task"})
-                continue
             dst = _far(self.store / f"{idx:03d}" / f"root{i}")
             dst.parent.mkdir(parents=True, exist_ok=True)
             t, more = time.time(), {}
             ids = dst.with_name(f"ids{i}.json")
+            part = _portion(_far(root), MOST) if MOST else None
             with contextlib.suppress(OSError):
-                _note(ids, {rel: st.st_ino for rel, st in _stats(_far(root)).items()})
+                _note(ids, {rel: st.st_ino for rel, st in (part[0] if part else _stats(_far(root))).items()})
+            if part and not part[2] and not part[3]:
+                part = None                      # all of it fits
             if _is_subvolume(root) and subprocess.run(["btrfs", "subvolume", "snapshot", str(root), str(dst)],
                                                       capture_output=True).returncode == 0:
                 method = "subvolume"
@@ -440,13 +532,15 @@ class Rewind:
                 method = "reflink" if _shares(root, self.store) else "copy"
                 if method == "copy" and ahead:      # so that a task that starts meanwhile finds what is copied already
                     _note(self.store / "snapshots.json", [{**rec, "roots": [*rec["roots"], {"root": str(root), "path": str(dst), "method": "copy", "unfinished": True}]}])
-                more = self._share(root, dst) if method == "reflink" else self._copy(_far(root), dst)
+                more = self._share(root, dst, part) if method == "reflink" else self._copy(_far(root), dst, part)
                 if "why" in more:
                     _delete(dst)
                     rec["roots"].append({"root": str(root), "method": "skipped", **more})
                     continue
                 if more.get("missing"):
                     method += ", without files that could not be read"
+                if part is not None:
+                    more["apart"] = part[2]
             rec["roots"].append({"root": str(root), "path": str(dst), "method": method, **({"ids": str(ids)} if ids.exists() else {}),
                                  "seconds": round(time.time() - t, 3), **more})
         self.snaps.append(rec)
@@ -467,6 +561,116 @@ class Rewind:
                 return "path" in r and rel not in left and not any(left.get(p, 0) is None for p in _above(rel))
         return True
 
+    def parted(self) -> bool:
+        """Is there a folder so large that only a part of it was copied before the task?"""
+        return any("apart" in r for s in self.snaps for r in s["roots"])
+
+    def cover(self, paths: list[str], deep: bool = False) -> bool:
+        """These paths are about to be touched. What of them stands apart from the copy is copied now, so that undo works there as
+        everywhere. deep: a command follows, and it may change everything below them. False: something could not be saved."""
+        good, new = True, False
+        for path in paths if self.parted() else ():
+            path = os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
+            root = next((x for x in self.roots if osp.inside(path, osp.slashes(str(x)))), None)
+            if root is None:
+                continue
+            rel = osp.slashes(os.path.relpath(path, root))
+            way = [*reversed([*_above(rel)]), rel]
+            for r in (r for s in self.snaps for r in s["roots"] if "apart" in r):
+                # known by the number on the drive, and not by the path: the task may have moved it already
+                for k, d in enumerate(way):
+                    with contextlib.suppress(OSError):
+                        home = self._home(r, st := os.lstat(_far(root) / d))
+                        if home is not None:
+                            most = 0 if d != rel else MOST or AT_ONCE if deep else AT_ONCE
+                            new = True
+                            good = self._open_up(r, home, _far(root) / d, most, way[k + 1].rpartition("/")[2] if d != rel else "") and good
+                        elif d == rel and (m := self._marked(r, st)) is not None:
+                            new, good = True, self._late(r, m, _far(root) / d) and good
+                if deep and os.path.isdir(path) and not os.path.islink(path):
+                    new, good = True, self._all_below(r, _far(root) / rel) and good
+        if new:
+            with contextlib.suppress(OSError):   # this program still knows it
+                _note(self.store / "snapshots.json", self.snaps)
+        return good
+
+    @staticmethod
+    def _home(r: dict, st: os.stat_result) -> str | None:
+        """Where a folder stood that stands apart from the copy."""
+        return next((k for k, i in r["apart"].items() if i == st.st_ino), None) if stat.S_ISDIR(st.st_mode) else None
+
+    @staticmethod
+    def _marked(r: dict, st: os.stat_result) -> str | None:
+        """Where a file stood that was only noted."""
+        return next((k for k, m in _left(r).items() if m == _mark(st)), None) if not stat.S_ISDIR(st.st_mode) else None
+
+    def _all_below(self, r: dict, top: Path) -> bool:
+        """Copy all that is below a folder, up to MOST files. False: there is more."""
+        room, good = MOST or AT_ONCE, True
+        while room > 0:
+            homes = {i: k for k, i in r["apart"].items()}
+            marks = {m[2]: k for k, m in _left(r).items() if m}
+            below, opened = _stats(top, stop=frozenset(homes)), False
+            for rel, st in below.items():
+                if stat.S_ISDIR(st.st_mode) and st.st_ino in homes and room > 0:
+                    had = len(self._ids(r))
+                    ok = self._open_up(r, homes[st.st_ino], top / rel, room, "")
+                    good, opened, room = good and ok, opened or ok, room - max(1, len(self._ids(r)) - had)
+            if not opened:
+                late = [(marks[st.st_ino], top / rel) for rel, st in below.items() if st.st_ino in marks and not stat.S_ISDIR(st.st_mode)]
+                for k, src in late[:room]:
+                    good = self._late(r, k, src) and good
+                return good and len(late) <= room and not any(st.st_ino in homes for st in below.values() if stat.S_ISDIR(st.st_mode))
+        return False                             # more than can be copied while somebody waits
+
+    def _open_up(self, r: dict, d: str, root: Path, most: int, want: str) -> bool:
+        """Copy a folder that stood apart, from where it is now. most: so much of what is below it; 0: only what lies directly in it."""
+        dst = Path(r["path"]) / d
+        try:
+            if os.lstat(root).st_ino != r["apart"][d]:           # another one stands there now
+                return False
+            part = _portion(root, most or AT_ONCE, want, flat=not most)
+            if "" in part[1]:
+                return False
+            with _writable(dst.parent):
+                if os.path.lexists(dst):         # left by a try that did not get to its end
+                    _delete(dst)
+                got = (self._share if r["method"].startswith("reflink") else self._copy)(root, dst, part)
+                if "why" in got:
+                    _delete(dst)
+                    return False
+        except OSError:
+            return False
+        ids = self._ids(r)
+        ids.update({d: r["apart"][d], **{f"{d}/{rel}": st.st_ino for rel, st in part[0].items()}})
+        if r.get("ids"):
+            with contextlib.suppress(OSError):
+                _note(Path(r["ids"]), ids)
+        r["missing"] = {**{k: v for k, v in _left(r).items() if k != d}, **{f"{d}/{k}": v for k, v in got.get("missing", {}).items()}}
+        r["apart"] = {**{k: v for k, v in r["apart"].items() if k != d}, **{f"{d}/{k}": v for k, v in part[2].items()}}
+        r["bytes"] = r.get("bytes", 0) + got.get("bytes", 0)
+        return True
+
+    def _late(self, r: dict, rel: str, src: Path) -> bool:
+        """Copy one file that was only noted, if it is still what it was."""
+        dst = Path(r["path"]) / rel
+        try:
+            st = os.lstat(src)
+            if _mark(st) != _left(r)[rel]:
+                return False
+            with _writable(dst.parent):
+                if not (r["method"].startswith("reflink") and _clone(src, dst, "always")):
+                    if st.st_size > self.cap or shutil.disk_usage(self.store).free - st.st_size < SPARE or getattr(st, "st_file_attributes", 0) & ONLY_A_NAME:
+                        return False
+                    shutil.copy2(src, dst, follow_symlinks=False)
+                    r["bytes"] = r.get("bytes", 0) + st.st_size
+        except OSError:
+            with contextlib.suppress(OSError):
+                os.unlink(dst)
+            return False
+        r["missing"] = {k: v for k, v in _left(r).items() if k != rel}
+        return True
+
     # ---------------- what is different ----------------
     def _print(self, p: Path, limit: int | None = None) -> tuple:
         """_fingerprint, but what has not changed since is not read twice. What changed only a moment ago is: a second change within
@@ -484,7 +688,8 @@ class Rewind:
 
     def changes(self, n: int = 0) -> list[dict]:
         """What changed since snapshot n, across all roots. Folders end with a slash. What was a folder and is a file now (or the other
-        way round) is gone and new. "unsaved": it is not in the copy, so what stood in it cannot come back."""
+        way round) is gone and new. "unsaved": it is not in the copy, so what stood in it cannot come back. "number": a folder that stands
+        apart from the copy. It is not looked into, but it is known by its number on the drive, and so it can go back to its place."""
         out = []
         if n >= len(self.snaps):
             return out
@@ -493,12 +698,19 @@ class Rewind:
             if "path" not in r:
                 continue
             copy, root, left = Path(r["path"]), _far(r["root"]), _left(r)
-            before, after, ids = _stats(copy), _stats(root), self._ids(r)
+            apart = r.get("apart") or {}
+            before, after, ids = _stats(copy), _stats(root, stop=frozenset(apart.values())), self._ids(r)
             if r.get("unfinished") or not copy.is_dir():        # looked at afterwards: it may be cleaned away this very moment (_away gives it another name first)
                 raise Gone()
             blank = {k for k, v in left.items() if v is None}
+            at_home = {k for k, i in apart.items() if k in after and after[k].st_ino == i}
+            away = {i: k for k, i in apart.items() if k not in at_home}
+            strays = {k: st.st_ino for k, st in after.items() if away and st.st_ino in away and stat.S_ISDIR(st.st_mode)}
+            for k in strays:
+                out.append({"root": r["root"], "path": k + "/", "change": "added", "number": strays[k]})
+            out += [{"root": r["root"], "path": k + "/", "change": "removed", "unsaved": True, "number": i} for i, k in away.items() if i in strays.values() or k not in after]
             for rel in sorted({*before, *after, *(left.keys() - blank)}):
-                if blank and (rel in blank or not blank.isdisjoint(_above(rel))) or LOCKS.fullmatch(rel.rpartition("/")[2]):
+                if rel in strays or blank and (rel in blank or not blank.isdisjoint(_above(rel))) or LOCKS.fullmatch(rel.rpartition("/")[2]):
                     continue
                 b, a, was = before.get(rel), after.get(rel), left.get(rel)
                 more = {}
@@ -533,6 +745,7 @@ class Rewind:
         rec = self.snaps[n]
         copies, left = ({r["root"]: f(r) for r in rec["roots"] if "path" in r} for f in (lambda r: Path(r["path"]), _left))
         unsaved = {(c["root"], c["path"]) for c in every if c.get("unsaved") and c["change"] == "removed"}
+        numbered = {c["number"]: (c["root"], c["path"]) for c in every if "number" in c and c["change"] == "removed"}
 
         def old(x):
             return copies[x[0]] / x[1].rstrip("/")
@@ -610,6 +823,12 @@ class Rewind:
                     for i in (0, 1):
                         told[i].update((x, y)[i:i + 1], (p[i] for p in pairs))
                     break
+        for c in every:                          # a folder that stands apart: the same number on the drive
+            y, x = (c["root"], c["path"]), numbered.get(c.get("number"))
+            if c["change"] == "added" and x is not None and x not in told[0] and y not in told[1]:
+                out.append((x, y))
+                told[0].add(x)
+                told[1].add(y)
         single = [x for x in gone if (0, x) in marks and x not in told[0] and (marks[0, x][0] or x in unsaved)]       # empty files are all alike too
 
         def match(sign_old, sign_new):
@@ -912,6 +1131,20 @@ class Rewind:
                 done.append(f"moved {shown(y[1])} back to {shown(x[1])}")
             elif x in later:
                 stay[y] = f"left {shown(y[1])} where it is (something new is in its old place, {shown(x[1])})"
+        numbers = {c["number"]: (c["root"], c["path"].rstrip("/")) for c in every if "number" in c and c["change"] == "removed"}
+        for c in every:                          # a folder that is in no copy goes back to its place or stays: never to the trash
+            y = c["root"], c["path"].rstrip("/")
+            if c["change"] == "added" and "number" in c and y not in went and y not in stay:
+                x = numbers.get(c["number"])
+                try:
+                    if x is None or x not in items or y not in items or linked(x) or linked(y):
+                        raise OSError(errno.EEXIST, "it was changed since")
+                    self._bring(there(y), there(x))
+                    back.add(x)
+                    went.add(y)
+                    done.append(f"moved {shown(y[1])} back to {shown(x[1])}")
+                except OSError as e:
+                    stay[y] = f"left {shown(y[1])} where it is ({_why(e)})"
         for k in later:                          # a copy of what the user has changed since: it may be all that is left of the old version
             src = copies[k[0]] / k[1]
             if "modified" in kinds[k] and src.is_file():
@@ -921,14 +1154,16 @@ class Rewind:
                         if self._print(there(y))[2:] == self._print(src)[2:]:
                             stay[y] = f"left {shown(y[1])} where it is (it is what {shown(k[1])} was before you changed it)"
         # 2. what the task put in the trash comes out of it
+        numbered = {x: i for i, x in numbers.items()}
         for k in sorted(items, key=depth):
             spot = binned.get(osp.slashes(str(there(k)))) if "removed" in kinds[k] and k not in back and not linked(k) else None
             if spot and os.path.lexists(spot) and not os.path.lexists(there(k)):
                 src, p = copies[k[0]] / k[1], Path(spot)
                 try:
                     st = os.lstat(p)
-                    if (_mark(st)[:2] == lost[k[0]][k[1]][:2] if k in unsaved else
-                            self._print(p) == self._print(src) and (not stat.S_ISDIR(st.st_mode) or _index(p) == _index(src)) and (st.st_size <= HASH_LIMIT or _looks_same(p, src))):
+                    hole = {x[len(k[1]) + 1:] for x in lost[k[0]] if x.startswith(k[1] + "/")}         # what of it is in no copy
+                    if ((st.st_ino == numbered.get(k) if lost[k[0]][k[1]] is None else _mark(st)[:2] == lost[k[0]][k[1]][:2]) if k in unsaved else
+                            self._print(p) == self._print(src) and (not stat.S_ISDIR(st.st_mode) or _index(p, hole) == _index(src)) and (st.st_size <= HASH_LIMIT or _looks_same(p, src))):
                         fileops.untrash(spot, str(there(k)))
                         back |= {k, *(x for x in items if x[0] == k[0] and x[1].startswith(k[1] + "/"))}
                         done.append(f"took {shown(k[1])} out of the trash again")
@@ -971,6 +1206,16 @@ class Rewind:
                     self._keep(dst, "replaced")
             except (OSError, ValueError) as e:       # ValueError: a name that cannot be written
                 bad(k, e)
+        def in_trash(k) -> Path | None:
+            """What is in no copy can still lie in the trash, in a folder that did not come back as a whole because it was changed before."""
+            for a in _above(k[1]):
+                if spot := binned.get(osp.slashes(str(there((k[0], a))))):
+                    p = Path(spot) / k[1][len(a) + 1:]
+                    with contextlib.suppress(OSError):
+                        st, m = os.lstat(p), lost[k[0]].get(k[1])
+                        if st.st_ino == numbered.get(k) if m is None else _mark(st)[:2] == m[:2]:
+                            return p
+            return None
         # 4. put back, parents first
         folders = []
         # what stood under a name that the user has used since, and that the task had given another name: it must not vanish when the
@@ -979,7 +1224,10 @@ class Rewind:
         for k in sorted((k for k in items if k not in back and kinds[k] != {"added"}), key=depth):
             src, dst = copies[k[0]] / k[1], there(k)
             try:
-                if k in unsaved:
+                if k in unsaved and (spot := in_trash(k)) is not None:
+                    self._bring(spot, dst)
+                    done.append(f"took {shown(k[1])} out of the trash again")
+                elif k in unsaved:
                     done.append(f"could not put back {shown(k[1])} (it was too large to be saved before the task, or could not be read)")
                 elif linked(k):
                     raise OSError(errno.EEXIST, "a link is in the place of its folder")

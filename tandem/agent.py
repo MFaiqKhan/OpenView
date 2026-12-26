@@ -142,6 +142,29 @@ PROMPT = re.compile(r"(^|[^\s\d#$])\s?[$#\u276f\u279c\u00bb]\s*$|[A-Za-z~\])]%\s
 ASKS = re.compile(r"(\?|:|\[[yn]/[yn]\]|\([yn]/[yn]\)|\(yes/no[^)]*\))\s*$|\bpress (any|enter|return|q)\b|\(END\)\s*$|^:\s*$", re.I)
 
 
+def named_paths(line: str, at: list[str], home: str) -> list[str]:
+    """The files and folders that a command names and that are there, also those behind "cd folder &&"."""
+    out, at = [], list(at)
+    for part in re.split(r"&&|\|\||[;|\n]", line)[:20]:
+        words = [a or b or c for a, b, c in re.findall(r"""'([^']+)'|"([^"]+)"|((?:\\.|[^\s'"<>&])+)""", part)][:60]
+        found = []
+        for w in words:
+            w = w if osp.WINDOWS else re.sub(r"\\(.)", r"\1", w)
+            for w in {w, w.partition("=")[2]}:       # of=disk.img
+                w = re.split(r"[*?\[{]", w)[0]       # photos/*.jpg: the folder
+                if not w or w.startswith("-"):
+                    continue
+                w = osp.expand(w, home) if w.startswith("~") else w
+                for base in ("",) if os.path.isabs(w) else (*at, home):
+                    p = os.path.normpath(os.path.join(base, w))
+                    if os.path.lexists(p) or os.path.basename(p) != w and os.path.isdir(os.path.dirname(p)):      # or it is made by the command
+                        found.append(p)
+        if words[:1] == ["cd"] and found:
+            at += found
+        out += found
+    return list(dict.fromkeys(out))[:50]
+
+
 def terminal_state(text: str) -> str:
     """By its last line: "ready" (the prompt), "asks" (it wants an answer), "busy" (a command is running), "" (empty)."""
     lines = text.rstrip().splitlines()
@@ -2971,6 +2994,26 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         at += files + ([os.path.join(self._abs_path(str(act["to"])), os.path.basename(f)) for f in files] if act.get("to") else [])
         return [(os.path.lexists(p), stamp(p)) for p in at]
 
+    def _cover(self, act: dict, front: dict | None):
+        """Of a very large folder only a part was copied before the task. What this step is about to touch in the rest is copied now."""
+        rw = self.rewind
+        if rw is None or not hasattr(rw, "parted") or not rw.parted() or act.get("action") in ("wait", "show", "read_files", "read_pages", "done", "ask"):
+            return
+        try:
+            if self._front_kind() == "terminal":
+                line = self._line + str(act.get("text") or "")
+                if not line.strip() or safety.reads_only(line):
+                    return
+                at = [d for t in shells.running((front or {}).get("pid") or 0) if (d := shells.folder(t["pid"]))]
+                rw.cover([*at, *named_paths(line, at, self.home)], deep=True)
+                return
+            files = [self._abs_path(str(f)) for f in act.get("files") or []]
+            at = [self._abs_path(str(act[k])) for k in ("path", "to") if act.get(k) and act[k] != "the trash"]
+            at += files + ([os.path.join(at[-1], os.path.basename(f)) for f in files] if act.get("to") and at else [])
+            rw.cover(at or [f for f in [self._open_file()] if f])
+        except Exception as e:  # noqa: BLE001  the task goes on; undo then says what it cannot put back
+            self._rec.event("cover_error", error=repr(e))
+
     def _quick_for(self, goal: str) -> dict | None:
         """The request as one plain command, if it is one."""
         if not self.o.quick:
@@ -3840,6 +3883,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                     result["status"] = "stopped" if done == "stopped" else "paused-by-user"
                     break
                 continue
+            self._cover(act, front)
             if pending:   # did the last order or message go out? The page says so, or it changed
                 said = receipt(shown)
                 said = said if said and said != pending[4] else ""

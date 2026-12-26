@@ -15,6 +15,9 @@
   service does not work stays readable after pressing Save a second time.
 - Mac: Accessibility and Screen Recording could be on in System Settings while OpenView still said "Not yet", because macOS had remembered them for an older
   build of the app. A new version no longer builds the app anew, and the first window has a button "Ask Again".
+- **Mac: undo in very large folders.** A Downloads folder with hundreds of thousands of files looked like a hang, because all of them were copied before
+  every task. Now up to 150,000 files and folders are copied before the task, and what stands in the rest just before OpenView touches it. A folder in the
+  rest that was moved, renamed or put in the trash goes back as it is.
 
 ## 0.3.3 (26 December 2026)
 

@@ -52,6 +52,10 @@ Every number of tests and seconds comes from one computer (KDE Plasma 6.7 on Way
   cloud, are left out everywhere. If OpenView moves, renames or bins a file that was left out, undo still brings it back. If its contents were
   overwritten, they are gone: OpenView asks before it changes such a file, and undo says what it could not bring back. This was tested on btrfs and on
   RAM disks, never on ext4 or on a real Windows drive.
+- **Mac, a protected folder with more than 150,000 files and folders:** the deepest part of it is copied only when a step of OpenView names it, or has
+  a file in it open. What a program or a script changes there by itself (a command that does not name the folder, dragging with the mouse) is not noticed
+  and cannot be undone. A single command that deletes more than 150,000 files is not covered either. Of a folder with more than 5,000 files directly in
+  it, the file that a step names is copied; the others are only noted.
 - **Deleted with the file manager's own Delete key**, a file comes back with undo, but its copy stays in the trash. What OpenView itself put in the
   trash is taken out again.
 - **Changing a text file directly** (without opening it) works for plain text up to 2 MB. A file with several names (hard links) becomes a file of its own.
