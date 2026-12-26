@@ -535,7 +535,7 @@ class HugeTest(Base):
         r = str(self.root)
         got = named_paths(f"cd '{r}/code' && rm -rf modules/m1 of=modules/m2 && echo x > modules/new.txt", [], r)
         for x in ("code", "code/modules/m1", "code/modules/m2", "code/modules/new.txt"):
-            self.assertIn(os.path.join(r, *x.split("/")), got)
+            self.assertIn(osp.slashes(r) + "/" + x, [osp.slashes(p) for p in got])
 
 
 @unittest.skipUnless(sys.platform == "darwin", "macOS")
