@@ -1,6 +1,12 @@
 # Changelog
 
-## Bugs from the full OSWorld run (26 December 2026)
+## 0.3.2 (26 December 2026)
+
+For Linux and Windows. The Mac version is still in development. This version comes from one big test: all 361 OSWorld tasks that need no Google
+Drive account, 66.5 of 100 ([docs/BENCHMARKS.md](docs/BENCHMARKS.md)). That score was measured at the start of these changes; most of what follows
+are repairs of what it showed, and the whole test has not been repeated with them.
+
+### Bugs from the full OSWorld run (26 December 2026)
 
 - **Rows in Qt lists and trees can be clicked.** Qt gives a row a new address with every question, and OpenView took each one for "no longer on the
   screen". In VLC's settings 0 clicks got through before, now 14 of 14 rows; Qt Designer 5 of 5 (`tests/rows_and_numbers.py`).
@@ -28,7 +34,7 @@
 - A palette that a program builds anew all the time and that has a color twice ("Blue" in two rows) could not be clicked: "it is no longer on the screen". If all of
   that name are at the same places as before, it is clicked now. On web pages it is still refused.
 
-## Real websites (25 December 2026)
+### Real websites (25 December 2026)
 
 Found by reading the failed internet tasks of the full OSWorld run.
 
@@ -45,7 +51,7 @@ Found by reading the failed internet tasks of the full OSWorld run.
 - Commands are checked on Python 3.10 too (only the benchmark's containers use it; seven tasks crashed there).
 - New rule for the model: stay on the site that is open and use its own search and filters.
 
-## Zooming in before a click (25 December 2026)
+### Zooming in before a click (25 December 2026)
 
 - **A model that sees well but aims badly may point again.** It says what it wants and about where. OpenView enlarges that part of the picture and asks
   once more, until two looks agree, then clicks. If the thing does not show in that part, the whole picture is searched again. If the looks never agree,
@@ -55,7 +61,7 @@ Found by reading the failed internet tasks of the full OSWorld run.
 - On a page whose buttons are only drawn: 12 of 12, and 11 of 12 when the first point was 150 to 420 pixels off (`tests/closer_look.py`).
 - Dragging between two places that are not in the list is still refused for such a model.
 
-## Right after 0.3.1 (24 December 2026)
+### Right after 0.3.1 (24 December 2026)
 
 - **Clicks on things that move were aimed about 20 ms too far ahead** on Wayland and on the Mac. 0.3.1 aims a second time right before
   the press, and counted the pause before the press again there. Found by repeating our own benchmark: 45 of 48 hit with 0.3.1, 48 of 48
