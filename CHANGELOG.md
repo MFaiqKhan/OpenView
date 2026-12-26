@@ -6,6 +6,8 @@
   OpenView now opens it when the choices are needed, waits until they are there, reads them, closes it again and remembers them for the page.
   Before, it waited too short and could leave the list open.
 - Windows: while OpenView chose something in such a drop-down, its list opened and closed after every arrow key. It is now opened once.
+- **Clicking something that moves, on a slow computer.** OpenView aims at it for 0.6 seconds, and on a slow computer one look could take all of that; then
+  it refused the click. It now gets three looks at least, for up to 4 seconds. Each one checks as strictly as before that it is the right thing.
 
 ## 0.3.3 (26 December 2026)
 

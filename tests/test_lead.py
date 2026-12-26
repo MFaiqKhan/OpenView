@@ -792,6 +792,28 @@ class LitTest(unittest.TestCase):
             f = aim.check(b, was, x, y)
         self.assertEqual((f.say, len(n)), ("moves", 1), f)
 
+    def test_a_slow_computer_gets_more_than_one_try(self):
+        """One look took longer than all the time there was for aiming (the Intel Mac on GitHub). Then a thing on its way was treated as one that stands
+        still, and refused. Two such looks are made up for; it is not tried for ever."""
+        for lost, says in (1, "moves"), (2, "moves"), (99, "changed"):
+            b = Live(strip, 100)
+            was = b.still()
+            x, y = strip(100, was.ts - b.t0)[1](2)
+            b.thinks(0.6)
+            real, n = aim._ahead, []
+
+            def slow(*a, **k):
+                n.append(1)
+                if len(n) <= lost:
+                    b.thinks(0.7)
+                    return None
+                return real(*a, **k)
+            t = time.monotonic()
+            with mock.patch.object(aim, "_ahead", slow):
+                f = aim.check(b, was, x, y)
+            self.assertEqual(f.say, says, (lost, len(n), f))
+            self.assertLess(time.monotonic() - t, 8)
+
     def test_a_fresh_picture_leaves_more_time(self):
         b = Live(strip, 240)
         was = b.still()

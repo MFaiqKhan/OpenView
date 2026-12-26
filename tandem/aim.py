@@ -14,6 +14,7 @@ from . import follow, lead, lines
 
 WAIT, PAUSE = 1.2, 0.12      # so long a place that changed gets to come to rest, and how often it is looked at
 HUNT = 0.6                   # something that is on its way is aimed at for so long
+TRIES, SLOW = 3, 4.0         # but so often at least: on a slow computer one try can take all of that time. After so many seconds no new one begins
 RESTS = 0.4                  # most things that move come to rest by then (a banner that slides in); the others are followed
 BLIND = 0.3                  # what the screen showed is kept from so long after the picture was taken at the latest, in seconds
 ONTIME = 0.06                # seconds: a click on something that moves is made so soon after the last aim, and the picture that was aimed from is at most this much older than lead.LATE by then, or it is not made at all
@@ -347,7 +348,7 @@ def check(b, was: Still, x: float, y: float, before: Still | None = None, again:
     """Right before the click. before: a picture from a moment before `was`; again: the same place was refused just now.
     "same" or "moved": click at Found.x, Found.y. "moves": there too, but at once, that is where it will be.
     "changed": do not click."""
-    screen, t0, spots, places, more = b.screen_size(), time.time(), [], [], AGAIN
+    screen, t0, spots, places, more, tries = b.screen_size(), time.time(), [], [], AGAIN, 0
     with b.film() as film:
         while True:                      # is it on its way? Then there is no need to wait for it, nor to tell it from its lookalikes
             asked = time.monotonic()     # following it can take longer than HALT on a slow computer: that is not the screen standing still
@@ -356,7 +357,8 @@ def check(b, was: Still, x: float, y: float, before: Still | None = None, again:
                 break                    # (or it came to rest long ago: a screen that stands still sends no more pictures)
             if go := _ahead(b, film, was, x, y, screen, path, stop, limit=max(0.35, HUNT - (time.time() - t0))):
                 return go
-            if time.time() - t0 > HUNT or (stop is not None and stop.is_set()):
+            tries += 1
+            if time.time() - t0 > (HUNT if tries >= TRIES else SLOW) or (stop is not None and stop.is_set()):
                 break
             time.sleep(0.04)             # it passes a lookalike just now, or something passes in front of it: once more in the next pictures
         left = lambda: MOST - (time.time() - t0)     # noqa: E731
