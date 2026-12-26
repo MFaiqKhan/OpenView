@@ -390,7 +390,7 @@ class Tracing:
     two refusals are kept (moving-N.npz), so that they can be judged again on another computer."""
     def __init__(self):
         from tandem import aim, lead
-        self.lines, self.kept, self.seen, self.old = [], 0, {}, []
+        self.lines, self.kept, self.seen, self.old, self.later = [], 0, {}, [], []
         for m, n in (aim, "_followed"), (aim, "_ahead"), (aim, "_other_tint"), (aim, "_same_line"), (aim, "compare"), (lead, "same"), (lead, "kept"), (lead, "spare"), (lead, "lock"), (lead, "ahead"):
             self.old.append((m, n, getattr(m, n)))
             setattr(m, n, self.watched(n, getattr(m, n)))
@@ -425,13 +425,17 @@ class Tracing:
         import numpy as np
         was, now, x, y, u, v = self.seen["same"]
         film = self.seen.get("film", [])[:12]
-        np.savez_compressed(shots_dir() / f"moving-{self.kept}.npz", was=was.pixels, now=now.pixels, ts=[was.ts, now.ts], at=[x, y, u, v], path=self.seen["path"],
-                            film=[s.pixels for s, _ in film], film_ts=[(s.ts, t) for s, t in film])
+        # written when all clicks are over: packing them takes a second and more, and the click that is being worked out would have to wait for it
+        self.later.append((shots_dir() / f"moving-{self.kept}.npz", dict(was=was.pixels, now=now.pixels, ts=[was.ts, now.ts], at=[x, y, u, v], path=self.seen["path"],
+                            film=[s.pixels for s, _ in film], film_ts=[(s.ts, t) for s, t in film])))
         self.kept += 1
 
     def close(self):
         for m, n, f in self.old:
             setattr(m, n, f)
+        import numpy as np
+        for path, what in self.later:
+            np.savez_compressed(path, **what)
 
 
 def shots_dir():

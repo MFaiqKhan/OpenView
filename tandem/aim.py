@@ -349,20 +349,32 @@ def check(b, was: Still, x: float, y: float, before: Still | None = None, again:
     "same" or "moved": click at Found.x, Found.y. "moves": there too, but at once, that is where it will be.
     "changed": do not click."""
     screen, t0, spots, places, more, tries = b.screen_size(), time.time(), [], [], AGAIN, 0
+    rested = None                        # when the last picture came, if it seems to have come to rest for want of newer ones
     with b.film() as film:
-        while True:                      # is it on its way? Then there is no need to wait for it, nor to tell it from its lookalikes
-            asked = time.monotonic()     # following it can take longer than HALT on a slow computer: that is not the screen standing still
-            path = _followed(b, was, x, y, screen)
-            if len(path) < 3 or lead.way(path, path[-1][0])[2] <= lead.STILL or (asked - path[-1][0] > lead.HALT and film.alive()):
-                break                    # (or it came to rest long ago: a screen that stands still sends no more pictures)
-            if go := _ahead(b, film, was, x, y, screen, path, stop, limit=max(0.35, HUNT - (time.time() - t0))):
-                return go
-            tries += 1
-            if time.time() - t0 > (HUNT if tries >= TRIES else SLOW) or (stop is not None and stop.is_set()):
-                break
-            time.sleep(0.04)             # it passes a lookalike just now, or something passes in front of it: once more in the next pictures
+        def hunt():
+            """Is it on its way? Then there is no need to wait for it, nor to tell it from its lookalikes."""
+            nonlocal tries, rested
+            rested = None
+            while True:
+                asked = time.monotonic()     # following it can take longer than HALT on a slow computer: that is not the screen standing still
+                path = _followed(b, was, x, y, screen)
+                if len(path) < 3 or lead.way(path, path[-1][0])[2] <= lead.STILL:
+                    return None
+                if asked - path[-1][0] > lead.HALT and film.alive():
+                    rested = path[-1][0]     # it came to rest long ago: a screen that stands still sends no more pictures. Or the next one is late
+                    return None
+                if go := _ahead(b, film, was, x, y, screen, path, stop, limit=max(0.35, HUNT - (time.time() - t0))):
+                    return go
+                tries += 1
+                if time.time() - t0 > (HUNT if tries >= TRIES else SLOW) or (stop is not None and stop.is_set()):
+                    return None
+                time.sleep(0.04)             # it passes a lookalike just now, or something passes in front of it: once more in the next pictures
+        if go := hunt():
+            return go
         left = lambda: MOST - (time.time() - t0)     # noqa: E731
         while True:
+            if rested is not None and b.memory is not None and b.memory.newest() > rested and time.time() - t0 < SLOW and (go := hunt()):
+                return go                    # a picture came after all, only late: it had not come to rest
             now = take(b, True)
             if now is None:
                 return follow.Found("same", x, y, "no picture")

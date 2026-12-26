@@ -214,6 +214,11 @@ class Memory:
             if len(self.shots) > min(self.most, self.room / g.nbytes):      # a long thought: twice as far apart from now on
                 self.shots, self.every = self.shots[::2], 2 * self.every
 
+    def newest(self) -> float:
+        """When the last picture was taken that came."""
+        last, shots = self._last, self.shots
+        return last[0] if last else shots[-1][0] if shots else self.begin
+
     def since(self, ts: float) -> list:
         last = self._last
         last = last and (last[0], last[1]())

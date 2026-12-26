@@ -814,6 +814,28 @@ class LitTest(unittest.TestCase):
             self.assertEqual(f.say, says, (lost, len(n), f))
             self.assertLess(time.monotonic() - t, 8)
 
+    def test_a_late_picture_is_not_the_end_of_the_way(self):
+        """No new picture for 0.4 s, and then it came (the Intel Mac on GitHub): the thing had not come to rest. It was refused as one that changed."""
+        b = Live(strip, 100)
+        was = b.still()
+        x, y = strip(100, was.ts - b.t0)[1](2)
+        b.thinks(0.6)
+        real, late = aim._followed, []
+
+        def followed(*a):
+            path = real(*a)
+            if not late:
+                late.append(1)
+                b.memory.shots[-1:] = []                        # what came last is not here yet
+                old = [q for q in path if q[0] < path[-1][0] - lead.HALT - 0.02]
+                b.thinks(0.1)                                   # now it comes
+                return lead.Track(old)
+            return path
+        # ten equal buttons, and it is not where it was: two pictures alone cannot tell, as it was there
+        with mock.patch.object(aim, "_followed", followed), mock.patch.object(aim, "compare", lambda *a: follow.Found("changed", x, y, "it is gone")):
+            f = aim.check(b, was, x, y)
+        self.assertEqual((f.say, late), ("moves", [1]), f)
+
     def test_a_fresh_picture_leaves_more_time(self):
         b = Live(strip, 240)
         was = b.still()
