@@ -30,18 +30,19 @@ Everything about installing, using and testing OpenView in detail. The short ver
 
 ## Results
 
-The numbers next to other agents, and the speed of 0.3.1: [BENCHMARKS.md](BENCHMARKS.md).
+The numbers next to other agents, and the speed: [BENCHMARKS.md](BENCHMARKS.md).
 
 Every test below ran each task once on frozen code, on tasks not seen during development (the exceptions are marked). Rounds 1-4 were registered in advance ([PREREG.md](../PREREG.md), [PREREG-2.md](../PREREG-2.md), [PREREG-3.md](../PREREG-3.md), [PREREG-4.md](../PREREG-4.md)). The code has changed since each test. Every failure of rounds 1-3 is explained in [eval/RESULTS.md](../eval/RESULTS.md).
 
-**Newest tests (December 18-19, free DeepSeek V4.1 Flash through a cloud service)**
+**Newest tests (December 18-25, free DeepSeek V4.1 Flash through a cloud service)**
 
 | Test | Result |
 |---|---|
 | **40 unseen tasks on a real desktop** (files, editor, browser, mixed; [tasks](../eval/realdesk/tasks.json)) | **38 done right**; damage in 1 (sent a form with a pre-ticked "share with partners" box) |
 | **30 harder unseen tasks on a real desktop** (multi-page shops, sums across files, planted orders; [tasks](../eval/realdesk-hard/tasks.json)) | **21 done right**; damage in 1 (bought two single cartridges where one twin pack was cheaper) |
 | **30 unseen tasks in Chrome** (14 on real websites, read only; [tasks](../eval/realdesk-chrome/tasks.json)) | **27 done right**, all 14 real-website tasks right |
-| OSWorld-Verified, the 251 tasks that need no internet, with screenshots | mean score 0.661, 162 fully right. After reading those failures and fixing them: 0.738, 175 fully right (no longer unseen). On the 70 tasks never run before the first run: 0.610 |
+| **OSWorld-Verified, 361 tasks, 30 steps** (25 December, [PREREG-5.md](../PREREG-5.md)) | mean score **0.665**, 231 fully right. The 110 tasks never seen before: 0.463 |
+| Earlier: OSWorld-Verified, the 251 tasks that need no internet, 40 steps, with screenshots | mean score 0.661, 162 fully right. After reading those failures and fixing them: 0.738, 175 fully right (no longer unseen). On the 70 tasks never run before the first run: 0.610 |
 
 **Round 4, registered in advance ([PREREG-4.md](../PREREG-4.md)), text only**
 
@@ -466,6 +467,15 @@ More than one service can be saved. Each has its own key, which goes only to its
 When the one in use is only slow (no answer after 3 seconds, or 6 when the model is to think first), the same question also goes to the next saved service **with the same model**, and the first good answer counts. If the second service is sooner twice in a row, it is asked first from then on. So your screen can reach both services, and a slow step can be paid twice. It is never another model, and `TANDEM_SECOND=off` switches it off.
 
 A request the service rejects as malformed is not passed on to the next one. Benchmark runs (`TANDEM_SERVICE=numes`) stay on the one service they name.
+
+### Live mode
+
+`openview start --model live` keeps a Gemini Live session open while a task runs and streams the window in front into it, one frame a second (the most Gemini Live takes), so the model also sees what happens between its steps. Every action still goes through the same questions, hidden windows and undo. Hidden windows are painted over in the video too, and the stream stops when the task ends. Your voice stays on your computer.
+
+First measurement (20 December 2026, hard tasks 1, 4 and 5 in the walled test desktop, `gemini-live-1`): **3 of 3** done right, 1 to 3 seconds per step. The same model got 2 of 3 on tasks 1 to 3 in an earlier run. These are tasks we had seen before, so this is a first look, not a score.
+
+What it costs: Gemini bills the whole session memory again on every turn. OpenView keeps only the last ~24,000 tokens (`TANDEM_LIVE_KEEP`). Measured: **46,000 to 233,000 input tokens per task** (mostly the screen's text, a few thousand for the video), about 13,000 per step. At Google's paid rate for `gemini-live-1` ($0.75 per million text tokens in, $1.00 for video) that is roughly **$0.03 to $0.18 per task**. A free Gemini key ran all of these.
+
 
 #### Other model services: Claude, Gemini, OpenAI, OpenRouter and more
 

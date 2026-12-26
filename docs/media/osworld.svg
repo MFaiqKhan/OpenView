@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 372" font-family="system-ui,-apple-system,Segoe UI,Roboto,Noto Sans,sans-serif" role="img" aria-label="OSWorld-Verified average score, same model: OpenView 66.5, MiniSkydive 47.5, baseline agent of the MiniSkydive paper 47.2, Freefall 19.4, Open-Skydive 14.4">
+<rect x=".5" y=".5" width="879" height="371" rx="14" fill="#fff" stroke="#d9dce3"/>
+<text x="32" y="44" font-size="21" font-weight="700" fill="#16181d">Desktop tasks, same model, 30 steps each</text>
+<text x="32" y="68" font-size="14" fill="#565d6b">OSWorld-Verified, average score out of 100. All agents used DeepSeek V4.1 Flash.</text>
+<text x="322" y="114" text-anchor="end" font-size="15" font-weight="700" fill="#16181d">OpenView</text>
+<rect x="334" y="94" width="439" height="28" rx="4" fill="#6b4fe0"/>
+<text x="783" y="114" font-size="16" font-weight="700" fill="#16181d">66.5</text>
+<text x="322" y="154" text-anchor="end" font-size="15" font-weight="400" fill="#16181d">MiniSkydive</text>
+<rect x="334" y="134" width="314" height="28" rx="4" fill="#9aa3b2"/>
+<text x="658" y="154" font-size="16" font-weight="700" fill="#16181d">47.5</text>
+<text x="322" y="194" text-anchor="end" font-size="15" font-weight="400" fill="#16181d">Baseline agent of the MiniSkydive paper</text>
+<rect x="334" y="174" width="312" height="28" rx="4" fill="#9aa3b2"/>
+<text x="656" y="194" font-size="16" font-weight="700" fill="#16181d">47.2</text>
+<text x="322" y="234" text-anchor="end" font-size="15" font-weight="400" fill="#16181d">Freefall</text>
+<rect x="334" y="214" width="128" height="28" rx="4" fill="#9aa3b2"/>
+<text x="472" y="234" font-size="16" font-weight="700" fill="#16181d">19.4</text>
+<text x="322" y="274" text-anchor="end" font-size="15" font-weight="400" fill="#16181d">Open-Skydive (Valen Team)</text>
+<rect x="334" y="254" width="95" height="28" rx="4" fill="#9aa3b2"/>
+<text x="439" y="274" font-size="16" font-weight="700" fill="#16181d">14.4</text>
+<text x="32" y="322" font-size="13" fill="#565d6b">OpenView also gets the screen as text; the others got pictures only. 251 of its 361 tasks had been seen during development;</text>
+<text x="32" y="342" font-size="13" fill="#565d6b">on the 110 it had never seen it scored 46.3. The other scores are from the MiniSkydive paper (arXiv 2612.35593).</text>
+</svg>

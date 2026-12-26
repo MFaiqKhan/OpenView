@@ -1,6 +1,6 @@
 # Shortcomings and what's coming
 
-OpenView is a week-old project. This page says plainly what it cannot do yet and what gets fixed next.
+OpenView is a very young project. This page says plainly what it cannot do yet and what gets fixed next.
 Smaller bugs, with details, are in [KNOWN_ISSUES.md](KNOWN_ISSUES.md). Want to help? Pick anything below and see
 [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -21,7 +21,7 @@ Smaller bugs, with details, are in [KNOWN_ISSUES.md](KNOWN_ISSUES.md). Want to h
 - **Linux:** tested on KDE Plasma 6 Wayland. GNOME, X11 desktops and other distributions are barely tested.
 - **Windows:** the desktop test passes on a real Windows machine in CI, but no full tasks with a model have run on
   real Windows yet. Edge drop-downs do not list their choices in advance (choosing still works).
-- **macOS:** not supported.
+- **macOS:** in development, not used by anybody yet ([KNOWN_ISSUES.md](KNOWN_ISSUES.md#macos)).
 
 **Privacy**
 - With a cloud model, screenshots and screen text go to that provider. Hidden windows are blacked out first, but
@@ -58,12 +58,12 @@ Smaller bugs, with details, are in [KNOWN_ISSUES.md](KNOWN_ISSUES.md). Want to h
 7. **GNOME and X11.** Run the Linux task sets there and fix what breaks.
 8. **Barge-in in a real room.** Measure talking over OpenView with real microphones and speakers, and bring it to
    Windows.
-9. **A held-out OSWorld run.** The 0.74 OSWorld score is from a second run after reading the first run's failures,
-   so it is not held out. A run on tasks nobody looked at comes next.
+9. **A new set of tasks nobody here has seen.** All 361 OSWorld tasks have been run now, so they can no longer show whether a fix
+   really helps. Somebody who does not know the code should write new ones.
+10. **macOS.** The code is there and passes its desktop tests on GitHub's Macs. Next: somebody using it on their own Mac, with a model.
 
 ## Later
 
-- macOS (screen capture, input and accessibility all need their own code).
 - Teach by showing: do a task once, OpenView repeats it.
 - Several screens on Windows.
 - A plugin system for app-specific skills.

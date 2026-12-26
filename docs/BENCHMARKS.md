@@ -1,33 +1,52 @@
-# Benchmarks, 24 December 2026
+# Benchmarks, 26 December 2026
 
-What OpenView 0.3.1 can do, how fast it is, where others are better, and how to repeat each test.
+What OpenView can do, how fast it is, where others are better, and how to repeat each test.
 
 ## 1. Desktop tasks: OSWorld-Verified
 
-The [MiniSkydive paper](https://arxiv.org/abs/2612.35593) (Table 3) ran four open agents on all 360 tasks with DeepSeek V4.1 Flash. We ran OpenView with the free version of the same model on the 251 tasks that need no internet. To put both on one scale, the 109 tasks we did not run count as **zero** here. About 84 of them need the live internet (most are Chrome or several-program tasks), and our test desktop has none. The other 25 or so are tasks that cannot be done, where the right answer is to say so; the ready-made containers we used cannot grade those.
+A public exam of real desktop tasks in spreadsheets, documents, pictures, e-mail, code and websites. On 25 December OpenView took all of it except the 8 tasks that need a Google Drive account: **361 tasks, once each, 30 steps, code frozen, rules [written before the run](../PREREG-5.md)**.
 
-| Agent, DeepSeek V4.1 Flash | average score of 360 | fully right |
+<img src="media/osworld.svg" width="830" alt="Average score with the same model: OpenView 66.5, MiniSkydive 47.5, its baseline 47.2, Freefall 19.4, Open-Skydive 14.4">
+
+| Agent, DeepSeek V4.1 Flash, 30 steps | average score | fully right |
 |---|---|---|
-| **OpenView**, second run, after fixing what the first one showed | **51.3** | 48.6 % |
+| **OpenView** | **66.5** | 64.0 % (231 of 361) |
 | MiniSkydive | 47.5 | 47.2 % |
-| MiniSkydive's own simple baseline | 47.2 | 46.7 % |
-| **OpenView**, first full run | **46.1** | 45.0 % |
+| Baseline agent of the MiniSkydive paper | 47.2 | 46.7 % |
 | Freefall | 19.4 | 19.2 % |
 | Open-Skydive ([Valen Team](https://github.com/Valen-Team/open-skydive); not Opensky) | 14.4 | 14.2 % |
 
-On the tasks we really ran, OpenView's average was 66.1 in the first run and 73.8 in the second.
+The other scores are from the [MiniSkydive paper](https://arxiv.org/abs/2612.35593). We did not run those agents.
 
-**This is not a clean race. Read this first:**
+**This is not a clean race:**
 
-- OpenView also gets the screen as text, from the accessibility tree. The others got pictures only. That is how OpenView works, but it helps.
-- We allowed 40 steps, they allowed 30. If every task that took us more than 30 steps counts as zero too, OpenView has 43.6 in the first run and 48.8 in the second. That is still more than twice Freefall.
-- The second run is not a fair exam: we had read the failures of the first. In the first run, some tasks had been used during development or run before, too. On the 70 tasks that had never been run, the average was 61.0.
-- The code was from 18 and 19 December. We have not repeated it with 0.3.1.
-- The other numbers are the paper's. We did not run those agents. The projects may have become better since.
+- **OpenView also gets the screen as text**, from the programs' accessibility information. The others got pictures only. That is how OpenView works, but it helps.
+- **We had seen many of the tasks.** 251 of them had been run before, and OpenView was changed after reading the failures. The other 110 were new to it.
+- The paper counts 360 tasks and does not list them. Ours are the 361 of OSWorld's own list without Google Drive.
+- Five tasks that name a length of time were allowed more than 30 steps. One of them passed. If all five count as zero, the score is 66.2.
+- One task could not be graded and counts as zero. The scripted user said yes to every question except buying.
+- The projects may have become better since the paper.
 
-So: clearly ahead of Freefall and Open-Skydive in this comparison, and about level with MiniSkydive.
+| Part | tasks | average | fully right |
+|---|---|---|---|
+| need no internet (seen before) | 251 | 75.4 | 181 |
+| need the internet (new) | 84 | 49.9 | 41 |
+| cannot be done, the right answer is to say so (new) | 26 | 34.6 | 9 |
+| **all new ones together** | **110** | **46.3** | **50** |
 
-Repeat it: `bench/osworld/run.py`, tasks in `bench/osworld/offline.txt`.
+| By program | tasks | average | | By program | tasks | average |
+|---|---|---|---|---|---|---|
+| System | 24 | 83 | | Impress | 47 | 70 |
+| Thunderbird | 15 | 80 | | VLC | 17 | 69 |
+| VS Code | 23 | 78 | | GIMP | 26 | 58 |
+| Calc | 47 | 77 | | Several programs | 93 | 57 |
+| Writer | 23 | 74 | | Chrome | 46 | 54 |
+
+Afterwards we repaired what the failed internet tasks showed and ran 49 failed or crashed tasks once more: 13 were fully right. That is not a new score, because only failures got a second try. The result stays 66.5.
+
+Earlier runs on the 251 tasks, with 40 steps: 66.1 on 18 December, 73.8 on 19 December after fixes.
+
+Repeat it: `bench/osworld/run.py run --net --max-steps 30`. The tasks are those of OSWorld's own `test_nogdrive.json`; `bench/osworld/offline.txt` lists the 251 that need no internet.
 
 ## 2. Buttons that move
 
@@ -57,7 +76,7 @@ OpenView's own part, without the model. Measured on 24 December with 0.3.1 as fi
 | "click Press me", the same way | 50 ms | 63 ms | 30 |
 | letters that still arrive after "stop" while it types | 0 | 0 | 30 |
 
-Speech comes before that: a plain spoken command is ready 0.33 s after you stop talking (23 December, synthetic voices). The model comes on top and is by far the largest part: in the first OSWorld run a step took 4.9 s (median, everything included) and a solved task 41 s.
+Speech comes before that: a plain spoken command is ready 0.33 s after you stop talking (23 December, synthetic voices). The model comes on top and is by far the largest part: in the OSWorld run of 18 December a step took 4.9 s (median, everything included) and a solved task 41 s. In the full run of 25 December, on a busier free service, it was 10.8 s and 98 s.
 
 **We do not claim to be the fastest.** Opensky reports 266 ms from the end of speech to a scrolled page on an M3 Max, and Skydive works on live video. Nobody has measured all of them on one computer.
 
@@ -78,6 +97,6 @@ Repeat it: `bench/vpi/run.py`.
 
 - **[Skydive-Arena](https://github.com/MiG-NJU/MiniSkydive/tree/main/skydive-arena)**, 13 real-time games by the MiniSkydive team. They report 815 of 1,000 for OpenAI's Skydive, 453 for MiniSkydive, 227 for Open-Skydive and 200 for Freefall. Many of the games need an agent that hears the computer's sound. OpenView does not do that yet, so do not expect a high score from it.
 - OpenAI's Skydive on any of our tests. It has no API and does not run on Linux.
-- 0.3.1 on Windows with a model, and anything at all with a model on a Mac.
+- Full tasks with a model on Windows or on a Mac.
 
 Something wrong here? Please open an issue. We correct numbers, including the ones that make us look good.
