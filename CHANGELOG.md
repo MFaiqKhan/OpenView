@@ -13,6 +13,8 @@
 - Mac: in a field that takes in what is typed very late, the first letter could stay there twice.
 - Adding a model service: a key that belongs to another service is said to be one ("This looks like a key for Google Gemini"). On the Mac the reason why a
   service does not work stays readable after pressing Save a second time.
+- Mac: Accessibility and Screen Recording could be on in System Settings while OpenView still said "Not yet", because macOS had remembered them for an older
+  build of the app. A new version no longer builds the app anew, and the first window has a button "Ask Again".
 
 ## 0.3.3 (26 December 2026)
 

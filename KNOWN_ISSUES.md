@@ -163,7 +163,8 @@ New, on the branch `macos`. It has only run on GitHub's Macs (macOS 26 and 15), 
 has run there yet. `tests/mac_desktop.py` checks TextEdit, the Save dialog, Finder, the trash, undo, the island, the settings windows and typed tasks.
 
 - **Permissions.** macOS wants two before anything works: Accessibility, and Screen & System Audio Recording (and Microphone for talking).
-  The first window asks for them. A copy of the app that was built anew counts as another program, so they have to be given again.
+  The first window asks for them. A copy of the app that was built anew counts as another program, so they have to be given again: the switch in System Settings may still
+  look on, for the old copy. “Ask Again” in that window forgets it and asks anew.
 - **Not signed.** Without an Apple developer account macOS warns before it opens a downloaded OpenView. Installed with
   `scripts/install-mac.sh` it is made on your own Mac and no warning comes.
 - **Questions of macOS itself** ("... would like to access ...") are seen, and OpenView asks you before it answers one.

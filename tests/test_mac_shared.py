@@ -83,6 +83,24 @@ def test_the_small_app(tmp_path, monkeypatch):
     assert "tandem.cli app" in (top / "Contents/Resources/openview.applescript").read_text() and info["NSMicrophoneUsageDescription"]
     assert ran == ["osacompile", "iconutil", "codesign"]
     assert app._mac_app(tmp_path) == top and len(ran) == 3          # unchanged: the permissions stay
+    note = top / "Contents/Resources/openview.applescript"
+    text = note.read_text()
+    note.write_text(text.replace('"CFBundleShortVersionString": "', '"CFBundleShortVersionString": "9.'))
+    assert app._mac_app(tmp_path) == top and len(ran) == 3          # only another version: they stay, too
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="file rights and links of a Mac")
+def test_a_small_app_built_anew_asks_anew(tmp_path, monkeypatch):
+    """The switch in System Settings stays on for the old build and does nothing for the new one (a user's Mac, 27 December 2026)."""
+    from tandem import app
+    ran = []
+    monkeypatch.setattr(app.Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(app.subprocess, "run", lambda cmd, **k: ran.append(cmd))
+    note = app._mac_app() / "Contents/Resources/openview.applescript"
+    assert not [c for c in ran if c[0] == "tccutil"]               # the first one: nothing was allowed yet
+    note.write_text("something older")
+    app._mac_app()
+    assert [c for c in ran if c[0] == "tccutil"] == [["tccutil", "reset", w, "org.tandem.OpenView"] for w in ("Accessibility", "ScreenCapture")]
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="file rights and links of a Mac")

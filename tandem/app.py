@@ -172,6 +172,14 @@ def _mac_script(root, python: str) -> str:
         "on quit", "\ttry", f"\t\tdo shell script {text(f'kill -INT $(cat {pid})')}", "\tend try", "\tcontinue quit", "end quit"))
 
 
+def mac_ask_again():
+    """Take back what the user allowed. macOS remembers it for one build of the app: for a new build the switch in System Settings stays on and does
+    nothing, and only a new question helps. It needs no password and touches no other program."""
+    for what in ("Accessibility", "ScreenCapture"):
+        with contextlib.suppress(OSError, subprocess.TimeoutExpired):
+            subprocess.run(["tccutil", "reset", what, "org.tandem.OpenView"], capture_output=True, timeout=20)
+
+
 def _mac_app(home: Path | None = None) -> Path:
     """~/Applications/OpenView.app: a small program that starts this copy of OpenView. In the packaged OpenView it is the program itself."""
     import plistlib
@@ -185,9 +193,11 @@ def _mac_app(home: Path | None = None) -> Path:
         "NSAppleEventsUsageDescription": "OpenView works in other programs for you."}
     made = _mac_script(ROOT, sys.executable) + "\n-- " + json.dumps(about, sort_keys=True)
     note, info = top / "Contents/Resources/openview.applescript", top / "Contents/Info.plist"
+    plain = lambda s: re.sub(r'"CFBundleShortVersionString": "[^"]*"', "", s)      # noqa: E731
+    had_one = top.exists()
     with contextlib.suppress(OSError):
-        if note.read_text(encoding="utf-8") == made:
-            return top                                      # macOS ties the permissions to the app as it is: do not touch it without a reason
+        if plain(note.read_text(encoding="utf-8")) == plain(made):
+            return top                                      # macOS ties the permissions to the app as it is: do not touch it without a reason. A new version is none
     top.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as d:
         (src := Path(d) / "openview.applescript").write_text(made, encoding="utf-8")
@@ -210,6 +220,8 @@ def _mac_app(home: Path | None = None) -> Path:
             subprocess.run(["iconutil", "-c", "icns", str(s), "-o", str(top / "Contents/Resources/openview.icns")], capture_output=True, timeout=60)
     with contextlib.suppress(OSError, subprocess.TimeoutExpired):
         subprocess.run(["codesign", "--force", "--sign", "-", str(top)], capture_output=True, timeout=60)
+    if had_one and home is None:
+        mac_ask_again()                                     # what was allowed was for the old one
     return top
 
 

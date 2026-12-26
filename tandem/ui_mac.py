@@ -430,7 +430,16 @@ def welcome_window() -> int:
         ok = all(v for n, v in now.items() if n != "Microphone")
         go.setEnabled_(ok)
         hint.setStringValue_("Say “OpenView, open TextEdit and write hello”, or press the keyboard sign on its island and type." if ok else
-                             "Switch OpenView on in the list that opens. If macOS asks to quit and reopen it, do that.")
+                             "Switch OpenView on in the list that opens. If macOS asks to quit and reopen it, do that. It is on, and here it still says "
+                             "“Not yet”? Then macOS means an older copy: press “Ask Again”. OpenView opens anew, and you allow it once more.")
+        anew.setHidden_(ok)
+
+    def again():
+        """OpenView ends, what was allowed is forgotten, and the app opens by itself (it needs some seconds to notice that OpenView ended)."""
+        A.mac_ask_again()
+        subprocess.Popen(["/bin/sh", "-c", 'sleep 7; open "$0"', str(A._mac_app())], start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        w.close()
 
     def start():
         s = A.load()
@@ -441,9 +450,9 @@ def welcome_window() -> int:
         app.postEvent_atStart_(K.NSEvent.otherEventWithType_location_modifierFlags_timestamp_windowNumber_context_subtype_data1_data2_(
             K.NSEventTypeApplicationDefined, (0, 0), 0, 0, 0, None, 0, 0, 0), True)       # stop() counts only after the next event
     app.setDelegate_(None)
-    go = button("Start OpenView", start, main=True)
+    go, anew = button("Start OpenView", start, main=True), button("Ask Again", again)
     w = window("Welcome to OpenView", stack(text("macOS asks you before a program may help you like this.", bold=True, width=460), grid(rows), hint),
-               [go, button("Add a Model Service…", lambda: A.launch("add-service"))], closed=lambda: out[0] and app.stop_(None))
+               [go, anew, button("Add a Model Service…", lambda: A.launch("add-service"))], closed=lambda: out[0] and app.stop_(None))
     look()
     K.NSTimer.scheduledTimerWithTimeInterval_target_selector_userInfo_repeats_(1.0, _act(look), "do:", None, True)
     _run(app)
