@@ -111,9 +111,13 @@ def test_the_user_can_stop_it():
 
 
 def test_a_long_text_costs_no_time():
+    t = time.monotonic()
+    for _ in range(150):
+        time.sleep(0.001)
+    pauses = time.monotonic() - t             # between the letters: on a slow computer they alone take a second
     f, t = Slow(), time.monotonic()
     f.type("a" * 150)
-    assert f.keys == 150 and time.monotonic() - t < 1
+    assert f.keys == 150 and time.monotonic() - t < 1.5 * pauses + 0.7
 
 
 def test_part_of():
