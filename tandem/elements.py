@@ -183,7 +183,7 @@ class Element:
             bits.append("options: " + " / ".join(self.options))
         if self.near and self.twin:
             bits.append(f"- belongs to: {self.near!r}")
-        shown = {"checked", "selected", "disabled", "expanded", "required", "content unknown", "empty", "drop-down"}
+        shown = {"checked", "selected", "disabled", "expanded", "required", "content unknown", "empty", "drop-down", "choices show when you click it"}
         if self.role in TEXT_ROLES or "button" in self.role:
             shown.add("focused")  # on list items "focused" reads like "selected" and misleads the model
         flags = sorted(self.states & shown)

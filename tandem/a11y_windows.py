@@ -4,6 +4,7 @@ Real Windows hands over a whole window in one answer. Where that does not work (
 programs) the window is read piece by piece, or from its classic controls."""
 from __future__ import annotations
 
+import contextlib
 import re
 import sys
 import threading
@@ -356,32 +357,70 @@ def _list(arr) -> list:
     return [arr.GetElement(i) for i in range(min(arr.Length(), 600))] if arr else []
 
 
+_told: dict[tuple, list[str]] = {}      # (window, name) of a drop-down -> its choices, as they were when it was open
+
+
+def _is_open(ex) -> bool | None:
+    try:
+        return ex.CurrentExpandCollapseState() == 1
+    except (comtypes.COMError, OSError):
+        return None
+
+
+def _until(true, seconds: float) -> bool:
+    end = time.monotonic() + seconds
+    while not true():
+        if time.monotonic() > end:
+            return False
+        time.sleep(0.03)
+    return True
+
+
+def _read_open(n) -> list[str]:
+    """Edge and Chrome tell a <select>'s choices only while it is open (Chromium, AXNode::IsCollapsedMenuListSelect): open it, read them, close it again."""
+    ex, items = n.pattern("expand"), []
+    if ex is None:
+        return items
+
+    def there():
+        items[:] = [c.text(uia.NAME).strip()[:100] for c in _choices(Node(n.el, False))]
+        if not any(items):
+            items[:] = _popup_choices(n, before)       # the open list is a window of its own
+        return any(items)
+    try:
+        before = set(_top_windows(n.el.CurrentProcessId()))
+        with contextlib.suppress(comtypes.COMError):   # it opened by itself just now
+            ex.Expand()
+        _until(there, 2)                               # a slow computer takes its time to draw it
+    except (comtypes.COMError, OSError):
+        pass
+    finally:
+        # told to close before it knows that it is open, it refuses, and the list would stay open over the page
+        if _until(lambda: _is_open(ex) is not False, 0.3):
+            with contextlib.suppress(comtypes.COMError, OSError):
+                ex.Collapse()
+            _until(lambda: _is_open(ex) is not True, 1)
+    return items
+
+
 def options(el: Element) -> tuple[list[str], str]:
     """All choices of a drop-down and the one that is chosen now."""
     n = Node(el.acc.el, False) if isinstance(el.acc, Node) else el.acc   # fresh, not what was read before
     items = [c.text(uia.NAME).strip()[:100] for c in _choices(n)]
     if not any(items) and isinstance(n, Node):
-        # Edge and Chrome list a <select>'s choices only while it is open: open it, read them, close it again
-        ex = n.pattern("expand")
-        if ex is not None:
-            try:
-                before = set(_top_windows(n.el.CurrentProcessId()))
-                ex.Expand()
-                for _ in range(10):
-                    time.sleep(0.05)
-                    items = [c.text(uia.NAME).strip()[:100] for c in _choices(Node(n.el, False))]
-                    if not any(items):
-                        items = _popup_choices(n, before)       # Chromium draws the open list in a window of its own
-                    if any(items):
-                        break
-            except (comtypes.COMError, OSError):
-                pass
-            finally:
-                try:
-                    ex.Collapse()
-                except (comtypes.COMError, OSError):
-                    pass
-    return [x for x in items if x], (_value(n, "combo box") or "").strip()[:100]
+        items = _read_open(n)
+    items = [x for x in items if x]
+    if items and el.name:
+        if len(_told) > 200:
+            _told.clear()
+        _told[el.win, el.name] = items
+    return items, (_value(n, "combo box") or "").strip()[:100]
+
+
+def _known(win: str, name: str, value: str | None) -> list[str]:
+    """What this drop-down offered when it was open. Not if it shows something else now: then it is another one, or it was filled anew."""
+    had = _told.get((win, name), [])
+    return had[:15] if (value or "").strip()[:100] in had else []
 
 
 def focus(el: Element) -> bool:
@@ -537,7 +576,9 @@ def snapshot(windows: list[dict], screen: tuple[int, int] = (1280, 800), max_ele
             if "showing" not in e.states:
                 e.states.add("offscreen")
             if role == "combo box":
-                e.options = [c.text(uia.NAME).strip()[:100] for c in _choices(n, 15)]
+                e.options = [c.text(uia.NAME).strip()[:100] for c in _choices(n, 15)] or _known(e.win, name, e.value)
+                if not e.options:
+                    e.states.add("choices show when you click it")
             if role == "heading":
                 ctx["near"] = [name]
             elif role in ("button", "link", "combo box", "check box", "radio button"):

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Windows: the choices of a drop-down in Edge and Chrome.** These browsers tell other programs a drop-down's choices only while it is open.
+  OpenView now opens it when the choices are needed, waits until they are there, reads them, closes it again and remembers them for the page.
+  Before, it waited too short and could leave the list open.
+- Windows: while OpenView chose something in such a drop-down, its list opened and closed after every arrow key. It is now opened once.
+
 ## 0.3.3 (26 December 2026)
 
 For Linux and Windows. The Mac version is still in development; its repairs here come from the first person who tried it on their own Mac.

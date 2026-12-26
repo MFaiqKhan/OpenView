@@ -179,6 +179,24 @@ def test_a_drop_down_is_chosen_from_its_menu(monkeypatch, off, at, want, typed):
     assert said.startswith(f"chose {want!r}") and not m.open and bool(m.typed) == typed
 
 
+@pytest.mark.parametrize("want", ["Large", "Medium"])
+def test_on_windows_a_drop_down_is_asked_for_its_choices_once(monkeypatch, want):
+    """In Edge that opens the list. The present choice alone was asked for in the same way, so it opened and closed after every arrow key."""
+    from types import SimpleNamespace as NS
+    from tandem import hands
+    names, state, asked = ["Small", "Medium", "Large"], {"now": 0}, []
+    b = NS(key=lambda k: state.update(now=min(2, max(0, state["now"] + {"Down": 1, "Up": -1}.get(k, 0)))))
+    H = hands_class(hands)
+    el = NS(id=1, name="Size", app="edge", page=True, role="combo box", states=set())
+    me = NS(b=b, _elements={1: el}, _into_view=lambda e: None, _choice_of=H._choice_of, _click_el=None)
+    monkeypatch.setattr(hands.osp, "MAC", False)
+    monkeypatch.setattr(hands.osp, "WINDOWS", True)
+    monkeypatch.setattr(hands.a11y, "read_value", lambda e: names[state["now"]], raising=False)
+    monkeypatch.setattr(hands.a11y, "focus", lambda e: True)
+    monkeypatch.setattr(hands.a11y, "options", lambda e: asked.append(1) or (names, names[state["now"]]))
+    assert H._choose(me, {"id": 1, "option": want}) == f"chose {want!r} in 'Size'" and len(asked) == 1
+
+
 def test_a_drop_down_told_late_is_not_opened_again(monkeypatch):
     """A slow Mac: the page told the new choice only after seconds, the second click opened the list again, and it stayed open."""
     import threading

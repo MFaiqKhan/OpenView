@@ -524,7 +524,7 @@ class Hands:
             seen = []
             for _ in range(60):
                 time.sleep(0.12)
-                now = a11y.options(el)[1]
+                now = self._choice_of(el)
                 if pick_option([now], want) == 0:
                     self._last_app = el.app
                     return f"chose {now!r} in {el.name!r}"
@@ -560,13 +560,13 @@ class Hands:
             t, was = time.time(), now
             while now == was and time.time() - t < 0.5:
                 time.sleep(0.03)
-                now = a11y.options(el)[1]
+                now = self._choice_of(el)
             if now == was:
                 break
         if el.page and self._from_drawn_list(el, opts[i]):
             self._last_app = el.app
             return f"chose {opts[i]!r} in {el.name!r}"
-        return f"error: {el.name!r} still shows {a11y.options(el)[1]!r}, not {opts[i]!r}"
+        return f"error: {el.name!r} still shows {self._choice_of(el)!r}, not {opts[i]!r}"
 
     def _choose_from_menu(self, el, opts: list, at: int, i: int) -> str:
         """A Mac's drop-down is a menu: it opens with the present choice marked, the arrow keys only move the mark, and Return takes it.
@@ -611,8 +611,8 @@ class Hands:
 
     @staticmethod
     def _choice_of(el) -> str:
-        """The choice a drop-down shows now. Only that: on a Mac, asking for its choices can open it."""
-        return (a11y.read_value(el) or "").strip()[:100] if osp.MAC else a11y.options(el)[1]
+        """The choice a drop-down shows now. Only that: on a Mac and in Edge, asking for its choices can open it."""
+        return (a11y.read_value(el) or "").strip()[:100] if osp.MAC or osp.WINDOWS else a11y.options(el)[1]
 
     def _all_there(self) -> set:
         return {(e.role, e.name, e.box) for e in self.b.snapshot(2000)}

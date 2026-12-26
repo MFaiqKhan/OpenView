@@ -261,6 +261,24 @@ def needs_windows(*names):
     return not WINE
 
 
+def what_opens(e, ex) -> str:
+    before, said = set(a11y._top_windows(e.pid)), []
+    for way in ("expand", "click"):
+        try:
+            ex.Expand() if way == "expand" else b.click(*e.center)
+        except Exception as err:  # noqa: BLE001
+            said.append(f"{way}: {err!r}")
+        time.sleep(1.5)
+        n = a11y.Node(e.acc.el, False)
+        said.append(f"{way}: open {a11y._is_open(ex)}, below {[(c.kind(), c.text(a11y.uia.NAME)) for c in n.children()][:6]}, items {a11y._popup_choices(n, before)}, "
+                    f"new windows {[(w.CurrentName(), w.CurrentClassName()) for h, w in a11y._top_windows(e.pid).items() if h not in before]}")
+        shot(f"list-{way}")
+        b.key("Escape")
+        time.sleep(0.5)
+    print("::warning title=drop-down::" + " | ".join(said).replace("\n", " "), flush=True)
+    return " | ".join(said)
+
+
 def web():
     name = next((n for n in ("edge", "chrome", "firefox") if find_program(f"{'msedge' if n == 'edge' else n}.exe")), None)
     if name is None:
@@ -288,11 +306,17 @@ def web():
           f"{len(els)} elements in {took:.2f}s")
     check("the password field is known as one and its content is not read", any(e.role == "password text" and not e.value for e in els) and "abc" not in str([(e.name, e.value) for e in els]))
     if needs_windows("the choices of the drop-down"):
-        read = any(e.role == "combo box" and e.options == ["Small", "Medium", "Large"] for e in els)
-        if read or not os.environ.get("GITHUB_ACTIONS"):
-            check("the choices of the drop-down are read", read, str([(e.options, e.value) for e in els if e.role == "combo box"]))
-        else:   # a known gap on real Windows (KNOWN_ISSUES.md); choosing still works, by the arrow keys
-            print("::warning title=windows_desktop::the choices of Edge's drop-down are not read (known gap)", flush=True)
+        size = next((e for e in els if e.role == "combo box"), None)
+        t = time.time()
+        got = a11y.options(size) if size else None
+        took = time.time() - t
+        ex = size and size.acc.pattern("expand")
+        shut = ex and a11y._is_open(ex) is False
+        check("the choices of the drop-down are read", got == (["Small", "Medium", "Large"], "Small") and shut, f"{got} in {took:.2f}s, closed again: {shut}")
+        if ex and got[0] != ["Small", "Medium", "Large"]:         # what does an open one look like here?
+            print("   ", what_opens(size, ex))
+        after = next((e for e in b.snapshot() if e.role == "combo box"), None)
+        check("and they are listed from then on", after is not None and after.options == ["Small", "Medium", "Large"], str(after and after.line()))
     if field is None:
         return
     a._elements = {e.id: e for e in els}
