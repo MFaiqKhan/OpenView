@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **The model is asked less often.** With a cloud model OpenView can now go on to a button or field that its own step opens (a menu entry, a field in a new
+  window) without asking the model in between. It does so only if exactly one control has that name, and every step is still checked as before. It also waits
+  for a terminal command to end by itself. In a comparison of 128 runs on 32 tasks the model was asked 13.8 % less often; the effect differs a lot between
+  tasks, and most of them save little (`PREREG-8.md`). `TANDEM_TURNS=off` switches it off.
+- For testing, off by default: a short list of what is still open in the task, shown to the model (`TANDEM_STATE=on`). It showed no gain (`PREREG-6.md`).
+
 ## 0.3.4 (27 December 2026)
 
 For Linux and Windows. The Mac version is still in development; this version has the first code from a contributor, [@IkramahAhmed](https://github.com/IkramahAhmed).

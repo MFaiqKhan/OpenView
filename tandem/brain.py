@@ -141,6 +141,17 @@ In "more": only ids from this ELEMENTS list; never ask or show; nothing that dep
 If GOAL is reached with the steps of this reply and all of them work on files by path (write_file, edit_text, append_text, make_folder, rename_file, move_files, copy_files, take_back), end "more" with
 {"action": "done", "summary": "..."}: OpenView checks each of them by itself, and it counts only if every one worked. After anything else (a click, a page, a form) wait for the result before you say done."""
 
+# steps for things that a step before them opens (ahead.py)
+SERIES_AHEAD = SERIES.replace("whenever the next steps are already certain from this screen.", "whenever you already know the next steps. Every reply takes seconds, a step in \"more\" only a fraction of one, "
+                              "so send along all that you are sure of.").replace(
+    'In "more": only ids from this ELEMENTS list; never ask or show; nothing that depends on what a step before it will open.',
+    """For a control that a step before it opens (an entry of a menu, a field or button in a dialog) there is no id yet: write "called" with the exact words on it instead of an id. OpenView presses it only if exactly one control says that; if not, the rest is dropped and you look again.
+Example: {"thought": "open the options", "action": "click", "id": 12, "more": [{"action": "click", "called": "Options..."}]}
+Example: {"thought": "zoom to 150", "action": "click", "id": 7, "more": [{"action": "click", "called": "Zoom..."}, {"action": "type", "called": "Variable", "text": "150"}, {"action": "click", "called": "OK"}]}
+Also send along: ctrl+s after the last change to a file, the text for a field after the key that opens it (ctrl+l, ctrl+f), a key that is pressed several times.
+In "more": only ids from this ELEMENTS list, or "called"; never ask or show; nothing whose choice depends on what you will see. The first action always needs an id.""")
+assert SERIES_AHEAD.count("called") > 4 and "all that you are sure of" in SERIES_AHEAD
+
 # how a strong model reads files: all in one step, instead of a window, a look and a question for each of them
 _READS = (
     ("write_file: path = full path of a new text file, text = its complete text. Writes and saves it in one step",
@@ -323,7 +334,7 @@ def system_for(brain) -> str:
             text = text.replace(old, new)
     for old, new in (*_READS, *(_PAGES if getattr(brain, "opens_pages", False) else ())) if brain.series else ():
         text = text.replace(old, new)
-    return text + (SERIES if brain.series else "")
+    return text + ((SERIES_AHEAD if getattr(brain, "by_name", False) else SERIES) if brain.series else "")
 
 
 PLAN_PROMPT = """GOAL: {goal}
@@ -380,6 +391,7 @@ Reply JSON: to ("assistant" or "someone else")."""
 
 class Brain:
     series = False        # may it send several steps in one reply? A small model gets lost in them
+    by_name = False       # may a step sent along name a control that is not there yet? (Agent sets it: Options.fewer_turns)
     opens_pages = False   # can it read several web pages in one step here? (Agent._opens_pages)
     unseen: list = []     # the parts of the task that nothing showed to the last review
     parts: list = []      # everything it said, for the log

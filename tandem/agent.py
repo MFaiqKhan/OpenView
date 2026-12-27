@@ -17,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import a11y, aim, cloud, donecheck, everyday, headstart, numbers, osp, pages, reading, router, safety, settle, shells, vision
+from . import ahead, a11y, aim, cloud, donecheck, everyday, headstart, numbers, osp, pages, reading, router, safety, settle, shells, vision
 from . import quick as quick_cmd
 from . import eyes as sight
 from .backends.base import Late
@@ -35,7 +35,7 @@ from .elements import above, ends_of, fit, mark_split, name_by_label, open_list,
 from .sheets import WHOLE, Sheets, parse_ref
 from .office import Documents
 from . import files as fileops
-from . import lines_typed
+from . import lines_typed, taskstate
 from .brain import tidy
 from .safety import ALLOW, BLOCK, CONFIRM, TERMINALS, THEIR_LINE, Decision, Gate, Ledger, asks_to_change, covered_without_judge, local_address, file_work_only, goal_implies, means_move, scan_screen
 from .textedit import keeps_original
@@ -53,9 +53,13 @@ DRY_STEPS = 15        # a dry run plans at most this many steps: the screen does
 SETTLE_MORE = 2.5     # change gate: seconds a screen that still builds up may take before the model is asked about it
 BUSY_AT_MOST = 90.0   # one wait step for a command or a download that is still going on
 SILENT_AT_MOST = 25.0 # ... and while nothing at all changes on the screen
+COMMAND_AT_MOST = 20.0   # after a command of its own OpenView waits this long for its end before it asks the model
+COMMAND_SILENT = 5.0     # ... and this long while nothing is printed: it may be a program with a window, or one that wants an answer
+AHEAD_AT_MOST = 1.5      # so long a control that the last step should have opened may take to appear
 LOCAL_WAITS = 1       # change gate: waits OpenView adds by itself when the model's wait saw nothing change
 BUSY = re.compile(r"\b(loading|please wait|one moment|processing|uploading|searching)\b", re.I)   # a window that says it is not ready
 NO_CHANGE = " (screen did not change)"
+ALONG = 'If you already know what comes after this action, send it along in "more": what this action opens is named with "called" (a menu, then its entry; a dialog field, then OK)'
 IN_VAIN = ". Repeating this does nothing. Look at ELEMENTS again and do the next different step"
 TOOK = 'You took over the mouse or keyboard, so I stopped. Say "continue" or "stop".'
 HOLD = "You are using the mouse or keyboard, so I am holding still. I go on {s:g} s after you stop. To end the task: Stop."
@@ -76,6 +80,8 @@ class Options:
     blackout_titles: list[str] = field(default_factory=list)
     blackout_pids: list[int] = field(default_factory=list)   # programs that were open before OpenView started (not the windows OpenView opens in them)
     max_elements: int = 160
+    task_state: bool = os.environ.get("TANDEM_STATE") == "on"   # where the task stands, at the end of what the model reads (taskstate.py). Off: no gain in a test with 32 tasks (PREREG-6.md)
+    fewer_turns: bool = os.environ.get("TANDEM_TURNS") != "off"   # go on to a control that a step opens (ahead.py), and wait for a command without asking the model. 13.8 % fewer calls (PREREG-8.md)
     review: bool | None = None     # a second look at the screen before "done" counts. None: only with a strong model
     judge: bool = True             # X3: isolated second opinion before a confirmation
     record_frames: bool = False
@@ -427,6 +433,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         self._pages: list[tuple[str, list[str]]] = []     # (window, text that stood in it and is gone)
         self._page_now: dict[str, list[str]] = {}
         self._why: dict[int, str] = {}        # number in HISTORY -> the model's own reason for that step
+        self._state = taskstate.TaskState(self.home)      # what was changed and not saved, and how long nothing was done
         self._was_title = ""
         self._prompts: set = set()            # terminal windows whose prompt was recognized
         self._waits, self._quiet = 0, 0.0     # waits in a row, and how long the screen stood still in them
@@ -1067,15 +1074,22 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
             found = memory.found_lines(self._note)
             lines.append(f"SAVED IN THIS TASK ({len(self._note.items)}):" + ("" if found else " nothing yet"))
             lines += [f"  {x}" for x in found]
+        state = []
+        if history and self._shows_state():
+            state = self._state.lines(goal, self.extra_user_text, self._unsaved(), [w["title"] for w in wins if not self._is_hidden(w)],
+                                      every + named, "\n".join(lines[1:]))
         if history:
             lines.append("HISTORY:")
             keep = 8 if self.steers() else 30         # a small model loses the thread in a long list
             for i, h in enumerate(history[-keep:], max(1, len(history) - keep + 1)):
                 why = "" if self.steers() else self._why.get(i, "")
                 lines.append(f"{i}. {f'({why[:150]}) ' if why else ''}{h if i > len(history) - 8 or len(h) <= 360 else h[:180] + ' [...] ' + h[-170:]}")
+        lines += state
         sheet = self._video_sheet
         if sheet is not None and want_image:
             lines.append("PICTURE: this time the picture is a sheet of the video's scenes with their times, not the screen")
+        if self.o.fewer_turns and getattr(self.brain, "series", False) and not self.teaching and not self._game_seen:
+            lines.append(ALONG)
         lines.append("Next action?")
         img = None
         frame, self._still, _, _ = self._shot
@@ -1406,9 +1420,11 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         """What the model was shown, without its own reasons and ideas: who checks the work should not hear why it is right."""
         out, skip = [], False
         for ln in obs.split("\n"):
+            if ln == ALONG:
+                continue
             if skip and ln[:1] not in (" ", ""):
                 skip = ln[:1].isdigit() or ln[:1] in "-*"
-            if ln.startswith("OTHER WAYS ("):
+            if ln.startswith(("OTHER WAYS (", taskstate.TITLE)):
                 skip = True
             if not skip:
                 out.append(ln)
@@ -1442,6 +1458,9 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
             return True
         return a in ("move_files", "copy_files", "make_folder", "rename_file", "write_file", "take_back") and self.o.file_ops == "direct" and \
             not any(x in str(w.get("app") or "").lower() for w in self.b.windows() for x in FILES_CLASSES)
+
+    def _shows_state(self) -> bool:
+        return self.o.task_state and not self.teaching and not self._game_seen
 
     def steers(self) -> bool:
         """The check is a guess made before the work. It helped the small local model a little. With a strong model it
@@ -2548,6 +2567,35 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         self._quiet += time.time() - t0
         return f"waited {time.time() - t0:.0f} s" + (f"; nothing has changed for {self._quiet:.0f} s, so it is probably finished or it needs something. Look at the result (it may be on another sheet, tab or window) and do the next step of GOAL" if n else "")
 
+    def _command_ends(self, act: dict) -> str:
+        """OpenView has just sent a command: wait for its end here. Before, the model was asked about a half-finished one and answered "wait"."""
+        a = act.get("action")
+        if not (a == "type" and (act.get("enter") or "\n" in str(act.get("text") or "")) or a == "key" and str(act.get("keys") or "").lower() in ("return", "enter")):
+            return ""
+        if not any(t in self._front_kind() for t in TERMINALS) or "terminal" not in self._working():
+            return ""
+        t0, heard, front, was = time.time(), len(self.extra_user_text), self._front_id(), self._changing()
+        moved = t0
+        self.on_status("acting", "waiting for the command")
+        while time.time() - t0 < COMMAND_AT_MOST and time.time() - moved < COMMAND_SILENT:
+            if self.stop_event.is_set() or self.pause_event.is_set() or len(self.extra_user_text) != heard or self.b.user_moved_since(t0) or self._front_id() != front:
+                return ""
+            time.sleep(0.25)
+            if not self._working() and (time.sleep(0.25) or not self._working()):       # between two commands of a line the shell is free for a moment
+                return "ended"
+            if (now := self._changing()) != was:
+                was, moved = now, time.time()
+        return "going"
+
+    def _by_name(self, act: dict, before: dict, acted_in, tries_until: float):
+        """A step for a control that the last step has opened: the step with its number, or why it is not done. None: look again, it may still come."""
+        hit = ahead.find(act, self._elements.values(), before.values(), self._front == acted_in)
+        if isinstance(hit, str):
+            return None if hit.startswith("no control") and time.time() < tries_until else hit
+        act = {"thought": "", **{k: v for k, v in act.items() if k not in ("x", "y", "look")}, "id": hit.id}
+        why = "cannot be done" if act["action"] not in ACTIONS else cloud.fits(act, STEP_SCHEMA)
+        return why or act
+
     def _working(self) -> str:
         """What is surely still going on: a command in the terminal in front, or a download. "": nothing that is known."""
         front = self.b.active_window() if hasattr(self.b, "active_window") else None
@@ -2947,7 +2995,12 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         None if a thing it needs is gone or no longer clear; then the model has to look first."""
         if act.get("action") not in ACTIONS or act["action"] in ("done", "ask", "show") or cloud.fits(act | {"thought": ""}, STEP_SCHEMA):
             return None
-        if self._front != front:      # a dialog or another window came up
+        fronts = front if isinstance(front, tuple) else (front,)
+        if self._front not in fronts:      # a dialog or another window came up
+            closed = self.o.fewer_turns and not {w.get("id") or w["title"] for w in self.b.windows()} & set(fronts)
+            if not (closed and act["action"] == "key" and str(act.get("keys") or "").lower() == "ctrl+s"):      # OK closed the dialog: saving what is behind it is still right
+                return None
+        if len(set(fronts)) > 1 and act["action"] == "type" and act.get("id") is None:      # which of the windows has the keyboard is not certain
             return None
         same = lambda e: (e.role, e.name, e.win.lstrip("* "), e.near, e.form)   # noqa: E731
         now: dict[tuple, list] = {}
@@ -3226,6 +3279,8 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
             self.ledger = Ledger(goal)
             for text in self.extra_user_text[self._told:]:
                 self.ledger.add(text)              # said in the first moment, while the task was set up. 22 December 2026: OpenView ended with an error
+        if self.brain is not None:
+            self.brain.by_name = self.o.fewer_turns
         self.planned = []
         self.teaching = self.o.mode == "guide" or (bool(TEACH.search(goal)) and not self.o.nobody_there)
         self._shown = None
@@ -3239,6 +3294,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         self._last_key = ""
         self._seen_text: dict[str, str] = {}
         self._pages, self._page_now, self._why = [], {}, {}
+        self._state = taskstate.TaskState(self.home)
         self._clip: tuple[list[str], str] | None = None
         self._warned_forms: dict[str, int] = {}
         self._may_edit: dict = {}                # (file, how much the user had said) -> who said that it may be changed: the "judge" (second opinion) or the "user"
@@ -3454,6 +3510,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                     rec.event("plan_error", error=str(e))
                 rec.event("checks", checks=checks, seconds=round(t, 3), why="the user added something")
             waiting, fine, went_well = more if quick is None else [], went_well, False
+            had, acted_in = self._elements, getattr(self, "_front", None)
             more, carried = [], None
             if first is not None and quick is None and not waiting:
                 waiting = [first]
@@ -3470,11 +3527,22 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                     if carried is None:
                         waiting = []
                         obs, img, frame_before, shown = self._see(history, goal, checks, True)       # now with a picture: the model decides after all
+                elif waiting and fine and len(self.extra_user_text) == words and waiting[0].get("called") and waiting[0].get("id") is None and self.o.fewer_turns:
+                    until = time.time() + AHEAD_AT_MOST
+                    while (carried := self._by_name(waiting[0], had, acted_in, until)) is None:
+                        time.sleep(0.2)
+                        obs, img, frame_before, shown = self._see(history, goal, checks, want_img)
+                    if isinstance(carried, str):
+                        rec.event("not_ahead", called=str(waiting[0]["called"])[:80], why=carried)
+                        history.append(f"({waiting[0].get('action')} {str(waiting[0]['called'])[:60]!r}, which you sent along, was not done: {carried}. Look at the screen)")
+                        carried, obs = None, None
+                    else:
+                        at = (*at, self._front) if isinstance(at, tuple) else (at, self._front)      # the window it opened belongs to these steps now
                 elif waiting and fine and len(self.extra_user_text) == words:
                     carried = {"thought": "", **waiting[0]} if waiting[0].get("action") == "done" else self._carry(waiting[0], known, at)
                 if waiting and carried is None:   # the screen is not what the model expected: it looks again
                     rec.event("series_ended", left=len(waiting))
-                    if always and not want_img:
+                    if always and not want_img or obs is None:
                         obs, img, frame_before, shown = self._see(history, goal, checks, True)
                 if carried is None:
                     self.on_status("thinking", "")
@@ -4103,6 +4171,12 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                 outcome += tick_state(target)
             if a == "type" and act.get("id") is None and not changed and outcome.startswith("typed ") and act.get("text", "").strip():
                 outcome += ", but nothing appeared: probably no field had the keyboard. Give the id of the field"
+            if self.o.fewer_turns and quick is None and not outcome.startswith(("NOT", "error")) and (ends := self._command_ends(act)):
+                st["command"], self._after = ends, None
+                st["settle_s"] = round(time.time() - t_act - st["act_s"], 3)
+                changed = True
+                if ends == "going":          # nothing more is typed into a command that still runs
+                    more, outcome = [], outcome + "; the command is still going on"
             st["outcome"], st["t"] = outcome, round(time.time(), 3)
             st["screen_changed"] = changed
             changed_last = changed
@@ -4112,6 +4186,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
             if went_well and a not in ("wait", "show", "scroll", "read_files", "read_pages"):
                 self._acted = (heard_before, f"{describe_action(act, target)} -> {outcome}"[:300])
             history.append(f"{describe_action(act, target)} -> {outcome}" + ("" if changed or unseen or a == "wait" else NO_CHANGE))
+            self._state.step(act, outcome, changed or unseen, (front or {}).get("title") or "", time.time())
             rec.event("step", **st)
             steps.append(st)
             if a == "wait" and self.o.change_gate and quick is None and "something changed" not in outcome:
