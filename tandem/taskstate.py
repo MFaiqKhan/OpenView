@@ -15,7 +15,7 @@ MANY_LOOKS = 8                 # so many steps in a row that only looked
 MOST_PARTS, LONGEST = 8, 220
 
 # places where a mark does not end a sentence: quotes, addresses, file names, numbers, short forms
-_WHOLE = re.compile(r"\"[^\"\n]*\"|“[^”\n]*”|(?<!\w)'[^'\n]*'(?!\w)|\w+://\S*[^\s.,;!?]|[~/][\w./-]*\w|\b[\w-]+(?:\.[\w-]+)+|\b(?:e\.g|i\.e|etc|vs|Mr|Mrs|Dr|No)\.")
+_WHOLE = re.compile(r"\"[^\"\n]*\"|“[^”\n]*”|(?<!\w)'[^'\n]*'(?!\w)|\w+://\S*[^\s.,;!?]|(?<!/)[~/][\w./-]*\w|\b[\w-]+(?:\.[\w-]+)+|\b(?:e\.g|i\.e|etc|vs|Mr|Mrs|Dr|No)\.")
 _DO = (r"add|align|apply|append|arrange|attach|bold|book|calculate|center|change|clear|click|close|compare|compute|convert|copy|count|create|crop|"
        r"delete|do not|don['’]t|download|enter|export|extract|fill|find|format|highlight|include|insert|install|keep|leave|make|mark|merge|move|name|open|order|"
        r"paste|post|print|put|remove|rename|replace|reply|resize|save|select|send|set|show|sort|sum|summarize|switch|tell|translate|turn|underline|"
