@@ -178,7 +178,8 @@ def common_checks():
     there = importlib.util.find_spec("onnxruntime") is not None
     yield "speech to text (Parakeet, 131 MB)", there and speech.ready("quick"), \
         "it is fetched when OpenView starts to listen; typed tasks work without it" if there else "pip install onnxruntime; typed tasks work without it", False
-    yield "voice output (node + kokoro-js)", shutil.which("node") is not None and (ROOT / "node/node_modules/kokoro-js").exists(), \
+    from .voice import kokoro_there
+    yield "voice output (node + kokoro-js)", kokoro_there(), \
         ("without it the system's own voice speaks; better: install Node.js, then npm install in the folder node" if sys.platform in ("win32", "darwin")
          else "cd node && npm install; without it OpenView only writes"), False
     if shutil.which("nvidia-smi"):

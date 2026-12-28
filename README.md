@@ -25,22 +25,22 @@ You can stop it with a word and undo what it did to your files. It works with th
 
 ## Install
 
-**Linux** (KDE Plasma 6, Python 3.12 or newer)
+Download the file for your computer and open it. No terminal, no Python, no administrator on Windows.
 
-```bash
-git clone https://github.com/MFaiqKhan/OpenView.git
-cd OpenView
-bash scripts/install.sh       # checks your system, asks before sudo, adds OpenView to the app menu
-```
+| Your computer | File |
+|---|---|
+| Windows 10 or 11 | [OpenView-Setup.exe](https://github.com/MFaiqKhan/OpenView/releases/latest/download/OpenView-Setup.exe) |
+| Ubuntu 24.04, Debian 13 or newer | [OpenView-linux.deb](https://github.com/MFaiqKhan/OpenView/releases/latest/download/OpenView-linux.deb) |
+| Fedora | [OpenView-linux.rpm](https://github.com/MFaiqKhan/OpenView/releases/latest/download/OpenView-linux.rpm) |
+| Arch, CachyOS, Manjaro | [OpenView-linux-arch.pkg.tar.zst](https://github.com/MFaiqKhan/OpenView/releases/latest/download/OpenView-linux-arch.pkg.tar.zst) |
+| Mac, preview | [Apple chip](https://github.com/MFaiqKhan/OpenView/releases/latest/download/OpenView-mac-apple.dmg), [Intel](https://github.com/MFaiqKhan/OpenView/releases/latest/download/OpenView-mac-intel.dmg) |
 
-Open **OpenView** from the app menu. A welcome window sets up the model, the microphone and the voice.
+Then open **OpenView** from the Start menu or the app menu. A welcome window helps with the model and the microphone.
 
-**Windows 10 and 11** (early; needs [Python 3.12 or newer](https://www.python.org/downloads/windows/))
-
-1. Click **Code → Download ZIP** at the top of this page and unzip it.
-2. Double-click `scripts\start-windows.bat`. The first start installs everything into a folder next to it and asks for your model's key.
-
-**macOS** is in development. It passes its desktop tests on GitHub's Macs, but nobody has used it on a Mac of their own yet. [How to try it](docs/GUIDE.md#macos).
+- **Your computer will warn you the first time**, because the files are not signed with a paid certificate. On Windows: "More info", then "Run anyway". On a Mac: System Settings → Privacy & Security → "Open Anyway".
+- **Linux**: on Wayland it needs KDE Plasma 6. The first start fetches the Python parts (about 150 MB) into your home folder.
+- **macOS** passes its desktop tests on GitHub's Macs, but hardly anybody has used it on a Mac of their own yet. [What is missing](docs/GUIDE.md#macos).
+- **From the source code**: [Linux](docs/GUIDE.md#install), or `scripts\start-windows.bat` on Windows with Python 3.12.
 
 **Which model?** A free or paid cloud model with your own key (OpenAI, Anthropic, Gemini, OpenRouter, DeepSeek and others), or a local one through Ollama, which needs a graphics card with about 4 GB free. No model yet? Choose **Skip for now** and try "show numbers", then "click 3".
 
@@ -128,7 +128,7 @@ It can still make mistakes, also expensive ones: in the attack test, 10 of 54 pa
 | Hide windows from the model | ✅ any app or window | Not mentioned | Not in its README | ✅ apps, on macOS | Not in its README |
 | Undo a whole task | ✅ files in your protected folders | Not mentioned | Not in its README | Not in its README | Not in its README |
 | Published attack test | ✅ | Not in its launch post | Not in its README | Safety checks in its own benchmark | Not in its README |
-| Signed installer | No, a script | Part of the ChatGPT app | ✅ macOS, Windows | No | No |
+| Installer | ✅ Windows, Linux; Mac as a preview; not signed | Part of the ChatGPT app | ✅ macOS, Windows | No | No |
 
 Checked on 26 December 2026. **[The long version](docs/COMPARISON.md)** has twice as many rows, the sources, and says when another one fits you better.
 

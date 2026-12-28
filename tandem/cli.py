@@ -306,22 +306,72 @@ class Early:
         return self.out
 
 
+class HearsLater:
+    """The listening model while it is still being fetched: OpenView is ready for typed tasks at once and begins to listen when it is there."""
+
+    def __init__(self, early: Early):
+        self.early, self.mic, self.failed = early, None, ""
+
+    def hear(self, audio):
+        return self.early.get().hear(audio)            # what the phone sends waits for it
+
+    def news(self, text: str):
+        if self.mic is not None and not self.failed:
+            self.mic.problem = "I cannot listen yet, but you can type. " + text
+
+    def begin(self, listener):
+        self.mic = listener.mic
+        self.news("The listening model is being fetched.")
+
+        def run():
+            try:
+                self.early.get()
+            except Exception as e:  # noqa: BLE001
+                self.failed = self.mic.problem = cannot_listen(e)
+                print(f"{self.failed} ({e!r})", flush=True)
+                return
+            if not self.mic.stopped.is_set():
+                self.mic, mic = None, self.mic         # no more news
+                mic.problem = ""
+                listener.start()
+                print("The listening model is here: you can talk to me now.", flush=True)
+        threading.Thread(target=run, daemon=True).start()
+
+
+def cannot_listen(e: Exception) -> str:
+    if MAC and "NOT_IMPLEMENTED" in str(e):       # onnxruntime is no longer made for Intel Macs, and the last one cannot run this model
+        return "I cannot listen on a Mac with an Intel chip. You can type to me."
+    return "I cannot listen: the speech model did not load. Check the network and start OpenView again."
+
+
+def answer_asks(overlay):
+    """Windows: a second click on the icon ("show") and `openview quit` reach the running copy through a small file (app.asked)."""
+    from . import app
+    while True:
+        what = app.asked()
+        if what == "show":
+            overlay.send(show=True)
+        elif what == "quit":
+            overlay.press_close()
+        time.sleep(0.4)
+
+
 def cmd_start(a):
     """Voice session on the real desktop."""
-    held = None
-    if not WINDOWS:
-        from . import app
-        if threading.current_thread() is threading.main_thread():
-            signal.signal(signal.SIGINT, signal.default_int_handler)   # a launcher may have passed on "ignore Ctrl+C"
-        held = app.claim_running()
-        if held is None:
-            pid = app.running_pid()
-            print(f"OpenView is already running{f' (process {pid})' if pid and pid > 0 else ''}. Close it first: openview quit", flush=True)
-            return 1
+    from . import app
+    if threading.current_thread() is threading.main_thread():
+        signal.signal(signal.SIGINT, signal.default_int_handler)   # a launcher may have passed on "ignore Ctrl+C"
+    held = app.claim_running()
+    if held is None:
+        pid = app.running_pid()
+        print(f"OpenView is already running{f' (process {pid})' if pid and pid > 0 else ''}. Close it first: openview quit", flush=True)
+        return 1
     from .overlay import Overlay
     overlay = Overlay()            # first of all, before anything large is loaded: with nothing to see for seconds, people click the icon again
     overlay.send(state="thinking", text="Starting…")
-    if not WINDOWS:
+    if WINDOWS:
+        threading.Thread(target=answer_asks, args=(overlay,), daemon=True).start()
+    else:
         signal.signal(signal.SIGUSR1, lambda *_: overlay.send(show=True))   # started again: show the island
     use_api_model(a.api_model)
     use_service(a.service)
@@ -331,12 +381,17 @@ def cmd_start(a):
     from .launcher import DesktopLauncher
     from .session import Session
 
+    later = None
+
     def tell(t):
         print(t, flush=True)
-        overlay.send(state="thinking", text=t)
+        if later is not None:
+            later.news(t)
     if not a.typed:
-        from .speech import shared
-        stt = Early(lambda: shared(a.stt, tell))           # it loads while the screen share starts
+        from . import speech
+        there = speech.ready(speech.kind_of(a.stt))
+        stt = Early(lambda: speech.shared(a.stt, tell))           # it loads while the screen share starts
+        later = None if there else HearsLater(stt)
     home = os.path.expanduser("~")
     roots = [expand(p, home) for p in a.protect or ["~/Documents", "~/Downloads", "~/Desktop", "~/Pictures"]]
     if not WINDOWS and desktop_class().__name__ == "WaylandDesktop":
@@ -427,12 +482,10 @@ def cmd_start(a):
     if not a.typed:
         try:
             from .voice import Listener, Mic
-            listener = Listener(Mic(pair["source"] if pair else a.mic), stt=stt.get(), barge_in=pair is not None)
-            listener.start()
-        except Exception as e:  # noqa: BLE001  the speech model is not there yet and there is no network, for example
-            listener, trouble = None, "I cannot listen: the speech model did not load. Check the network and start OpenView again."
-            if MAC and "NOT_IMPLEMENTED" in str(e):       # onnxruntime is no longer made for Intel Macs, and the last one cannot run this model
-                trouble = "I cannot listen on a Mac with an Intel chip. You can type to me."
+            listener = Listener(Mic(pair["source"] if pair else a.mic), stt=later or stt.get(), barge_in=pair is not None)
+            later.begin(listener) if later else listener.start()
+        except Exception as e:  # noqa: BLE001  a file of the speech model is broken, for example
+            listener, trouble = None, cannot_listen(e)
             print(f"{trouble} ({e!r})", flush=True)
     if listener is not None:
         if speaker is not None:
@@ -532,6 +585,9 @@ def cmd_changes(a):
         for t in done:
             print(f"{t['session']}  {W.ago(t['t']):>22}  {t['goal'][:70]}")
         return 0
+    if WINDOWS and not a.text and not a.back:
+        from .ui_tk import changes_window
+        return changes_window(a.session)
     if MAC and not a.text and not a.back:
         from .ui_mac import changes_window
         return changes_window(a.session)
@@ -744,6 +800,9 @@ def main(argv=None):
     se.set_defaults(fn=lambda a: __import__("tandem.app", fromlist=["x"]).settings_window())
     we = sub.add_parser("welcome", help="the first-start window: model, microphone, voice")
     we.set_defaults(fn=lambda a: __import__("tandem.app", fromlist=["x"]).welcome_window())
+    no = sub.add_parser("notice", help="show a few words in the corner of the screen (Windows)")
+    no.add_argument("text")
+    no.set_defaults(fn=lambda a: __import__("tandem.ui_tk", fromlist=["x"]).notice(a.text))
     sv = sub.add_parser("add-service", help="a window to add a model service (Claude, Gemini, OpenAI, OpenRouter ...)")
     sv.set_defaults(fn=lambda a: __import__("tandem.app", fromlist=["x"]).service_window())
     ia = sub.add_parser("install-app", help="put OpenView in the app menu")

@@ -27,4 +27,7 @@ codesign --force --deep --sign - "$app"
 codesign --verify --deep "$app"
 rm -f dist/OpenView-mac.zip
 ditto -c -k --keepParent "$app" dist/OpenView-mac.zip
-du -sh "$app" dist/OpenView-mac.zip
+mkdir "$work/disk"; cp -R "$app" "$work/disk/"; ln -s /Applications "$work/disk/Applications"      # a window to drag the app from
+rm -f dist/OpenView-mac.dmg
+for i in 1 2 3; do hdiutil create -quiet -volname OpenView -srcfolder "$work/disk" -format UDZO dist/OpenView-mac.dmg && break; sleep 5; done
+du -sh "$app" dist/OpenView-mac.zip dist/OpenView-mac.dmg

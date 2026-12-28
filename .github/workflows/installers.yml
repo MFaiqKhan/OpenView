@@ -1,0 +1,130 @@
+# The files for the release page: Windows installer, Linux packages, Mac disk images. Each one is installed, started and removed again on a fresh
+# machine. For a version tag (v1.2.3) they are put on that release's page; otherwise they are only kept with the run for some days.
+name: installers
+
+on:
+  push:
+    tags: ["v*"]
+    branches: [main, macos]
+    paths: ["packaging/**", ".github/workflows/installers.yml", "pyproject.toml", "tandem/app.py", "tandem/ui_tk.py"]
+  pull_request:
+    paths: ["packaging/**", ".github/workflows/installers.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -q uv
+      - name: Inno Setup
+        shell: pwsh
+        run: if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+      - run: python packaging/windows/build.py
+      - name: install, use, update, remove
+        run: python packaging/windows/try_it.py dist/OpenView-Setup.exe
+      - name: its windows
+        run: |
+          python -m pip install -q -e ".[phone,claude]"
+          python tests/windows_ui.py shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-pictures
+          path: shots
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-windows
+          path: dist/OpenView-Setup.exe
+
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash packaging/linux/build.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-linux
+          path: dist/OpenView-linux*
+
+  linux-try:
+    needs: linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ["ubuntu:24.04", "debian:13", "fedora:43", "archlinux:latest"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: installer-linux
+          path: dist
+      - run: bash packaging/linux/try_it.sh ${{ matrix.system }}
+
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: macos-15, chip: apple}
+          - {os: macos-15-intel, chip: intel}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: build
+        run: |
+          python -m pip install -q -e ".[phone,claude,live,voice]" pyinstaller || python -m pip install -q -e ".[phone,claude,live]" pyinstaller
+          bash packaging/mac/build.sh
+          mv dist/OpenView-mac.dmg dist/OpenView-mac-${{ matrix.chip }}.dmg
+      - name: open the disk image and start the app from it
+        run: |
+          set -ex
+          hdiutil attach -nobrowse -mountpoint /tmp/ov dist/OpenView-mac-${{ matrix.chip }}.dmg
+          cp -R /tmp/ov/OpenView.app /tmp/OpenView.app; hdiutil detach /tmp/ov
+          codesign --verify --deep /tmp/OpenView.app
+          /tmp/OpenView.app/Contents/MacOS/OpenView doctor || true
+          /tmp/OpenView.app/Contents/MacOS/OpenView quit | grep "not running"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: installer-mac-${{ matrix.chip }}
+          path: dist/OpenView-mac-${{ matrix.chip }}.dmg
+
+  release:
+    # the Mac version is a preview, and GitHub sometimes has no Mac free: the page does not wait for it
+    if: always() && startsWith(github.ref, 'refs/tags/v') && needs.windows.result == 'success' && needs.linux-try.result == 'success'
+    needs: [windows, linux, linux-try, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: installer-*
+          merge-multiple: true
+          path: files
+      - run: |
+          (cd files && sha256sum * > SHA256SUMS.txt && cat SHA256SUMS.txt)
+          python3 packaging/notes.py "${TAG#v}" > notes.md
+          gh release view "$TAG" >/dev/null 2>&1 || gh release create "$TAG" --verify-tag --title "OpenView ${TAG#v}" --notes-file notes.md
+          gh release upload "$TAG" files/* --clobber

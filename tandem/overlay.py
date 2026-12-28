@@ -1561,14 +1561,18 @@ class Overlay:
             if isinstance(d.get("mic"), bool):
                 self.on_mic(d["mic"])
             if d.get("close"):
-                self.close_asked = True
-                self._on_close()
+                self.press_close()
             if "layout" in d:
                 self.layout = d["layout"]
             if "island" in d:
                 self.island = d["island"]       # where the user dragged it (None: the top middle)
             if "confirm" in d:
                 self.answers.setdefault(d["confirm"]["id"], d["confirm"])      # the first answer counts, also against the phone's
+
+    def press_close(self):
+        """X on the island, or `openview quit` on Windows."""
+        self.close_asked = True
+        self._on_close()
 
     @property
     def on_close(self):

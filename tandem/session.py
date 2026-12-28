@@ -340,7 +340,7 @@ class Session:
         self.rec.event("microphone_switch", on=on)
         self._set_asleep(False)
         if not self.running() and not self._awaiting:
-            self.show("idle", 'I am listening. Say "OpenView, ..."' if on else "The microphone is off. You can type.")
+            self.show("idle", (mic.problem if isinstance(getattr(mic, "problem", ""), str) and getattr(mic, "problem", "") else 'I am listening. Say "OpenView, ..."') if on else "The microphone is off. You can type.")
 
     def microphone_off(self) -> bool:
         off = getattr(getattr(self.listener, "mic", None), "off", None)
@@ -478,7 +478,7 @@ class Session:
         if problem != self._mic_problem and not self.running():
             self._mic_problem = problem
             self.rec.event("microphone", problem=problem)
-            self.show("idle", problem or "The microphone is back.")
+            self.show("idle", problem or 'I can hear you now. Say "OpenView, ..."')
         level = getattr(self.listener, "level", None)
         if self.overlay is None or level is None or self.asleep or self.microphone_off() or time.time() - self._metered < 0.15:
             return
@@ -489,7 +489,7 @@ class Session:
             self.overlay.send(level=round(loud, 2))
         if level > 1e-5:
             self._sound_at = time.time()
-        elif time.time() - self._sound_at > 6 and not self.running():   # not even noise: muted, or nothing plugged in
+        elif time.time() - self._sound_at > 6 and not problem and not self.running():   # not even noise: muted, or nothing plugged in
             self._sound_at = time.time() + 60
             self.show("idle", "The microphone is silent. Is it muted, or is another input the right one?")
 

@@ -28,8 +28,8 @@ CONF = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "tan
 DATA = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
 SETTINGS = CONF / "settings.json"
 LOG = DATA / "tandem" / "app.log"
-MAC = sys.platform == "darwin"
-if MAC:
+MAC, WINDOWS = sys.platform == "darwin", sys.platform == "win32"
+if MAC or WINDOWS:
     from .osp import config_dir, data_dir
     CONF, SETTINGS, LOG = config_dir(), config_dir() / "settings.json", data_dir() / "app.log"
 
@@ -143,6 +143,8 @@ def start_args(s: dict) -> list[str]:
 # ---------- the app menu ----------
 def _exec(sub: str) -> str:
     """The menu's command lines have rules of their own: a path with a space or a special character goes in quotes, a % is written twice."""
+    if ROOT == Path("/usr/lib/openview"):
+        return f"/usr/bin/openview {sub}"             # from a Linux package: its own Python changes its place with every update
     py = sys.executable.replace("%", "%%")
     if re.search(r"""[^\w./:%@+=,-]""", py):
         py = '"' + re.sub(r'(["`$\\])', r"\\\1", py).replace("\\", "\\\\") + '"'       # once for the command line, once more for the file
@@ -225,7 +227,30 @@ def _mac_app(home: Path | None = None) -> Path:
     return top
 
 
+def _windows_shortcut(to: Path) -> Path:
+    """An entry in the Start menu for a copy that was not put there by the installer."""
+    import comtypes.client
+    to.parent.mkdir(parents=True, exist_ok=True)
+    link = comtypes.client.CreateObject("WScript.Shell", dynamic=True).CreateShortcut(str(to))
+    link.TargetPath, link.Arguments = _quiet_python(), "-m tandem.cli app"
+    link.WorkingDirectory, link.IconLocation = str(ROOT), f"{ICONS / 'openview.ico'},0"
+    link.Description = "Say \"OpenView, ...\" and it does it on your computer"
+    link.Save()
+    return to
+
+
+def _quiet_python() -> str:
+    """Python without a black window."""
+    quiet = Path(sys.executable).with_name("pythonw.exe")
+    return str(quiet if quiet.exists() else sys.executable)
+
+
 def install(autostart: bool | None = None, log=print):
+    if WINDOWS:
+        to = _windows_shortcut(Path(os.environ.get("APPDATA") or Path.home() / "AppData/Roaming") / "Microsoft/Windows/Start Menu/Programs/OpenView.lnk")
+        if autostart is not None or not SETTINGS.exists():
+            save({**load(), "start_at_login": bool(autostart)})
+        return log(f"OpenView is in the Start menu ({to}). Settings: {SETTINGS}")
     if MAC:
         top = _mac_app()
         if autostart is not None or not SETTINGS.exists():
@@ -259,6 +284,15 @@ def install(autostart: bool | None = None, log=print):
 
 
 def set_autostart(on: bool):
+    if WINDOWS:
+        import winreg
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Run") as k:
+            if on:
+                winreg.SetValueEx(k, "OpenView", 0, winreg.REG_SZ, f'"{_quiet_python()}" -m tandem.cli app')
+            else:
+                with contextlib.suppress(FileNotFoundError):
+                    winreg.DeleteValue(k, "OpenView")
+        return
     if MAC:
         import plistlib
         f = Path.home() / "Library/LaunchAgents/org.tandem.OpenView.plist"
@@ -279,6 +313,10 @@ def set_autostart(on: bool):
 def notify(text: str):
     """A desktop notification, sent off without waiting: where no notification service runs, notify-send hangs."""
     print("openview: " + text, flush=True)
+    if WINDOWS:
+        with contextlib.suppress(OSError):
+            launch("notice", text)
+        return
     if MAC:
         with contextlib.suppress(OSError):
             subprocess.Popen(["osascript", "-e", "on run a", "-e", 'display notification (item 1 of a) with title "OpenView"', "-e", "end run", text],
@@ -317,6 +355,34 @@ def _unlock(f):
 PID = LOG.parent / "app.pid"
 
 
+def _asked() -> Path:
+    """Windows has no signals between programs: "show" or "quit" is written here, and the running copy looks."""
+    return LOG.parent / "app.ask"
+
+
+def ask_running(what: str):
+    _asked().write_text(what, encoding="ascii")
+
+
+def asked() -> str:
+    """What another copy asked of this one since the last look."""
+    try:
+        what = _asked().read_text(encoding="ascii").strip()
+        _asked().unlink()
+        return what
+    except (OSError, ValueError):
+        return ""
+
+
+def _tell_to_end(pid: int, sig):
+    """As Ctrl+C would. On Windows os.kill cuts a program off in the middle of what it does, so it is asked first."""
+    import signal
+    if WINDOWS and sig == signal.SIGINT:
+        ask_running("quit")
+    else:
+        os.kill(pid, sig)
+
+
 def running_pid() -> int | None:
     """The process id of the OpenView that runs now, or None."""
     lockf = LOG.parent / "app.lock"
@@ -343,6 +409,7 @@ def _named():
     if hasattr(signal, "SIGUSR1") and threading.current_thread() is threading.main_thread():
         signal.signal(signal.SIGUSR1, signal.SIG_IGN)
     with contextlib.suppress(OSError):       # a full disk
+        _asked().unlink(missing_ok=True)
         PID.write_text(str(os.getpid()))
 
 
@@ -373,7 +440,7 @@ def quit_running(timeout: float = 15) -> str:
         return "OpenView is running, but its process id is unknown. Close it with the ✕ on its island."
     for sig, wait in ((signal.SIGINT, timeout), (signal.SIGTERM, 5)):
         try:
-            os.kill(pid, sig)
+            _tell_to_end(pid, sig)
         except OSError:
             return "OpenView is closed."
         t0 = time.time()
@@ -401,7 +468,7 @@ def restart(timeout: float = 15) -> bool:
     pid = running_pid()
     if pid and pid > 0:
         try:
-            os.kill(pid, signal.SIGINT)
+            _tell_to_end(pid, signal.SIGINT)
         except OSError:
             pass
         t0 = time.time()
@@ -438,7 +505,7 @@ def _greet() -> bool:
     if MAC:
         from .backends.mac import missing
         return not load()["welcomed"] or bool(missing())
-    return not load().get("welcomed") and bool(os.environ.get("DISPLAY", os.environ.get("WAYLAND_DISPLAY")))
+    return not load().get("welcomed") and (WINDOWS or bool(os.environ.get("DISPLAY", os.environ.get("WAYLAND_DISPLAY"))))
 
 
 def run_app():
@@ -459,9 +526,7 @@ def run_app():
         shown = False
         if pid and pid > 0:
             try:
-                if not hasattr(signal, "SIGUSR1"):
-                    raise OSError("no SIGUSR1 on Windows")
-                os.kill(pid, signal.SIGUSR1)   # the running one shows its island again
+                ask_running("show") if WINDOWS else os.kill(pid, signal.SIGUSR1)   # the running one shows its island again
                 shown = True
             except OSError:
                 pass
@@ -473,7 +538,7 @@ def run_app():
         # first start: the welcome window, in its own process (it is GTK 4, the island GTK 3)
         if subprocess.run(command("welcome"), cwd=ROOT).returncode != 0:
             return 0                       # closed without starting
-    if not sys.stdout.isatty():
+    if sys.stdout is None or not sys.stdout.isatty():       # None: Windows, started without a black window
         try:
             out = open(LOG, "a", buffering=1, encoding="utf-8")
         except OSError:
@@ -500,10 +565,10 @@ def run_app():
 
 # ---------- the settings window ----------
 def microphones() -> list[str]:
-    if MAC:
+    if MAC or WINDOWS:
         try:
             import sounddevice as sd
-            return [d["name"] for d in sd.query_devices() if d["max_input_channels"] > 0]
+            return list(dict.fromkeys(d["name"] for d in sd.query_devices() if d["max_input_channels"] > 0))     # Windows lists each one several times
         except Exception:  # noqa: BLE001  no PortAudio, no device
             return []
     try:
@@ -550,6 +615,9 @@ def _adw() -> bool:
 
 
 def settings_window():
+    if WINDOWS:
+        from . import ui_tk
+        return ui_tk.settings_window()
     if MAC:
         from . import ui_mac
         return ui_mac.settings_window()
@@ -560,6 +628,9 @@ def settings_window():
 
 
 def welcome_window():
+    if WINDOWS:
+        from . import ui_tk
+        return ui_tk.welcome_window()
     if MAC:
         from . import ui_mac
         return ui_mac.welcome_window()
@@ -719,6 +790,9 @@ def hear(voice: str, speed: float):
 
 def service_window(parent=None, done=None):
     """Add a model service: pick it, paste the key, read its models, pick one, save."""
+    if WINDOWS:
+        from . import ui_tk
+        return ui_tk.service_window()
     if MAC:
         from . import ui_mac
         return ui_mac.service_window()
@@ -850,6 +924,9 @@ def service_window(parent=None, done=None):
 
 def phone_window(parent=None, new: bool = False):
     """The QR code that pairs a phone, in a window (what the settings button and `openview phone` show)."""
+    if WINDOWS:
+        from . import ui_tk
+        return ui_tk.phone_window(new)
     if MAC:
         from . import ui_mac
         return ui_mac.phone_window(new)

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Installers.** One file to download and open: `OpenView-Setup.exe` for Windows (nothing else needed, no administrator), packages for Ubuntu, Debian,
+  Fedora and Arch, and disk images for the Mac as a preview. Every one is installed, started and removed again on a fresh machine before it goes on the
+  release page.
+- **Windows has its own windows.** A welcome window at the first start, settings, adding a model service (the key is tried before it is saved), the phone
+  code, and what the last task changed. Until now these opened only on Linux and the Mac.
+- **Windows: one copy at a time.** A second click on the icon shows the running OpenView again, and `openview quit` closes it in order. "Start when I
+  sign in" and the Start menu entry work, too.
+- **Ready sooner after the first start.** You can type tasks at once while the model that hears you (131 MB) is still being downloaded. OpenView says when it
+  can hear you.
 - **Honest last words.** OpenView no longer says "I checked the result": in our saved runs that was right hardly more often than "I could not check this one" (78 against
   71 %). Instead you hear what is known: which files changed on the disk, a file the report names but that is not there or cannot be opened, a part of the task
   that nothing showed, and a doubt of the second look that is still open. Until now such a doubt was not told to you. If the model repaired something because

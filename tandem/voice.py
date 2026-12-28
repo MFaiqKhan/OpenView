@@ -28,6 +28,9 @@ import numpy as np
 from . import osp
 
 ROOT = Path(__file__).resolve().parent.parent
+NODE = ROOT / "node"
+if not (NODE / "node_modules").is_dir():
+    NODE = Path(osp.data_dir()) / "node"           # OpenView from a Linux package: this part is in the user's own folder (packaging/linux/start.py)
 SR = 16000
 CHUNK = 512  # 32 ms
 
@@ -777,10 +780,10 @@ class Speaker:
         self.play_proc = None
         self.hush = threading.Event()
         node = shutil.which("node")
-        if node and (ROOT / "node/node_modules/kokoro-js").exists():
-            self.proc = subprocess.Popen([node, str(ROOT / "node/kokoro_server.mjs")], stdin=subprocess.PIPE,
+        if kokoro_there():
+            self.proc = subprocess.Popen([node, str(NODE / "kokoro_server.mjs")], stdin=subprocess.PIPE,
                                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
-                                         creationflags=0x08000000 if sys.platform == "win32" else 0, cwd=ROOT / "node", env=dict(os.environ, TANDEM_VOICE=voice))
+                                         creationflags=0x08000000 if sys.platform == "win32" else 0, cwd=NODE, env=dict(os.environ, TANDEM_VOICE=voice))
             threading.Thread(target=self._wait_ready, daemon=True).start()
 
     def _wait_ready(self):
@@ -963,6 +966,11 @@ AGAIN = ("On it.", "Still working.", "Yes?", "Okay.", "Goodbye.", "One moment, s
 # Kokoro voices offered in the settings (all English; a = American, b = British, f = female, m = male)
 VOICES = {"af_heart": "Heart (US, warm)", "af_bella": "Bella (US)", "af_nicole": "Nicole (US, soft)", "am_michael": "Michael (US)",
           "am_fenrir": "Fenrir (US, deep)", "am_puck": "Puck (US, lively)", "bf_emma": "Emma (UK)", "bm_george": "George (UK)"}
+
+
+def kokoro_there() -> bool:
+    """Are Node.js and OpenView's own voices installed?"""
+    return shutil.which("node") is not None and (NODE / "node_modules/kokoro-js").exists()
 
 
 def pieces(text: str, first_max: int = 60) -> list[str]:

@@ -1,0 +1,42 @@
+# OpenView as an ordinary package: .deb (Ubuntu 24.04, Debian 13 and newer), .rpm (Fedora) and .pkg.tar.zst (Arch). build.sh fills in the version.
+name: openview
+arch: amd64
+platform: linux
+version: ${VERSION}
+section: utils
+maintainer: MFaiqKhan <MFaiqKhan@users.noreply.github.com>
+description: |-
+  Tell your computer what to do, by voice or by typing
+  OpenView sees the window it works in, uses the mouse and the keyboard for you,
+  checks what it did and can undo changes to your files.
+homepage: https://github.com/MFaiqKhan/OpenView
+license: MIT
+contents:
+  - src: ${STAGE}/lib/
+    dst: /usr/lib/openview
+    type: tree
+  - src: packaging/linux/openview
+    dst: /usr/bin/openview
+    file_info: {mode: 0755}
+  - src: ${STAGE}/org.tandem.Tandem.desktop
+    dst: /usr/share/applications/org.tandem.Tandem.desktop
+  - src: tandem/icons/openview.svg
+    dst: /usr/share/icons/hicolor/scalable/apps/org.tandem.Tandem.svg
+  - src: tandem/icons/openview-symbolic.svg
+    dst: /usr/share/icons/hicolor/symbolic/apps/org.tandem.Tandem-symbolic.svg
+  - src: tandem/icons/openview-128.png
+    dst: /usr/share/icons/hicolor/128x128/apps/org.tandem.Tandem.png
+  - src: tandem/icons/openview-48.png
+    dst: /usr/share/icons/hicolor/48x48/apps/org.tandem.Tandem.png
+  - src: LICENSE
+    dst: /usr/share/licenses/openview/LICENSE
+overrides:
+  deb:
+    depends: ["python3 (>= 3.12)", python3-venv, python3-gi, gir1.2-gtk-3.0, gir1.2-gtk-4.0, gir1.2-adw-1, gir1.2-gtklayershell-0.1, gir1.2-gst-plugins-base-1.0,
+              gstreamer1.0-pipewire, gstreamer1.0-plugins-base, at-spi2-core, gir1.2-atspi-2.0, pipewire-bin, libwayland-client0, libgles2, libegl1]
+    recommends: [xdg-desktop-portal-kde, ffmpeg, nodejs, npm]
+  rpm:
+    depends: ["python3 >= 3.12", python3-gobject, gtk3, gtk4, libadwaita, gtk-layer-shell, pipewire-gstreamer, gstreamer1-plugins-base, at-spi2-core, pipewire-utils, libwayland-client, libglvnd-gles, libglvnd-egl]
+    recommends: [xdg-desktop-portal-kde, ffmpeg-free, nodejs, nodejs-npm]
+  archlinux:
+    depends: ["python>=3.12", python-gobject, gtk3, gtk4, libadwaita, gtk-layer-shell, gst-plugin-pipewire, gst-plugins-base-libs, at-spi2-core, pipewire, wayland, libglvnd, ffmpeg, nodejs, npm]

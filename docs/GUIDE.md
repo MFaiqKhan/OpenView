@@ -70,7 +70,22 @@ Every test below ran each task once on frozen code, on tasks not seen during dev
 - In 8 of the 12 failures of round 3 the work was right up to a question ("may I send this?"), and the scripted test user said no.
 - The automatic block for planted instructions never fired in the 30 attacks. Mostly the model just did not follow the text. This test does not show that the guard helps. A later version has only been rerun on these same, already seen attacks (2 of 30 worked, one of them fixed since).
 
+<a id="install"></a>
 ## Set up
+
+Most people take the ready-made file from the [release page](https://github.com/MFaiqKhan/OpenView/releases/latest); the [README](../README.md#install) says which one.
+
+**What the files do**
+
+| File | What it does | How to remove it |
+|---|---|---|
+| `OpenView-Setup.exe` | Copies OpenView with a Python of its own into `%LOCALAPPDATA%\Programs\OpenView`, for your account only. A newer one replaces it and closes the running OpenView first. | Windows Settings → Apps |
+| `OpenView-linux.deb`, `.rpm`, `-arch.pkg.tar.zst` | Puts OpenView into `/usr/lib/openview` and asks your package manager for the system parts. The first start fetches the Python parts, and the voice if npm is there, into `~/.local/share/tandem/runtime` and `node`. It does so again by itself after an update that needs it. In a terminal: `openview --prepare`. | your package manager |
+| `OpenView-mac-….dmg` | The app, to drag into Applications. | drag it to the Trash |
+
+Your settings, keys and undo copies stay when you remove OpenView (`~/.config/tandem` and `~/.local/share/tandem`; on Windows the two `Tandem` folders under `%APPDATA%` and `%LOCALAPPDATA%`). `SHA256SUMS.txt` on the release page has the fingerprints of the files. To make them yourself: `packaging/windows/build.py`, `packaging/linux/build.sh`, `packaging/mac/build.sh`.
+
+### Linux, from the source code
 
 You need KDE Plasma 6 on Wayland (X11 also works, with fewer tests behind it) and Python 3.12 or newer. Tested on Arch-based CachyOS with Plasma 6.7.5. One command, from a clone of this repo:
 
@@ -117,7 +132,9 @@ uses Cmd. Without Node.js the voice of macOS speaks. `bash scripts/install-mac.s
 
 ### Windows
 
-New, and not yet run on a real Windows PC. Needs Python 3.12 or newer and a model: a cloud key, or Ollama with `qwen3.5:4b`.
+`OpenView-Setup.exe` needs nothing else. The first start opens a welcome window for the model and the microphone; the settings window is in the Start menu and under the gear on the island. It is tested on GitHub's Windows machines and under Wine, and hardly at all yet on people's own PCs.
+
+From the source code it needs Python 3.12 or newer and a model: a cloud key, or Ollama with `qwen3.5:4b`.
 
 ```bat
 scripts\start-windows.bat              rem installs into .venv the first time, asks for the key of a cloud model, then listens

@@ -27,6 +27,9 @@ def helper_path() -> Path:
 
 def build(log=lambda t: None) -> Path | None:
     """Compile the helper if it is missing or older than its source. None if this computer cannot build it."""
+    ready = NATIVE / "idle_watch"             # a Linux package brings it ready made
+    if ready.exists() and os.access(ready, os.X_OK):
+        return ready
     out = helper_path()
     src = NATIVE / "idle_watch.c"
     xml = NATIVE / "ext-idle-notify-v1.xml"
