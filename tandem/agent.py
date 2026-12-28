@@ -23,7 +23,8 @@ from . import quick as quick_cmd
 from . import eyes as sight
 from .backends.base import Late
 from .brain import ACTIONS, STEP_SCHEMA, Brain, points
-from .changes import changes, landed
+from . import copied
+from .changes import changes, landed, rows_gone, sorted_now
 from .compose import Compose
 from . import finish
 from . import memory
@@ -35,6 +36,7 @@ from .teach import LEARN_LINE, TEACH, Teach
 from .elements import above, ends_of, fit, mark_split, name_by_label, open_list, squeezed
 from .sheets import WHOLE, Sheets, parse_ref
 from .office import Documents
+from . import datefield
 from . import files as fileops
 from . import lines_typed, proof, taskstate
 from .helper import Helper
@@ -661,6 +663,30 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         self._rec.event("other_ways", text=said, seconds=round(secs, 2))
         return "" if claim and re.match(r"\W*none\b", said, re.I) else said
 
+    def _not_the_same(self, act: dict, shown: list) -> str:
+        """Text the model copied by writing it: which words differ from the page, the file or the window it read them in (copied.py)."""
+        if act.get("action") not in ("write_file", "append_text", "type") or len(act.get("text") or "") < 25:
+            return ""
+        own = self._abs_path(act["path"]) if act.get("path") else None
+        sources = [p.text for p in self._shelf.papers.values() if p.path != own]
+        sources += [e.value or e.name for e in shown if e.role in a11y.PROSE and e.role not in ("text", "entry", "terminal") and "editable" not in e.states]
+        sources += [t.replace(" | ", "\n") for t in self._seen_text.values()]
+        return copied.note(self.ledger.text, act["text"], sources)
+
+    def _note_order(self, history: list, shown: list):
+        """Rows of a sheet are gone, or stand in another order than when its window was last seen, also if a dialog was in front in between."""
+        sheets = self.__dict__.setdefault("_sheets", {})
+        for e in shown:
+            if e.role == "sheet" and e.value and "untrusted-instruction" not in e.states:
+                place = e.win, e.name
+                before, sheets[place] = sheets.get(place, ""), e.value
+                if not history or before == e.value:
+                    continue
+                if said := sorted_now(before, e.value):
+                    history[-1] = history[-1].removesuffix(NO_CHANGE) + f". IT WORKED: {said}. Is that what GOAL means by first? If not, sort the other way"
+                elif said := rows_gone(before, e.value):
+                    history[-1] = history[-1].removesuffix(NO_CHANGE) + f". IT WORKED: {said}. Do not take them out again: the rows below have moved up"
+
     def _note_changes(self, history: list, shown: list):
         """Behind the last line of HISTORY: what that step did to the window, so that it is neither repeated nor guessed."""
         opened = any(e.layer == 0 for e in shown)      # a menu, list or dialog, and what it covers is not listed
@@ -955,6 +981,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         self._focused = focused
         self._front = self._front_id()
         self._note_changes(history, shown)
+        self._note_order(history, shown)
         lines = [f"GOAL: {goal}", "HOME: ~ is the user's home folder; write every path like ~/Documents/name.txt"]
         lines.append("TODAY: " + today())
         if self.extra_user_text:
@@ -1829,7 +1856,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
             if e.role in ("check box", "radio button"):
                 if "checked" in e.states and name:
                     got.append(name[:50])
-            elif e.role in ("entry", "combo box", "spin button", "text") and value and not re.search(r"\bsearch\b|enter address", name, re.I):
+            elif e.role in ("entry", "combo box", "spin button", "text", "date editor") and value and not re.search(r"\bsearch\b|enter address", name, re.I):
                 value = value if len(value) <= 60 else value[:57] + "..."
                 got.append(f"{name[:40].rstrip(' :*')}: {value}" if name and name != value else value)
         return "; ".join(got[:limit]) + (f"; and {len(got) - limit} more" if len(got) > limit else "")
@@ -2086,6 +2113,8 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                     if act.get("enter") and not said.startswith("typed only"):
                         self.b.key("Return")
                     return said
+            if el is not None and el.role == "date editor" and el.page and hasattr(a11y, "date_parts") and (dates := a11y.date_parts(el.acc)):
+                return self._type_date(el, dates, text, bool(act.get("enter")))
             if el is not None:
                 self._last_app = el.app
                 self._click_el(el)
@@ -2180,7 +2209,11 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                 t0 = time.time()
                 while path and time.time() - t0 < 2 and not self.stop_event.is_set():   # a save dialog does not tell that it worked
                     if (now := stamp(path)) and now != before:
-                        return f"typed {text[:80]!r} and pressed Return: saved, {osp.short(path, self.home)} is on the disk now"
+                        time.sleep(0.2)        # it may still be writing
+                        wrong = proof.broken(path)
+                        return f"typed {text[:80]!r} and pressed Return: saved, {osp.short(path, self.home)} is on the disk now" + (
+                            f", BUT it {wrong}. The name alone does not make the format: write it in a program that can save this kind of file (an office program for "
+                            "documents), or choose the file type in its save dialog" if wrong else "")
                     time.sleep(0.1)
                 if cell:
                     time.sleep(0.12)
@@ -2911,6 +2944,55 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         now = a11y.full_text(f.acc)
         return f if now is not None and "\ufffc" not in now else None
 
+    def _type_date(self, el, parts: list, text: str, enter: bool) -> str:
+        """A date or time field of a web page: every part gets its number, in the order the field has, and then it is read back."""
+        name, form = el.name or "the field", datefield.shape(parts)
+        want = datefield.to_type(text, parts) if text.strip() else [""] * len(parts)
+        if want is None:
+            return f"NOT typed: {name!r} is a date or time field. Give all of it in one go, like {form}"
+        self._last_app, self._last_key = el.app, ""
+
+        def cursor(was=None):
+            """Which part has the cursor; it takes a moment until the browser tells that it has moved."""
+            t0, at = time.time(), None
+            while time.time() - t0 < 0.5 and not self.stop_event.is_set():
+                at = next((n for n, p in enumerate(a11y.date_parts(el.acc)) if p.focused), None)
+                if at is not None and at != was:
+                    break
+                time.sleep(0.02)
+            return at
+        self._click_el(el)
+        at = cursor()
+        if at is None:
+            self._click_el(el)
+            at = cursor()
+        for i, word in enumerate(want):
+            if i:
+                time.sleep(0.05)        # some parts pass the cursor on when they are full, some do not
+                at = cursor()
+            for _ in range(len(parts) + 2):
+                if at is None or at == i:
+                    break
+                self.b.key("Right" if at < i else "Left")
+                at = cursor(at)
+            if at != i:
+                return f"NOT typed: the cursor does not go into {name!r}. Use its picker button"
+            if not word:
+                self.b.key("BackSpace")
+            elif self._type(word[0] if word in ("AM", "PM") else word) < 1:
+                return "typed only a part of the date, then held still (the user spoke, took the mouse or changed the window)"
+        time.sleep(0.08)
+        parts = a11y.date_parts(el.acc) or parts
+        now = datefield.value(parts)
+        self._typed_here = True
+        if not text.strip():
+            return f"cleared {name!r}" if not now else f"tried to clear {name!r}, but it still holds {now!r}"
+        if not datefield.holds(parts, want):
+            return f"typed {text[:40]!r}, but {name!r} holds {now or 'nothing'!r} now ({form}). Put it right, or use its picker button"
+        if enter:
+            self.b.key("Return")
+        return f"typed; {name!r} now holds {now!r} ({form})" + (" and pressed Return" if enter else "")
+
     def _clean_line(self, el):
         """The first command OpenView types in a terminal: a half-typed one of the person must not run with it. Some terminals
         (kitty, Alacritty) do not tell what stands there, so the line is emptied where a shell surely waits; ctrl+y brings it back."""
@@ -3331,6 +3413,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         self._last_app = None
         self._last_key = ""
         self._seen_text: dict[str, str] = {}
+        self._sheets: dict[tuple, str] = {}     # (window, sheet) -> its cells as it was last seen (_note_order)
         self._pages, self._page_now, self._why = [], {}, {}
         self._state = taskstate.TaskState(self.home)
         self._clip: tuple[list[str], str] | None = None
@@ -3891,7 +3974,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
             if (tried[here] > (7 if only_a_door(act, target) else 2) and a not in ("wait", "scroll", "turn") and not act.get("hold")) or twice or still:   # walking and looking around in a 3D game repeat by nature
                 refused += 1
                 why = "you typed exactly this a moment ago" if twice else \
-                    f"you read exactly this {tried[here] - 1} times already: all that fits is shown in {'PAGES' if a == 'read_pages' else 'FILES'} READ. For the rest of one of them read only that one, with the \"from\" it names" \
+                    f"you read exactly this {tried[here] - 1} times already: all that fits is shown in {'PAGES' if a == 'read_pages' else 'FILES'} READ, as it is now. For the rest of one of them read only that one, with the \"from\" it names" \
                     if a in ("read_pages", "read_files") else \
                     f"nothing has changed for {self._quiet:.0f} s, more waiting shows nothing new. What you look for is not on this screen: open the sheet, tab or window where it must be" if still else f"you did exactly this {tried[here] - 1} times already from this same screen. What you read there is in EARLIER WINDOWS"
                 st["outcome"] = f"NOT done: {why}. Do the next step of GOAL, or try a different way"
@@ -4230,6 +4313,8 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                 changed = True
                 if ends == "going":          # nothing more is typed into a command that still runs
                     more, outcome = [], outcome + "; the command is still going on"
+            if quick is None and not outcome.startswith(("NOT", "error")) and (other := self._not_the_same(act, shown)):
+                more, outcome = [], outcome + other      # what comes next ("save", "done") was written before anybody knew that
             st["outcome"], st["t"] = outcome, round(time.time(), 3)
             st["screen_changed"] = changed
             changed_last = changed

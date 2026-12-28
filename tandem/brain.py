@@ -114,6 +114,10 @@ def tidy(act: dict) -> dict:
         if k == "ids" and isinstance(v, list):        # ["4", "[5]"] means 4 and 5
             v = [int(m.group()) for x in v if (m := re.search(r"\d+", str(x)))]
         out[k] = v
+    if out.get("action") == "type" and isinstance(out.get("text"), str) and "<<" in out["text"]:       # python3 - <<'EOF' ... EOF: it runs only after the
+        text = out["text"].rstrip(" ")                                                                 # Return behind the last EOF, and the next command went into the same line
+        if (m := re.search(r"<<-?\s*(['\"]?)(\w+)\1", text)) and text.count("\n") > 1 and text.rsplit("\n", 1)[1].strip() == m[2]:
+            out["text"] = text + "\n"
     return out
 
 
@@ -240,7 +244,7 @@ save_as: path = full path of the new file. To save a file that has a name alread
 Actions on the spreadsheet in front (cells by name; never click cells or type into them by id):
 set_cells: cell = the top left cell, like B2; rows = list of rows, each a list of texts, e.g. [["Total", "=SUM(B2:B9)"]]. "" leaves a cell as it is. Every row starts in the column of "cell": for cells that stand somewhere else use another set_cells
 fill_cells: range like C2:C30, text = the formula or text for its first cell; cell names in a formula move along in the others (C3 gets the next row). The quickest way for a whole column
-select_cells: range like A1:C1, A:A or 3:3; several at once: \"D3; D6:E6; 9:9\". Then use a key or a menu on the selection (Delete empties it)
+select_cells: range like A1:C1, A:A or 3:3; several at once: \"D3; D6:E6; 9:9\". Then use a key or a menu on the selection (Delete empties it; ctrl+minus takes whole rows or columns out, so all rows to delete go into one select_cells; if a box asks, entire rows are chosen already: press OK)
 Changing text in many cells (trim, case, parts of it): use a formula with fill_cells (=PROPER(TRIM(B2))) rather than retyping, which changes letters by mistake. Freezing: the cell you select before "Freeze Rows and Columns" is the first one that scrolls, so to keep rows 1 to 3 and column A in view select B4
 
 Actions on a document or presentation in front (LibreOffice; also any text on the screen):

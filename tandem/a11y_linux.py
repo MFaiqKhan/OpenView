@@ -86,18 +86,35 @@ def _between(t, a: int, b: int) -> str:
 BLOCKS = ("section", "paragraph", "heading", "list item", "block quote", "list")
 
 
+def _embedded(acc, text: str) -> list:
+    """The things that stand behind the marks in this text, in order. Chrome lists plain words as parts of a block as well ("static"),
+    but there is no mark for them: they are in the text itself."""
+    marks, n = text.count("\ufffc"), acc.get_child_count()
+    kids = [acc.get_child_at_index(i) for i in range(min(n, 400))]
+    if n == marks:
+        return kids
+
+    def plain(c) -> bool:
+        if c is None or c.get_role_name() != "static":
+            return False
+        t = c.get_text_iface()
+        words = _between(t, 0, min(t.get_character_count(), 4000)) if t is not None else c.get_name() or ""
+        return "\ufffc" not in words and words.strip() in text       # an emphasized word is "static", too, but only its mark is in the text
+    return [c for c in kids if not plain(c)]
+
+
 def _flat(acc, text: str, depth: int = 0) -> str:
     """The text of a rich text box, with each embedded object (a line, a link, a mention) put in its place."""
-    out, k = [], 0
+    out = []
+    try:
+        there = iter(_embedded(acc, text))
+    except Exception:
+        there = iter(())
     for ch in text:
         if ch != "\ufffc":
             out.append(ch)
             continue
-        try:
-            c = acc.get_child_at_index(k)
-        except Exception:
-            c = None
-        k += 1
+        c = next(there, None)
         if c is None:
             continue
         try:
@@ -126,7 +143,45 @@ def editing_host(acc) -> bool:
         return False
 
 
+def date_parts(acc) -> list:
+    """The parts of a date or time field on a web page (datefield.Part), in the order they stand there; [] if it is something else.
+    Chrome tells them as number fields without a text; what they show is in an attribute, and "0" means empty."""
+    from . import datefield
+    out, others = [], []
+
+    def look(a, depth):
+        for i in range(min(a.get_child_count(), 20)):
+            c = a.get_child_at_index(i)
+            if c is None:
+                continue
+            role = c.get_role_name()
+            if role == "spin button":
+                real = bulk.own(c)
+                v, text = Atspi.Accessible.get_value_iface(real), (real.get_attributes() or {}).get("valuetext")
+                if v is None:
+                    raise LookupError
+                low, high, now = Atspi.Value.get_minimum_value(real), Atspi.Value.get_maximum_value(real), Atspi.Value.get_current_value(real)
+                text = "" if text in ("0", "") else text if text is not None else "" if now < low or now == 0 else f"{now:.0f}"
+                out.append(datefield.Part(text, low, high, focused=real.get_state_set().contains(S.FOCUSED)))
+            elif "button" in role:
+                others.append(c)
+            elif depth < 5:
+                look(c, depth + 1)
+    try:
+        look(acc, 0)
+        what = (bulk.own(acc).get_attributes() or {}).get("text-input-type", "")
+    except Exception:
+        return []
+    if not datefield.name_parts(out, what):
+        return []
+    out[0].buttons = others
+    return out
+
+
 def _value(acc, role: str) -> str | None:
+    if role == "date editor":
+        from . import datefield
+        return datefield.value(date_parts(acc))
     if role == "combo box":
         try:
             sel = acc.get_selection_iface()
@@ -524,8 +579,8 @@ def words(el: Element, limit: int = 120) -> tuple[list, list]:
     def leaves(acc) -> list:
         left[0] -= 1
         if acc.get_role_name() == "static":
-            if not (acc.get_name() or "").strip() or not acc.get_state_set().contains(showing):
-                return []
+            if not re.search(r"\w", acc.get_name() or "") or not acc.get_state_set().contains(showing):
+                return []           # nothing, or only a sign: the "/" between the parts of a date is too small to be told apart in the picture
             e = acc.get_extents(Atspi.CoordType.SCREEN)
             return [(e.x + el.off[0], e.y + el.off[1], e.width, e.height)]
         out = []
@@ -572,6 +627,36 @@ def _own_text(acc, limit: int = 500) -> str:
         return " ".join(s.replace("\ufffc", " ").split())[:limit]
     except Exception:
         return ""
+
+
+IN_LINE = {"link", "static", "mark", "superscript", "subscript", "content insertion", "content deletion", "text", "label", "math", "suggestion", "footnote", "code"}
+
+
+def _in_line(acc) -> bool:
+    """Is this a part of the line around it? <b lang="la"> is told as a section; that it stands in the line, the browser says as well."""
+    role = acc.get_role_name()
+    return role in IN_LINE or role == "section" and (acc.get_attributes() or {}).get("display") == "inline"
+
+
+def _running_text(acc, limit: int = 500, depth: int = 0) -> str:
+    """The words of a block as one reads them, with those of its links and marked words in their places. Without them a model read
+    "The ( ; ) is a native to ." and made up the rest. Blocks, buttons and pictures in it are left out: they are listed by themselves."""
+    try:
+        t = acc.get_text_iface()
+        n = min(t.get_character_count(), 4 * limit) if t is not None else 0
+        s = _between(t, 0, n) if n > 0 else (acc.get_name() or "") if depth else ""
+        out, there = [], iter(_embedded(acc, s) if "\ufffc" in s else ())
+        for ch in s:
+            if ch != "\ufffc":
+                out.append(ch)
+                continue
+            c = next(there, None)
+            inside = c is not None and depth < 5 and _in_line(c)
+            out.append(_running_text(c, limit, depth + 1) if inside else " ")
+        s = "".join(out)
+        return s if depth else " ".join(s.split())[:limit]
+    except Exception:
+        return _own_text(acc, limit)
 
 
 def _beside(acc) -> str:
@@ -889,6 +974,8 @@ def snapshot(screen: tuple[int, int] = (1280, 800), max_elems: int = 400,
                 name = _beside(acc)      # a box on a web page without a <label>: the words written next to it
         elif not name and role in TEXT_BLOCKS:
             own = _own_text(acc)
+            if ctx["page"] and own:         # without words of its own, its parts (a label, a link) are listed by themselves
+                own = _running_text(acc)
             b = visible_box(acc) if len(own) > 1 else None
             if b:
                 add(acc, "paragraph" if role in ("section", "article", "landmark", "unknown") else role, own, b, app, pid, [], None)
@@ -901,6 +988,15 @@ def snapshot(screen: tuple[int, int] = (1280, 800), max_elems: int = 400,
                 out[-1].states.add("rich text")
                 return
         box = visible_box(acc)
+        if role == "date editor" and ctx["page"] and box and (dates := date_parts(acc)):
+            from . import datefield
+            before = len(out)
+            add(acc, role, name, box, app, pid, [], datefield.value(dates))
+            if len(out) > before:
+                out[-1].place = f"type it like {datefield.shape(dates)}"
+            for b in dates[0].buttons:
+                walk(b, app, pid, depth + 1, role, acc)
+            return
         if role == "filler" and box and not ctx["page"] and (drop := folded(acc)):
             add(drop[0], "combo box", drop[1], box, app, pid, [], None)
             out[-1].states = (out[-1].states & {"disabled", "showing", "visible", "focused"}) | {"drawn"}      # what is chosen is only in the picture

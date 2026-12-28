@@ -87,7 +87,7 @@ def main() -> dict:
     ag = Agent(backend, brain, home=home, launcher=DesktopLauncher(True, OUT.with_suffix(".apps.log")), options=o,
                rewind=Rewind("osworld", places), on_confirm=confirm, allowed_roots=roots)
     # OSWorld's own agents are told the password of the test computer; without it sudo tasks cannot be done
-    sudo = "\nMy computer's password is 'password', feel free to use it when you need sudo rights."
+    sudo = "" if JOB.get("everyday") else "\nMy computer's password is 'password', feel free to use it when you need sudo rights."
     t0, runs, goal = time.time(), [], JOB["instruction"] + sudo
     threading.Timer(JOB["seconds"], ag.stop_event.set).start()
     if JOB.get("idle"):

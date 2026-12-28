@@ -51,6 +51,13 @@ class ClaimsTest(unittest.TestCase):
         self.assertEqual(got["b.png"], "is empty")
         self.assertIn("~/Documents/b.png is empty", proof.against("Saved as ~/Documents/b.png", str(h)))
 
+    def test_a_name_with_spaces_without_quotes(self):
+        h = home(a_txt=b"x")
+        (h / "Documents/note for Ann.docx").write_bytes(b"plain text")
+        (h / "Documents/note for").write_bytes(b"x")
+        self.assertIn("~/Documents/note for Ann.docx cannot be opened", proof.against("Saved the note (about 12 May) as ~/Documents/note for Ann.docx.", str(h)))
+        self.assertEqual(proof.against("Saved the note as ~/Documents/note.", str(h)), "")
+
     def test_only_files_written_in_the_task_are_named(self):
         h = home(old_txt=b"x", new_txt=b"y")
         now = time.time()

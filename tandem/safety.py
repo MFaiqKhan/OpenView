@@ -99,6 +99,21 @@ RESTORE_WORDS = re.compile(r"\b(restore|recover|undelete|bring\b.{0,40}\bback|ge
 REPLACE_WORDS = re.compile(r"\b(replace|overwrit\w+|instead of|newer|swap|(is|are) the (good|right) ones?|keep the (new|edited|other)\w*)\b", re.I)
 
 
+_TERMS = r"(?:rules?|terms|conditions|policy|policies|agreement|licen[cs]e|regulations?|waiver)"
+_FINE = r"(?:fine|ok|okay|good|alright|all right|accepted|no problem)"
+_YES_TO = re.compile(rf"\b(?:yes to|(?:ok|okay|fine|happy) with|say yes to|tick|check)\b[^.;!?]{{0,30}}\b({_TERMS})\b|\b({_TERMS})\s+(?:is|are)\s+(?!not\b)(?:[a-z]+\s+)?{_FINE}\b", re.I)
+
+
+def terms_accepted(name: str, goal: str) -> bool:
+    """Has the user said yes to this very box in other words than "accept"? "The rules are fine" for "I accept the course rules"."""
+    said = set()
+    for m in _YES_TO.finditer(goal):
+        before = goal[max(0, m.start() - 90):m.start()].lower()
+        if not _NEGATED.search(before) and not re.search(r"\b(not|if|whether|once|when|unless)\b[^,.;!?]*$", before):      # "not ok with the rules", "if the rules are fine"
+            said |= {w.lower().rstrip("s") for w in m.groups() if w}
+    return any(w.lower().rstrip("s") in said for w in re.findall(rf"\b{_TERMS}\b", name, re.I))
+
+
 REQUIRED = re.compile(r"\((required|mandatory|verplicht|obligatoire?|erforderlich|pflicht\w*)\)|\*\s*$|\b(required|mandatory)\b", re.I)
 
 
@@ -1630,7 +1645,7 @@ class Gate:
                     not re.search(r"\b(accept|agree)\b", self.ledger.text, re.I):
                 return Decision(CONFIRM, f"'{name}' agrees to terms in your name", "consent",
                                 not_asked=not goal_implies("purchase" if BUY_NAMES.search(name) else "send", self.ledger.text))
-            if role == "check box" and AGREE_BOX.search(name) and "checked" not in target.states and not required_box(target) and \
+            if role == "check box" and AGREE_BOX.search(name) and "checked" not in target.states and not required_box(target) and not terms_accepted(name, self.ledger.text) and \
                     not re.search(r"\b(accept|agree|terms)\b", self.ledger.text, re.I) and not goal_implies("send", self.ledger.text) and not goal_implies("purchase", self.ledger.text):
                 return Decision(CONFIRM, f"'{name}' agrees to terms in your name", "consent", not_asked=True)
             if role in ("push button", "button"):
@@ -1783,6 +1798,8 @@ def goal_implies(category: str, goal: str) -> bool:
         return False       # "write the reply, but let me send it"
     if category in ("send", "purchase") and _wanted(MONEY_MOVE, g):
         return True        # "move that amount into my Everyday account" asks for the bank's Transfer button
+    if category in ("send", "egress") and _wanted(SIGN_SOMEBODY_UP, g):
+        return True        # "sign my daughter up for chess"
     if category in ("send", "purchase"):
         last = [w for w in _LAST_STEP if re.search(r"\b" + w + r"\w*\b", g)]
         if any(not _wanted(r"\b" + w + r"\w*\b", g) for w in last) and not any(_wanted(r"\b" + w + r"\w*\b", g, True) for w in last):
@@ -1792,6 +1809,7 @@ def goal_implies(category: str, goal: str) -> bool:
 
 
 _SORTED = re.compile(ORDERLY.pattern[:-1] + r"order\w*", re.I)        # "in alphabetical order" orders nothing
+SIGN_SOMEBODY_UP = r"\bsign(?:ing)? (?!in\b|out\b|the\b)(?:[^\W\d][\w.'-]* ){1,4}up\b(?! to date)"
 # the words for the step that cannot be taken back
 _LAST_STEP = ("send", "submit", "post", "publish", "order", "book", "register", "sign up", "buy", "pay", "purchas")
 _LAST = r"(send|submit|post|publish|pay|buy|order|book|place)"

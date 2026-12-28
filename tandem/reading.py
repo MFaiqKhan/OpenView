@@ -283,9 +283,11 @@ def _xlsx_sheets(path: str, formulas: bool = False, most: int = ROWS) -> list[tu
             part = target.lstrip("/") if target.startswith("/") else "xl/" + target
             if part not in names or "worksheets/" not in part:
                 continue
-            rows, r = {}, 0
+            rows, r, end = {}, 0, 0
             for row in _rows(z, part):
                 r = int(row.get("r") or r + 1)
+                if any(row.find(f".//{S}{x}") is not None for x in ("v", "f", "is")):
+                    end = r         # LibreOffice writes one more, empty row at the very end of the sheet: "1,048,568 more rows" of nothing
                 if len(rows) >= most:
                     continue
                 here, c = {}, -1
@@ -296,7 +298,7 @@ def _xlsx_sheets(path: str, formulas: bool = False, most: int = ROWS) -> list[tu
                     if f is not None and f.text and not here[c].startswith("="):
                         here[c] += f" (={f.text})"
                 rows[r] = here
-            out.append((sheet.get("name") or "?", rows, r, " (hidden)" if sheet.get("state") in ("hidden", "veryHidden") else ""))
+            out.append((sheet.get("name") or "?", rows, end, " (hidden)" if sheet.get("state") in ("hidden", "veryHidden") else ""))
     return out
 
 

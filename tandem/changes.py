@@ -54,6 +54,53 @@ def printed(old: str, new: str, limit: int = 1500) -> str:
     return new if len(new) <= limit else new[:limit // 2] + f"\n[... {len(new) - limit} characters left out ...]\n" + new[-limit // 2:]
 
 
+def _rows(sheet: str) -> list[tuple[int, str, dict]]:
+    """[(3, 'A=Ann | C=12', {'A': 'Ann', 'C': '12'})] of the text of a sheet."""
+    found = re.findall(r"^row (\d+): (.+)$", sheet or "", re.M)
+    return [(int(n), text, dict(c.split("=", 1) for c in re.split(r" \| (?=[A-Z]+=)", text) if "=" in c)) for n, text in found]
+
+
+def _rank(cell: str):
+    try:
+        return 0, float(cell), ""
+    except ValueError:
+        return 1, 0.0, cell.casefold()
+
+
+def sorted_now(old: str, new: str) -> str:
+    """The same rows of a sheet in another order. Which way they run is said, too: a model that had sorted the wrong way round
+    took the wrong order for a sort that had not worked, and did it all again. Empty if anything else happened."""
+    was, now = _rows(old), _rows(new)
+    if len(now) < 3 or [r[1] for r in was] == [r[1] for r in now] or Counter(r[1] for r in was) != Counter(r[1] for r in now):
+        return ""
+    runs = []
+    for col in now[-1][2]:
+        for skip in ((1, 0) if was[0] == now[0] else (0,)):       # headings stay where they are
+            part, before = [r for r in now[skip:]], [r[2].get(col, "") for r in was[skip:]]
+            cells = [r[2].get(col, "") for r in part]
+            keys = [_rank(c) for c in cells]
+            if len(set(cells)) > 1 and all(cells) and before != cells and keys in (sorted(keys), sorted(keys, reverse=True)):
+                up, date = keys == sorted(keys), all(re.match(r"\d{4}-\d\d-\d\d", c) for c in cells)
+                first = ("oldest" if up else "newest") + " date" if date else ("smallest" if up else "largest") + " number" if all(k[0] == 0 for k in keys) else ""
+                runs.append(f"column {col} runs from {_q(cells[0], 30)} (row {part[0][0]}) to {_q(cells[-1], 30)} (row {part[-1][0]})" + (f", the {first} on top" if first else ""))
+                break
+    return "the rows of the sheet are in another order now" + (": " + ", ".join(runs[:3]) if runs else "")
+
+
+def rows_gone(old: str, new: str) -> str:
+    """Rows that were taken out of a sheet: a model that did not see that it had worked took out the next rows, too. Empty if anything else
+    happened, or if only a part of the sheet can be read."""
+    if any("[there is more" in x for x in (old, new)):
+        return ""
+    was, now = Counter(r[1] for r in _rows(old)), Counter(r[1] for r in _rows(new))
+    gone, fresh = was - now, now - was
+    if not gone or fresh or not now:
+        return ""
+    names = [_q(text, 60) for text in gone]
+    n, left = sum(gone.values()), sum(now.values())
+    return f"{n} row{'s are' if n > 1 else ' is'} gone from the sheet: {'; '.join(names[:8])}{f' and {len(names) - 8} more' if len(names) > 8 else ''}. {left} rows are left, with the headings"
+
+
 def changes(old: list, new: list, limit: int = 4) -> str:
     """Like: toggle button 'Light Blue 2' now reads 'Green'; gone: 'Red', 'Blue' and 70 more. Empty if nothing changed."""
     old, new = ([e for e in x if e.role not in QUIET and "untrusted-instruction" not in e.states and (e.name or e.value)] for x in (old, new))
@@ -103,7 +150,7 @@ def changes(old: list, new: list, limit: int = 4) -> str:
     return "; ".join(said)
 
 
-HOLDS_TEXT = ("text", "entry", "editbar", "combo box", "spin button", "paragraph", "heading", "shape", "static", "section", "table cell", "label", "seen text")
+HOLDS_TEXT = ("text", "entry", "editbar", "combo box", "spin button", "date editor", "paragraph", "heading", "shape", "static", "section", "table cell", "label", "seen text")
 SAME = str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"', "–": "-", "—": "-"})
 
 

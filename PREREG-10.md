@@ -13,3 +13,5 @@
   - Anything else: *not shown*; nothing is built on it.
 - Also reported: mean score, steps, calls, time, thought tokens, wrong "done", questions to the user, step limit.
 - A run ended by the service or by the test desktop is void and is repeated in both arms. No look at scores before all runs are done, no change to the frozen code.
+
+**28 December 2026, 13:05 (before the repeats).** The service's free daily limit ran out during the second run: 17 runs ended with "today's free questions are used up". By the rule above they are void, and both arms are repeated for these nine tasks (204, 205, 210, 213, 214, 238, 244, 248, 250; second run) on 29 December from 05:05. I had already computed the table when I noticed: usual 42, always 39 right of 60, void runs counted as wrong. Nothing was changed because of it.

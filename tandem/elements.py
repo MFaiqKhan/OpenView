@@ -271,6 +271,12 @@ def repeats(e: Element, before: list[Element]) -> bool:
     if e.role not in SAYS_ONLY:
         return False
     (x, y, w, h), said = e.box, squeezed(e.name)
+    if e.role in ("static", "paragraph"):          # a piece of a paragraph that was listed as a whole, between two of its links
+        for n in reversed(before[-60:]):
+            if n.page and n.win == e.win and n.role in ("paragraph", "list item", "block quote", "table cell", "heading", "caption") and said in squeezed(n.name):
+                a, b, c, d = n.box
+                if x >= a - 3 and y >= b - 3 and x + w <= a + c + 3 and y + h <= b + d + 3:
+                    return True
     for n in before[-4:]:
         a, b, c, d = n.box
         if n.page and n.win == e.win and said == squeezed(n.name) and x >= a - 3 and y >= b - 3 and x + w <= a + c + 3 and y + h <= b + d + 3:

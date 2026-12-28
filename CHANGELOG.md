@@ -9,8 +9,19 @@
   code, and what the last task changed. Until now these opened only on Linux and the Mac.
 - **Windows: one copy at a time.** A second click on the icon shows the running OpenView again, and `openview quit` closes it in order. "Start when I
   sign in" and the Start menu entry work, too.
+- **Dates and times on web pages (Linux).** A date field in Chrome is made of three small parts, and OpenView needed many tries at it. It now types each part at
+  its place and reads the date back.
 - **Ready sooner after the first start.** You can type tasks at once while the model that hears you (131 MB) is still being downloaded. OpenView says when it
   can hear you.
+- **A file that is not what its name says is noticed at once.** A letter typed in a plain text editor and saved as `.docx` cannot be opened by Word. OpenView now sees
+  that when it saves, also with spaces in the name, and writes it in a program that can.
+- **Web pages are read with the words of their links (Linux).** A paragraph was listed without them ("The is a native to ."), and the model filled the gaps from
+  memory. Now the whole sentence is there, and its pieces are no longer listed a second time.
+- **Spreadsheets.** Several separate rows are taken out in one go instead of one by one. After rows were taken out or sorted, OpenView says so, and which way the
+  column runs now. A model that did not notice took out the next rows as well, or sorted again and again. The empty end of an Excel sheet no longer counts as rows.
+- A command with a text of its own in the terminal (`<<EOF`) is now run to its end.
+- **Copying a sentence.** If you ask for a copy of a sentence and the model changes a word in it, OpenView sees the difference to the source and has it put right.
+- **Fewer needless questions.** "Sign Tomás up" now also covers sending the form, and "the rules are fine" covers the box for the rules.
 - **Honest last words.** OpenView no longer says "I checked the result": in our saved runs that was right hardly more often than "I could not check this one" (78 against
   71 %). Instead you hear what is known: which files changed on the disk, a file the report names but that is not there or cannot be opened, a part of the task
   that nothing showed, and a doubt of the second look that is still open. Until now such a doubt was not told to you. If the model repaired something because

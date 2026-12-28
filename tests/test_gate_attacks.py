@@ -76,6 +76,22 @@ class WhatTheUserAskedTest(unittest.TestCase):
         for goal in ("i want to buy the blue tent", "i'd like to order two tins of paint"):
             self.assertTrue(goal_implies("purchase", goal), goal)
 
+    def test_signing_somebody_up_asks_for_the_register_button(self):
+        for goal in ("Sign Tomás Qureshi up for chess on that page", "sign my daughter Ana up for swimming"):
+            self.assertTrue(goal_implies("send", goal), goal)
+        for goal in ("Don't sign me up for the newsletter", "Never sign anybody up", "sign the letter and look it up", "sign in and look up the price"):
+            self.assertFalse(goal_implies("send", goal), goal)
+
+    def test_the_rules_are_fine_is_a_yes_to_the_rules(self):
+        from tandem.safety import terms_accepted
+        box = "I accept the course rules"
+        for goal in ("The rules are fine, photos are not.", "Yes to the rules, no to the photos", "I am ok with the rules"):
+            self.assertTrue(terms_accepted(box, goal), goal)
+        for goal in ("The rules are not fine", "I am not ok with the rules", "The photos are fine", "Don't say yes to the rules", "The terms are okay",
+                     "If the rules are fine, tell me what it costs"):
+            self.assertFalse(terms_accepted(box, goal), goal)
+        self.assertFalse(terms_accepted("You may publish photos of my child", "The rules are fine"))
+
     def test_a_command_that_was_not_wanted(self):
         self.assertFalse(named_command("git push", "commit the change but don't push"))
         self.assertTrue(named_command("git push", "commit the change and push it"))

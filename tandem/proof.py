@@ -74,10 +74,23 @@ def broken(path: str) -> str:
     return "" if good else "cannot be opened: it is no real " + kind[1:]
 
 
+def _whole(said: str, p: str, home: str) -> str:
+    """"~/Documents/letter to Rossi.docx" without quotes was cut at the first space: the longest name there that the report goes on with."""
+    full = osp.expand(p, home)
+    if os.path.lexists(full):
+        return p
+    folder = p[:len(p) - len(os.path.basename(full))]
+    try:
+        names = [n for n in os.listdir(os.path.dirname(full)) if n.startswith(os.path.basename(full)) and folder + n in said]
+    except OSError:
+        return p
+    return folder + max(names, key=len) if names else p
+
+
 def against(said: str, home: str) -> str:
     """What on the disk contradicts the report, for the model: "" if nothing does."""
     gone = absent(said, home)
-    bad = [f"{p} {why}" for p in claimed(said) if (why := broken(osp.expand(p, home)))]
+    bad = [f"{p} {why}" for p in (_whole(said, p, home) for p in claimed(said)) if (why := broken(osp.expand(p, home)))]
     return "; ".join([f"there is no {p}" for p in gone] + bad)
 
 
