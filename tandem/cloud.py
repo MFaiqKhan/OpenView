@@ -1009,17 +1009,23 @@ class Pointer:
     PART = {"type": "object", "properties": {"shows": {"type": "boolean"}, "x": {"type": "integer"}, "y": {"type": "integer"}}, "required": ["shows"]}
     ASK_PART = ("This is an enlarged part of a screenshot. What must be clicked here is: {what}\nshows: is that in this part? false if it is not. "
                 "If it shows: x and y of its middle, on a 0-1000 grid over this picture, 0,0 is the top left corner.")
+    STEP = "the one thing that this next step of a task is about to click right now, not what was done before it or comes later: {step!r}"
+    NAME = "\nname: what that thing is, in at most 8 words, as it looks: its own words if it has any, and its kind."
 
     def __init__(self, brain):
-        self.brain, self.seconds, self.looks = brain, 0.0, []
+        self.brain, self.seconds, self.looks, self.name, self.naming = brain, 0.0, [], "", False
 
     def once(self, img, what: str, part: bool = False) -> tuple[float, float] | None:
-        said, _ = self.brain._chat([{"role": "user", "images": [vision.jpeg_b64(img, *self.brain.picture)], "content": (self.ASK_PART if part else self.ASK).format(what=what)}],
-                                   self.PART if part else self.SCHEMA)
+        ask, schema = (self.ASK_PART if part else self.ASK).format(what=what), self.PART if part else self.SCHEMA
+        if self.naming:
+            ask, schema = ask + self.NAME, {**schema, "properties": {**schema["properties"], "name": {"type": "string"}}, "required": [*schema["required"], "name"]}
+        said, _ = self.brain._chat([{"role": "user", "images": [vision.jpeg_b64(img, *self.brain.picture)], "content": ask}], schema)
         d = json_or_none(said) or {}
         x, y = d.get("x"), d.get("y")
         if part and d.get("shows") is not True or not all(isinstance(v, (int, float)) and 0 <= v <= 1000 for v in (x, y)):
             return None
+        if self.naming:
+            self.name = " ".join(str(d.get("name") or "").split()[:12])[:80]       # what stands where this look points; the last look counts
         return x / 1000 * img.shape[1], y / 1000 * img.shape[0]
 
     def close(self, img, at, what: str, sure: bool = False) -> tuple[float, float] | None:
@@ -1034,9 +1040,13 @@ class Pointer:
         q = self.once(np.asarray(cut.resize((w * k, h * k), Image.LANCZOS) if k > 1 else cut), what, part=not sure)
         return q and (x + q[0] / k, y + q[1] / k)
 
-    def find(self, img, what: str, zoom: bool = True, start: tuple | None = None) -> tuple[float, float] | None:
+    def find(self, img, what: str, zoom: bool = True, start: tuple | None = None, step: str = "") -> tuple[float, float] | None:
         """The point in pixels of this picture (rows, columns, colors), or None if the looks do not agree on one. start: about where
-        it is, if that is known. Measured on OSWorld-G (bench/pointing.py): looks that agree are mostly right, others hardly ever."""
+        it is, if that is known. step: instead of what, if nobody said what the thing is, only the plan. Every look goes by the plan and says what
+        it points at (name), for the user and the safety check. Searching for the first look's name instead was no better: 26 of 60 right, 29 before. Measured on OSWorld-G (bench/pointing.py): looks that agree are mostly right, others hardly ever."""
+        self.name, self.naming = "", bool(step)
+        if step:
+            what = self.STEP.format(step=step)
         t0, p, H, W = time.time(), start or self.once(img, what), *img.shape[:2]
         self.looks = [p]
         if zoom and W * H > 200_000:
@@ -1046,7 +1056,7 @@ class Pointer:
                 if q is not None:
                     p = self._agreed(img, q, what, sure=math.dist(q, self.looks[0]) < W / 16)
         self.seconds = time.time() - t0
-        return p
+        return None if step and not self.name else p         # never a click on something nobody can name
 
     def _agreed(self, img, p, what: str, sure: bool = False) -> tuple[float, float] | None:
         W = img.shape[1]

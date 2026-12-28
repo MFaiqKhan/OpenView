@@ -6,6 +6,10 @@
   window) without asking the model in between. It does so only if exactly one control has that name, and every step is still checked as before. It also waits
   for a terminal command to end by itself. In a comparison of 128 runs on 32 tasks the model was asked 13.8 % less often; the effect differs a lot between
   tasks, and most of them save little (`PREREG-8.md`). `TANDEM_TURNS=off` switches it off.
+- **Clicking something by sight: a proper name.** If the model gave only a place, OpenView showed the model's whole thought as the name of the thing ("The first
+  line is done. Now I'll click ..."). Now the closer look says what stands there ("second line of the text box"); you see that name, and the safety check gets
+  it. If nobody can say what it is, OpenView does not click. It does not hit more often than before (34 against 36 of 60 test pictures).
+- For testing, off by default: more time to think, or another model you name, when a task is stuck (`TANDEM_HELPER`). It showed no gain (`PREREG-9.md`).
 - For testing, off by default: a short list of what is still open in the task, shown to the model (`TANDEM_STATE=on`). It showed no gain (`PREREG-6.md`).
 
 ## 0.3.4 (27 December 2026)

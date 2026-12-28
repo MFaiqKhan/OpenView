@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import functools
 import json
 import re
 import secrets
@@ -36,6 +37,8 @@ from .sheets import WHOLE, Sheets, parse_ref
 from .office import Documents
 from . import files as fileops
 from . import lines_typed, taskstate
+from .helper import Helper
+from .wire import Dropped
 from .brain import tidy
 from .safety import ALLOW, BLOCK, CONFIRM, TERMINALS, THEIR_LINE, Decision, Gate, Ledger, asks_to_change, covered_without_judge, local_address, file_work_only, goal_implies, means_move, scan_screen
 from .textedit import keeps_original
@@ -82,6 +85,7 @@ class Options:
     max_elements: int = 160
     task_state: bool = os.environ.get("TANDEM_STATE") == "on"   # where the task stands, at the end of what the model reads (taskstate.py). Off: no gain in a test with 32 tasks (PREREG-6.md)
     fewer_turns: bool = os.environ.get("TANDEM_TURNS") != "off"   # go on to a control that a step opens (ahead.py), and wait for a command without asking the model. 13.8 % fewer calls (PREREG-8.md)
+    helper: str = os.environ.get("TANDEM_HELPER", "")      # another model for the next steps when the usual one is stuck: "SERVICE:MODEL", or "think" (helper.py). Only what the user names
     review: bool | None = None     # a second look at the screen before "done" counts. None: only with a strong model
     judge: bool = True             # X3: isolated second opinion before a confirmation
     record_frames: bool = False
@@ -641,7 +645,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         if any(e.page for e in shown):
             tried = [re.sub(r"'[^']*'|\"[^\"]*\"", "'...'", h) for h in tried]
         try:
-            said, secs = self.brain.ask_text(
+            said, secs = (self.brain.ask_text if self._helper is None or self.teaching else functools.partial(self._helper.advise, self.brain))(
                 f"GOAL on the user's desktop: {self.ledger.text}\nPROGRAM in front: {self._front_title()[:80]!r}\nCONTROLS it shows now: {', '.join(names[:90]) or '(none named)'}\n"
                 f"TRIED ({'without success' if claim else 'it went in a circle'}):\n" + "\n".join(tried) +
                 (f'\n\nThe one who tried now says: "{claim[:300]}"\nIs that so? Sometimes the thing only stands on another page of the settings, under another name, in a hidden settings editor, '
@@ -815,18 +819,22 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         at = self._xy(act)
         for k in ("x", "y"):
             act.pop(k)
-        if not act.get("look"):
-            act["look"] = " ".join(str(act.get("thought") or "").split())[:200] or "click here"
-        return self._look_for(act, at)
+        if act.get("look"):
+            return self._look_for(act, at)
+        step = " ".join(str(act.get("thought") or "").split())[:300]        # a plan, not the name of a thing: whoever looks closer says what stands there
+        return self._look_for(act, at, step or "click here")
 
-    def _look_for(self, act: dict, around: tuple | None = None) -> str:
-        """The model describes a thing that has no number: find it in the picture and give it one. around: where the model says it is."""
+    def _look_for(self, act: dict, around: tuple | None = None, step: str = "") -> str:
+        """The model describes a thing that has no number: find it in the picture and give it one. around: where the model says it is.
+        step: it gave no description, only what it is about to do."""
         what = " ".join(str(act.get("look") or "").split())[:200]
         if self._front_hidden():
             return "NOT done: the window in front is private. Open an app or focus another window first"
         finder = self._finder()
         if finder is None:
             return "error: finding things by a description is not set up here. Use an id from ELEMENTS" + (", or x and y" if points(self.brain) else "")
+        if step and not isinstance(finder, cloud.Pointer):
+            return 'NOT clicked: you gave a place and not what is there. Say it in "look", in a few words'
         W, H = self.b.screen_size()
         frame, still, _ = self._model_frame(both=True)
         fh, fw = frame.shape[:2]
@@ -835,12 +843,16 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         cut = frame[max(0, int(y0 * fh / H)):int((y0 + h) * fh / H), max(0, int(x0 * fw / W)):int((x0 + w) * fw / W)]
         if around is not None and not (x0 <= around[0] < x0 + w and y0 <= around[1] < y0 + h):       # beside the front window, on a panel for example
             x0, y0, w, h, cut = 0, 0, W, H, frame
-        self.on_status("thinking", f"looking for {what}")
+        self.on_status("thinking", f"looking for {what or 'the right place'}")
         if around is not None and isinstance(finder, cloud.Pointer):
-            p = finder.find(cut, what, start=((around[0] - max(0, x0)) * fw / W, (around[1] - max(0, y0)) * fh / H))
+            p = finder.find(cut, what, start=((around[0] - max(0, x0)) * fw / W, (around[1] - max(0, y0)) * fh / H), **({"step": step} if step else {}))
+            if step and finder.name:
+                what = act["look"] = finder.name
         else:
             p = finder.find(cut, what)
-        self._rec.event("look_for", what=what, around=around, point=p, seconds=round(finder.seconds, 2))
+        self._rec.event("look_for", what=what, **({"step": step} if step else {}), around=around, point=p, seconds=round(finder.seconds, 2))
+        if p is None and not what:
+            return 'NOT clicked: it is not clear what you mean at that place. Say in "look" what the thing is, in a few words, or use an id from ELEMENTS, a menu or a key'
         if p is None:
             return (f"NOT clicked: {what!r} was not found for sure in the picture, also after looking closer. "
                     "Use an id from ELEMENTS, a menu or a key, or describe it differently" if isinstance(finder, cloud.Pointer) and len(finder.looks) > 1 else
@@ -2782,7 +2794,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                                       frame if any(k[0] == "sheet" for k in self._raw) else None, self._window_in(frame) if img is not None else None)
             if RECORD_TEXT:
                 self._rec.event("seen", text=obs)
-            self.brain.think = think_first(history)         # for each question anew: at the second one it is known that the step before did work after all
+            self.brain.think = think_first(history) or self._helps         # for each question anew: at the second one it is known that the step before did work after all
             try:
                 said = self._ask_model(obs, img, heard, again)
             finally:
@@ -2823,6 +2835,24 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         if history:
             history[-1] = last.replace(NO_CHANGE, "").replace(IN_VAIN, "") if changed else last
 
+    _helper: Helper | None = None
+    _helps = False               # is this step a hard moment, and the helper's?
+
+    def _ask_helper(self, obs: str, img):
+        """The step the helper would do; None if it is not its turn or it has no answer now: then the usual model decides, and takes its time."""
+        if not self._helps:
+            return None
+        h = self._helper
+        try:
+            said = h.decide(self.brain, obs, img)
+        except Dropped:
+            raise
+        except Exception as e:  # noqa: BLE001  the task goes on without it
+            self._rec.event("helper", why=h.why, error=str(e)[:200])
+            return None
+        self._rec.event("helper", why=h.why, by=h.brain.model if said else "think", seconds=round(said[1], 2) if said else None)
+        return said
+
     def _ask_model(self, obs: str, img, heard: int, again=None):
         """The model's answer; None as soon as it no longer counts, because the user said something else or stopped. The question is
         dropped then: its line is cut, and it does not wait, try again or go to another service. again: looks at the screen meanwhile;
@@ -2832,7 +2862,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         def ask():
             try:
                 with question:
-                    got["said"] = brain.decide(obs, img)
+                    got["said"] = self._ask_helper(obs, img) or brain.decide(obs, img)
             except Exception as e:  # noqa: BLE001
                 got["error"] = e
         t = threading.Thread(target=ask, daemon=True)
@@ -3281,6 +3311,11 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                 self.ledger.add(text)              # said in the first moment, while the task was set up. 22 December 2026: OpenView ended with an error
         if self.brain is not None:
             self.brain.by_name = self.o.fewer_turns
+        if self.o.helper and type(self.brain) is cloud.DeepSeek and (self._helper is None or self._helper.which != self.o.helper.strip()):   # with a model on this computer nothing leaves it
+            self._helper = Helper(self.o.helper, tell=lambda text: self.on_status("thinking", text))
+        if self._helper is not None:
+            self._helper.begin()
+        self._helps = False
         self.planned = []
         self.teaching = self.o.mode == "guide" or (bool(TEACH.search(goal)) and not self.o.nobody_there)
         self._shown = None
@@ -3515,7 +3550,8 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
             if first is not None and quick is None and not waiting:
                 waiting = [first]
             always = sp["image"] == "always" or self._video_sheet is not None      # HISTORY says that its scenes come as the next picture
-            want_img = not waiting and always or not changed_last or step == 1 and first is None or len(self._elements) < 4
+            self._helps = quick is None and not waiting and self._helper is not None and not self.teaching and not self._game_seen and self._helper.turn(history, step)
+            want_img = not waiting and always or not changed_last or step == 1 and first is None or len(self._elements) < 4 or self._helps
             if quick is None:
                 if waiting:
                     self._after = None       # nobody looks again before a step that was sent along: read until two readings agree
@@ -3647,7 +3683,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
             if not not_seen and act.get("look") and act.get("id") not in self._elements and a in ("click", "double_click", "right_click", "type"):
                 not_seen = self._look_for(act)
             if not_seen:
-                history.append(f"{a} {act['look']!r} -> {not_seen}")
+                history.append(f"{a} {act.get('look') or 'at a place'!r} -> {not_seen}")
                 st = {"step": step, "action": act, "decide_s": round(tdec, 3), "outcome": not_seen}
                 rec.event("step", **st)
                 steps.append(st)

@@ -2698,9 +2698,9 @@ class CloserLookTest(unittest.TestCase):
         a = Agent(b, br, home=tempfile.mkdtemp(dir=TMP), options=Options(speed="fast", **opts))
 
         class Finder(cloud.Pointer):
-            def find(self, img, what, zoom=True, start=None):
-                asked.append((what, start and tuple(round(v) for v in start), img.shape[:2]))
-                self.looks = [start, None]
+            def find(self, img, what, zoom=True, start=None, step=""):
+                asked.append((what or "STEP " + step, start and tuple(round(v) for v in start), img.shape[:2]))
+                self.looks, self.name = [start, None], "yellow triangle" if step and answers[0] else ""
                 return answers.pop(0)
         with mock.patch.object(a, "_finder", lambda: Finder(br) if a.o.grounding not in ("local", "verify") else None):
             a.run("make the drawing on this page ready for the class")
@@ -2708,18 +2708,48 @@ class CloserLookTest(unittest.TestCase):
 
     def test_a_place_is_looked_at_again_and_then_clicked(self):
         point = {"thought": "The yellow triangle is on the right", "action": "click", "x": 800, "y": 500}
-        for more, what in (({}, point["thought"]), ({"look": "the yellow triangle"}, "the yellow triangle")):
+        for more, what in (({}, "STEP " + point["thought"]), ({"look": "the yellow triangle"}, "the yellow triangle")):
             b, br, asked, (W, H) = self.go([{**point, **more}], [(W0 := 500, 210)])
             self.assertEqual(asked[0][:2], (what, (round(.8 * W), round(.5 * H))))
             clicks = [d for d in b.did if d[0] == "click"]
             self.assertEqual([tuple(clicks[0][1:3])], [(W0, 210)], br.seen[-1][-600:])
+            self.assertIn("yellow triangle'", br.seen[1])
+            self.assertNotIn("seen thing 'The yellow triangle is on the right'", br.seen[1])         # the plan is not the name of the thing
+
+    def test_a_plan_gets_a_name_from_the_picture(self):
+        plan, asked = "First line is struck through. Now I'll click into the second line", []
+        said = [{"shows": True, "x": 900, "y": 500, "name": "first line"}] + [{"shows": True, "x": 500, "y": 500, "name": "second line 'Usage of a campus space'"}] * 3
+
+        def chat(messages, schema):
+            asked.append((messages[0]["content"], "name" in schema["properties"]))
+            return json.dumps(said.pop(0)), 0.1
+        from types import SimpleNamespace as NS
+        img = np.zeros((800, 1200, 3), np.uint8)
+        p = cloud.Pointer(NS(_chat=chat, picture=(1280, 80)))
+        self.assertIsNotNone(p.find(img, "", start=(700, 400), step=plan))
+        self.assertEqual(p.name, "second line 'Usage of a campus space'")         # what the last look points at, not the first
+        for text, wants in asked:              # a wrong first name must not lead the next looks astray
+            self.assertIn("right now, not what was done before", text)
+            self.assertNotIn("first line'", text)
+            self.assertTrue(wants)
+        said[:] = [{"shows": True, "x": 500, "y": 500}] * 4       # nobody can say what it is: no click
+        self.assertIsNone(p.find(img, "", start=(600, 400), step=plan))
+        said[:] = [{"shows": True, "x": 500, "y": 500}] * 4       # a plain description afterwards: nothing is left over
+        self.assertIsNotNone(p.find(img, "the red box", start=(600, 400)))
+        self.assertIn("the red box", asked[-1][0])
+        self.assertFalse(asked[-1][1])
+
+    def test_without_a_name_the_model_is_asked_for_one(self):
+        b, br, *_ = self.go([{"thought": "Save it now", "action": "click", "x": 800, "y": 500}], [None])
+        self.assertEqual([d for d in b.did if d[0] == "click"], [])
+        self.assertIn("Say in \"look\" what the thing is", br.seen[1])
 
     def test_what_is_listed_at_that_place_is_clicked_by_its_number(self):
         b, br, *_ = self.go([{"action": "double_click", "x": 800, "y": 500}], [(505, 208)], [el(2, "push button", "Triangle", box=(480, 200, 60, 20))])
         self.assertIn("double_click push button 'Triangle'", br.seen[1])
 
     def test_no_click_if_the_looks_do_not_agree_or_nothing_may_look(self):
-        for answers, opts, why in (([None], {}, "was not found for sure in the picture"), ([], {"grounding": "local"}, "cannot aim by eye")):
+        for answers, opts, why in (([None], {}, "it is not clear what you mean"), ([], {"grounding": "local"}, "cannot aim by eye")):
             b, br, *_ = self.go([{"action": "click", "look": "", "x": 800, "y": 500}] if not opts else [{"action": "click", "x": 800, "y": 500}], answers, **opts)
             self.assertEqual([d for d in b.did if d[0] == "click"], [])
             self.assertIn(why, br.seen[1])

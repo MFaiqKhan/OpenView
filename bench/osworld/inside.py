@@ -60,6 +60,9 @@ def main() -> dict:
             with urllib.request.urlopen(urllib.request.Request("http://127.0.0.1:8899/ocr", body), timeout=60) as r:
                 return [(t, tuple(b), s) for t, b, s in json.load(r)]
     ocr.Ocr, ocr.ready = Outside, lambda: True
+    from tandem import helper
+    helper.make = lambda which: helper.at({"name": which.partition(":")[0], "url": "http://127.0.0.1:8899/helper/v1", "model": which.partition(":")[2],
+                                           "pictures": JOB.get("pictures", False), "provider": which.partition(":")[0], "key": "kept-outside"})
     from tandem.agent import Agent, Options
     from tandem.backends.x11desktop import X11Desktop
     from tandem.launcher import DesktopLauncher
@@ -76,7 +79,7 @@ def main() -> dict:
         ag_.scan_screen = lambda els: safety.ScreenFlags()
     backend = X11Desktop(frame_width=JOB.get("frame_width", 1280)).start()
     brain = cloud.make_brain(JOB["model"])
-    o = Options(max_steps=JOB["max_steps"], hard_steps=JOB["max_steps"], record_frames=JOB.get("frames", False), nobody_there=True, task_state=JOB.get("state") is True, fewer_turns=JOB.get("turns") is not False)
+    o = Options(max_steps=JOB["max_steps"], hard_steps=JOB["max_steps"], record_frames=JOB.get("frames", False), nobody_there=True, task_state=JOB.get("state") is True, fewer_turns=JOB.get("turns") is not False, helper=JOB.get("helper") or "")
     roots = [home]
     places = [p for p in (f"{home}/{d}" for d in ("Documents", "Downloads", "Desktop", "Pictures")) if os.path.isdir(p)]
     ag = Agent(backend, brain, home=home, launcher=DesktopLauncher(True, OUT.with_suffix(".apps.log")), options=o,

@@ -132,7 +132,7 @@ def one(t: dict, a, relay_dir: Path, copy: Path, out: Path) -> dict:
                "pictures": os.environ.get("TANDEM_API_PICTURES") == "1",
                "seconds": a.seconds, "idle": a.idle, "net": bool(t.get("net")), "frames": a.frames,
                "state": {"on": True, "off": False}.get(os.environ.get("TANDEM_STATE", "")),
-               "turns": os.environ.get("TANDEM_TURNS") != "off"}
+               "turns": os.environ.get("TANDEM_TURNS") != "off", "helper": os.environ.get("TANDEM_HELPER", "")}
         (work / "job.json").write_text(json.dumps(job))
         env = {"HOME": "/home/user", "USER": "user", "DISPLAY": ":0", "XDG_RUNTIME_DIR": "/run/user/1000", "LANG": "en_US.UTF-8",
                "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus", "PYTHONPATH": "/tandem", "TANDEM_DATA": "/out/data", "XDG_SESSION_TYPE": "x11",

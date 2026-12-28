@@ -39,24 +39,32 @@ class Relay:
                 self.url, self.key = e["url"] + "/chat/completions", e["key_file"].read_text().strip()
                 self.model = os.environ.get("TANDEM_API_MODEL") or e["model"]
 
+        self.helper = None      # a second model at the hard moments (tandem/helper.py)
+        which = os.environ.get("TANDEM_HELPER", "").strip()
+        if which and which != "think":
+            name, _, model = which.partition(":")
+            e = next(e for e in cloud.extra_services() if e["name"] == name)
+            self.helper = e["url"] + "/chat/completions", e["key_file"].read_text().strip(), model or e["model"]
+
     def note(self, **kw):
         with open(self.log, "a") as f:
             f.write(json.dumps({"t": round(time.time(), 2), **kw}) + "\n")
 
-    def cloud(self, body: bytes) -> tuple[int, bytes]:
+    def cloud(self, body: bytes, helper: bool = False) -> tuple[int, bytes]:
+        url, key, model = self.helper if helper else (self.url, self.key, self.model)
         d = json.loads(body)
-        d["model"] = self.model
-        req = urllib.request.Request(self.url, json.dumps(d).encode(), {"Content-Type": "application/json", "Authorization": "Bearer " + (self.key or ""),
+        d["model"] = model
+        req = urllib.request.Request(url, json.dumps(d).encode(), {"Content-Type": "application/json", "Authorization": "Bearer " + (key or ""),
                                                                         "User-Agent": "api-client/1.0"})
         t = time.time()
         try:
             with urllib.request.urlopen(req, timeout=170) as r:
                 said = r.read()
-                self.note(cloud=round(time.time() - t, 2))
+                self.note(cloud=round(time.time() - t, 2), **{"helper": True} if helper else {})
                 return 200, said
         except urllib.error.HTTPError as e:
             said = e.read(2000)
-            self.note(cloud=round(time.time() - t, 2), error=e.code, said=said[:200].decode("utf-8", "replace"))
+            self.note(cloud=round(time.time() - t, 2), **{"helper": True} if helper else {}, error=e.code, said=said[:200].decode("utf-8", "replace"))
             return e.code, said
         except (OSError, ValueError) as e:
             self.note(cloud=round(time.time() - t, 2), error=repr(e))
@@ -103,6 +111,8 @@ class Relay:
                 body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
                 if self.path == "/v1/chat/completions":
                     return self._send(*relay.cloud(body))
+                if self.path == "/helper/v1/chat/completions" and relay.helper:
+                    return self._send(*relay.cloud(body, True))
                 if self.path == "/ocr":
                     return self._send(200, relay.ocr(body))
                 if self.path != "/api/chat":
