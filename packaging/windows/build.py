@@ -53,7 +53,7 @@ def main():
     py = python()
     site = py / "Lib/site-packages"
     run("uv", "pip", "install", "-q", "--target", site, "--python-platform", "x86_64-pc-windows-msvc", "--python-version", PY, "--only-binary", ":all:",
-        "--no-binary", "tandem-desktop", f"{ROOT}[voice,phone,claude,live]")
+        "--no-binary", "tandem-desktop", ".[voice,phone,claude,live]", cwd=ROOT)       # a full Windows path before the [ could be misread
     for name in NOT_NEEDED:
         p = py / name
         shutil.rmtree(p) if p.is_dir() else p.unlink(missing_ok=True)
@@ -67,8 +67,8 @@ def main():
     print(f"{TOP}: {size / 1e6:.0f} MB", flush=True)
     if "--folder-only" in sys.argv:
         return
-    iscc = shutil.which("iscc") or next((str(p) for d in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA") if os.environ.get(d)
-                                         for p in Path(os.environ[d]).glob("**/Inno Setup 6/ISCC.exe")), None)
+    places = [Path(os.environ[d]) / sub for d, sub in (("ProgramFiles(x86)", ""), ("ProgramFiles", ""), ("LOCALAPPDATA", "Programs")) if os.environ.get(d)]
+    iscc = shutil.which("iscc") or next((p for d in places if (p := d / "Inno Setup 6/ISCC.exe").exists()), None)
     if not iscc:
         sys.exit("Inno Setup 6 (iscc) is missing: choco install innosetup, or https://jrsoftware.org/isdl.php")
     run(iscc, "/Q", f"/DVersion={VERSION}", f"/DFrom={TOP}", f"/O{ROOT / 'dist'}", ROOT / "packaging/windows/openview.iss")
@@ -76,4 +76,10 @@ def main():
     print(f"{out}: {out.stat().st_size / 1e6:.0f} MB")
 
 
-main()
+if __name__ == "__main__":           # Windows starts the helpers of compileall by loading this file again
+    try:
+        main()
+    except (Exception, SystemExit) as e:
+        if os.environ.get("GITHUB_ACTIONS") and str(e) not in ("", "0", "None"):
+            print(f"::error title=build::{type(e).__name__}: {str(e)[-600:]}", flush=True)
+        raise
