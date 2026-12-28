@@ -36,7 +36,7 @@ from .elements import above, ends_of, fit, mark_split, name_by_label, open_list,
 from .sheets import WHOLE, Sheets, parse_ref
 from .office import Documents
 from . import files as fileops
-from . import lines_typed, taskstate
+from . import lines_typed, proof, taskstate
 from .helper import Helper
 from .wire import Dropped
 from .brain import tidy
@@ -1406,7 +1406,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
 
     def _second_look(self, goal: str, obs: str, act: dict, img: str | None = None) -> str:
         """What the screen says against "done" ("" = nothing). The model may answer that it is done all the same."""
-        self._seen_right, self._unproven = False, []
+        self._seen_right, self._unproven, self._look_ran = False, [], False
         if not self._looks_twice():
             return ""
         got, over = {}, threading.Event()
@@ -1417,6 +1417,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                 got["against"] = self.brain.review(obs, answer, img)[0]
                 got["unseen"] = list(getattr(self.brain, "unseen", ()))
                 self._rec.event("review_parts", parts=getattr(self.brain, "parts", []))
+                got["ran"] = True
                 got["right"] = not got["against"] and bool(getattr(self.brain, "saw_right", False))
             except Exception as e:  # noqa: BLE001  (a check that cannot run must not cost the work)
                 self._rec.event("review_error", error=repr(e))
@@ -1425,7 +1426,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         while not over.wait(0.02):
             if self.enough.is_set() or self.stop_event.is_set():      # the user goes on to something else: nobody waits for this answer
                 return ""
-        self._seen_right, self._unproven = got.get("right", False), got.get("unseen", [])
+        self._seen_right, self._unproven, self._look_ran = got.get("right", False), got.get("unseen", []), got.get("ran", False)
         return got.get("against", "")
 
     def _evidence(self, obs: str) -> str:
@@ -1450,6 +1451,8 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
     _typed_blind = ""           # typed without naming a field, in the step before
     _hung = False               # the program in front did not answer for half a minute: this one look goes without its elements
     _unproven: list = []        # parts of GOAL that nothing on the screen or in the files showed to the second look
+    _look_ran = False           # the second look gave an answer
+    _doubt = ""                 # what the last second look had against the result: the user hears it if the task ends with it
     _seen_right = False         # the second look found every part of GOAL done
 
     def _true_to_the_files(self, said: str) -> str:
@@ -3456,6 +3459,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         if self.o.dry_run:
             limit = min(limit, DRY_STEPS)        # the screen never changes in a dry run: a plan, not a task
             result["planned"] = self.planned
+        self._doubt, doubted, told_disk = "", None, False      # doubted: how many steps there were when the second look found something wrong
         retries, looked, shown_it = self.o.retries_after_failed_check, None, False      # looked: how much the user had said when the result was looked at a second time
         last_sig, same = None, 0
         changed_last = True
@@ -3759,6 +3763,12 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                     history.append(idle)
                     changed_last = True
                     continue
+                if not told_disk and step < self.o.max_steps and (wrong := proof.against(act["summary"], self.home)):
+                    told_disk = True           # once: then the user is told
+                    rec.event("report_against_disk", wrong=wrong)
+                    history.append(f"done -> NOT YET: your report does not fit the disk: {wrong}. Do what is missing, or correct the report, then reply done again")
+                    changed_last = True
+                    continue
                 if self.on_done_claim:
                     self.on_done_claim(act.get("summary", ""))
                 if act.get("impossible") is True:        # nothing was finished that could be checked
@@ -3767,12 +3777,16 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                 if not self.o.done_check:
                     result.update(status="done-claimed", summary=act.get("summary", ""))
                     break
+                once_more = doubted is not None and any((x.get("action") or {}).get("action") != "done" for x in steps[doubted:])
+                if once_more:                  # it worked on what the second look found: only another look can tell whether that helped (6 of 17 were right)
+                    looked = -1
                 if looked != len(self.extra_user_text) and len(steps) > 1 and step < self.o.max_steps:
                     looked = heard = len(self.extra_user_text)
                     if self._looks_twice():
                         self.on_claim(str(act.get("summary") or "").strip() or "Done")      # the user need not wait for the look at it
                     against = self._second_look(goal, obs, act, img)
                     rec.event("review", against=against)
+                    self._doubt = against or ("" if self._look_ran or once_more else self._doubt)      # a doubt from before the repair says nothing about what is there now
                     if self.stop_event.is_set():
                         # the work is finished, only the check was cut short: say what was done
                         result.update(status="done-unchecked", stopped_check=True,
@@ -3790,9 +3804,12 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                                        "then reply done again. If it cannot be shown, reply done again")
                         changed_last = True
                         continue
-                    if against or len(self.extra_user_text) != heard:
+                    if once_more and len(self.extra_user_text) == heard:
+                        doubted = None         # two looks are enough: what is still wrong is said to the user
+                    elif against or len(self.extra_user_text) != heard:
                         self.on_claim(None if against else "")
                         if against:
+                            doubted = len(steps)
                             history.append(f"done -> a second look at the screen doubts it: {against[:500]} That look is often wrong. Compare it with GOAL's own words "
                                        "and the screen: change something only if they show that the result really misses; if it does what GOAL says, reply done again")
                         changed_last = True
@@ -4297,6 +4314,11 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
             if fixed != result.get("summary"):
                 rec.event("summary_corrected", said=result.get("summary"), now=fixed)
                 result["summary"] = fixed
+        if not self.o.dry_run and (result.get("status") or "").startswith(("done", "step-limit", "stuck")):
+            with contextlib.suppress(OSError):
+                result["proof"] = proof.facts(result.get("summary") or "", result.get("changes") or [], self.home, t_start, self._doubt, self._unproven)
+                if proof.open_points(result["proof"]) and result["status"] == "done-checked":
+                    result["status"] = "done-unchecked"
         if self._note is not None:
             with contextlib.suppress(OSError):
                 self.vault.finish(self._note, result.get("status", ""), result.get("summary") or "")

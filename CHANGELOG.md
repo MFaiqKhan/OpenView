@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Honest last words.** OpenView no longer says "I checked the result": in our saved runs that was right hardly more often than "I could not check this one" (78 against
+  71 %). Instead you hear what is known: which files changed on the disk, a file the report names but that is not there or cannot be opened, a part of the task
+  that nothing showed, and a doubt of the second look that is still open. Until now such a doubt was not told to you. If the model repaired something because
+  of a doubt, OpenView looks once more. A report that does not fit the disk goes back to the model once, before you hear it.
+- **No adverts in OpenView's own advice.** A free model service puts adverts into plain text answers, and OpenView read one as advice for its next steps. Text marked
+  as sponsored is now taken out before OpenView sees it.
 - **The model is asked less often.** With a cloud model OpenView can now go on to a button or field that its own step opens (a menu entry, a field in a new
   window) without asking the model in between. It does so only if exactly one control has that name, and every step is still checked as before. It also waits
   for a terminal command to end by itself. In a comparison of 128 runs on 32 tasks the model was asked 13.8 % less often; the effect differs a lot between

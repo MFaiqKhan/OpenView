@@ -47,6 +47,8 @@ def main() -> dict:
     os.environ["TANDEM_OLLAMA"] = "http://127.0.0.1:8899"
     os.environ["TANDEM_API_KEY"] = "kept-outside"
     os.environ["TANDEM_RECORD_TEXT"] = "1"
+    if JOB.get("think"):
+        os.environ["TANDEM_THINK"] = JOB["think"]
     from tandem import cloud, eyes, ocr
     cloud.service = lambda: {"url": "http://127.0.0.1:8899/v1", "model": JOB["api_model"], "pictures": JOB.get("pictures", False)}
     import urllib.request

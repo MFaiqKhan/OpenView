@@ -19,7 +19,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import everyday, later, numbers, osp, quick, router
+from . import everyday, later, numbers, osp, proof, quick, router
 from . import whatchanged as W
 from .agent import DATA, Agent, Options, Recorder, describe_action, is_web_window
 from .brain import NO_MODEL
@@ -1557,12 +1557,11 @@ class Session:
             self.overlay.send(busy=False)
         st = r["status"]
         summary = (r.get("summary") or "").strip()
-        n = n_files([c["path"] for c in r.get("changes") or [] if not c["path"].endswith("/") or c["change"] != "modified"])
-        files = f" {n} file{'s' if n != 1 else ''} changed." if n else ""
+        facts = proof.last_words(r.get("proof") or {}, st.startswith("done"))
         if self._instead:
             st = r["status"] = "stopped"     # it may have come to its end in the same moment
-        text = {"done-checked": f"{summary or 'Done'}. I checked the result.{files}",
-                "done-unchecked": summary or "Done. I could not check this one.",
+        text = {"done-checked": summary or "Done.",
+                "done-unchecked": summary or "Done.",
                 "done-claimed": summary or "Done.",
                 "done-quick": summary or "Done.",
                 "done-timed": summary or "Done: the time is up.",
@@ -1587,6 +1586,8 @@ class Session:
                      else in_words(str(r.get("error") or st), getattr(self.brain, "local", not getattr(self.brain, "who", ""))))
         if text and text[-1] not in ".!?":
             text += "."
+        if facts and st in ("done-checked", "done-unchecked", "done-claimed", "step-limit", "stuck"):
+            text += " " + facts
         if self.skipped:
             text += " Left out, because your words did not ask for it: " + "; ".join(dict.fromkeys(self.skipped))[:300] + "."
         new = [t for t in r.get("orders_on_screen") or [] if t not in self._warned]
@@ -1609,7 +1610,7 @@ class Session:
         self._offer_undo(self.last_rewind if r.get("changes") or beside else None)
         self.rec.event("result", status=st, text=text, steps=r.get("steps"), seconds=r.get("seconds"),
                        changes=r.get("changes"))
-        self.show("done" if st.startswith("done") and "failed" not in st else "idle", text)
+        self.show("done" if st.startswith("done") and "failed" not in st and not proof.open_points(r.get("proof")) else "idle", text)
         if st == "done-quick" and not r.get("aloud"):     # the user sees it happen; a voice would only be in the way. A question gets its answer
             self.log(f"  OpenView: {text}")
             self.goes_on_until = time.time() + 4
@@ -1835,11 +1836,6 @@ def doubt(r: dict) -> str:
         return ""
     more = f", and {len(bad) - 1} more" if len(bad) > 1 else ""
     return f" ({describe([bad[0]['check']])}: {bad[0].get('why') or 'not so'}{more})"
-
-
-def n_files(paths: list[str]) -> int:             # for the sentence at the end of a task; undo counts exactly (whatchanged.count)
-    """A moved file shows up twice (gone here, new there): count it once."""
-    return len({p.rstrip("/").rsplit("/", 1)[-1] for p in paths})
 
 
 def spoken(act: dict, agent) -> str:

@@ -363,9 +363,9 @@ class EndTest(unittest.TestCase):
         self.assertEqual(brain.planned, 0)               # no check planned before the first step
 
     def test_a_look_that_finds_something_takes_the_answer_back(self):
-        a, brain, told, r = self.go([self.STEP, {"action": "done", "summary": "Page 3"}, self.STEP, {"action": "done", "summary": "Page 4"}], ["the page is still 3"])
-        self.assertEqual(told, ["Page 3", None])
-        self.assertEqual((r["status"], r["summary"]), ("done-unchecked", "Page 4"))
+        a, brain, told, r = self.go([self.STEP, {"action": "done", "summary": "Page 3"}, self.STEP, {"action": "done", "summary": "Page 4"}], ["the page is still 3", ""])
+        self.assertEqual(told, ["Page 3", None, "Page 4"])
+        self.assertEqual((r["status"], r["summary"], r["proof"]["doubt"]), ("done-checked", "Page 4", ""))      # it was looked at once more after the repair
         self.assertIn("the page is still 3", brain.seen[2])
 
 
@@ -407,10 +407,10 @@ class SessionTest(unittest.TestCase):
 
     def test_the_answer_is_spoken_once_and_only_the_news_after_it(self):
         s, said, isl = self.go([self.STEP, {"action": "done", "summary": "The next page is open"}], [""])
-        self.assertEqual(said, ["On it.", "The next page is open.", "I checked the result."])
+        self.assertEqual(said, ["On it.", "The next page is open."])
         states = [x["state"] for x in isl.sent if "state" in x]
         self.assertLess(states.index("checking"), states.index("done"))
-        self.assertEqual([x["say"] for x in isl.sent if "say" in x], ["The next page is open. I checked the result."])      # the phone and the log get it whole
+        self.assertEqual([x["say"] for x in isl.sent if "say" in x], ["The next page is open."])      # the phone and the log get it whole
 
     def test_an_answer_that_was_too_early_is_taken_back(self):
         s, said, isl = self.go([self.STEP, {"action": "done", "summary": "Page 3 is open"}, self.STEP, {"action": "done", "summary": "Page 4 is open"}], ["it is page 2"])

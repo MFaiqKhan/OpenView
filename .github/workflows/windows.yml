@@ -13,7 +13,7 @@ jobs:
     env:
       PYTHONIOENCODING: utf-8     # window titles have dashes and quotes the runner's console code page cannot print
       PYTHONUTF8: "1"
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

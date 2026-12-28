@@ -310,7 +310,10 @@ class LastWordsTest(unittest.TestCase):
         self.assertEqual(brain.looks, 2)
         brain = Strong([write(), DONE, {"action": "scroll", "dy": 3}, DONE], against=["the list may be longer"])
         work("Write a file new.txt in my Documents with the word milk", brain)
-        self.assertEqual(brain.looks, 1)                 # without new words one look is enough, as before
+        self.assertEqual(brain.looks, 2)                 # it went on because of the doubt: whether that helped, only another look can tell (6 of 17 saved runs were right)
+        brain = Strong([write(), DONE, DONE], against=["the list may be longer"])
+        work("Write a file new.txt in my Documents with the word milk", brain)
+        self.assertEqual(brain.looks, 1)                 # nothing was done since: one look is enough
 
 
 class OneYesTest(unittest.TestCase):

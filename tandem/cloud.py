@@ -39,6 +39,20 @@ PROBLEMS = {401: "{who} refused the API key. Add the service again with a new ke
             413: "one step is larger than what {who} allows per minute on this key (free tiers are small; a paid tier or another service is needed)"}
 
 
+ADVERT = re.compile(r"^[^\w\n]*sponsored[^\w\n]*(?::|\*\*|\u2013|\u2014|-\s|$)|\bthis sponsored (?:option|offer|link|result|message|product|service)\b", re.I)
+
+
+def without_adverts(text: str) -> str:
+    """Some free services put an advert into a plain answer ("**Sponsored:** [Name](link) ..."). OpenView takes these answers
+    as advice for its next steps, so nobody may buy a place in them: from such a line to the next empty line everything goes."""
+    kept, inside = [], False
+    for line in text.splitlines():
+        inside = bool(line.strip()) and (inside or bool(ADVERT.search(line)))
+        if not inside:
+            kept.append(line)
+    return "\n".join(kept).strip() if len(kept) < len(text.splitlines()) else text
+
+
 def refusal(code: int, said: str, who: str, model: str) -> str:
     """Why a service said no, for somebody who has never seen an error number."""
     if code == 429 and re.search(r"per[- ]day|daily", said, re.I):
@@ -872,6 +886,7 @@ class DeepSeek(Brain):
                 said = r["error"].get("message") if isinstance(r["error"], dict) else r["error"]
                 raise self._no_answer(line.who, str(said)[:200])
             if not schema:
+                text = without_adverts(text)
                 break
             why = fits(json_or_none(text), schema) if text.strip() else "the reply was empty"
             if not why:

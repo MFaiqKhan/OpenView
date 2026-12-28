@@ -732,7 +732,8 @@ class AgentTest(unittest.TestCase):
             seen = []
             with mock.patch.object(FakeBrain, "review", lambda self, obs, summary, img=None: (seen.append((obs, summary)), (said, 0.0))[1], create=True):
                 a, b, brain, r = run(list(script), page, review=True)
-            self.assertEqual((len(seen), len(r["steps_detail"]), r["status"]), (1, steps, "done-unchecked"))      # it looks once only
+            self.assertEqual((len(seen), len(r["steps_detail"]), r["status"]), (2 if said else 1, steps, "done-unchecked"))      # once more after a repair, never a third time
+            self.assertEqual(r["proof"]["doubt"], said)       # still open at the end: the user hears it
             self.assertEqual("a second look at the screen doubts it: It is sorted by date" in brain.seen[-1], bool(said))
 
     def test_words_read_again_are_no_change(self):

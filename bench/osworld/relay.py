@@ -54,6 +54,8 @@ class Relay:
         url, key, model = self.helper if helper else (self.url, self.key, self.model)
         d = json.loads(body)
         d["model"] = model
+        if os.environ.get("TANDEM_THINK") == "always" and not helper and not any(k in d for k in ("thinking", "reasoning_effort", "chat_template_kwargs", "reasoning")):
+            d["reasoning_effort"] = "max"          # PREREG-10: a test of thinking has to think; the service's own default is short
         req = urllib.request.Request(url, json.dumps(d).encode(), {"Content-Type": "application/json", "Authorization": "Bearer " + (key or ""),
                                                                         "User-Agent": "api-client/1.0"})
         t = time.time()

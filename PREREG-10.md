@@ -1,0 +1,15 @@
+# Test 10: does thinking before every step help? (written 28 December 2026, before any of these runs)
+
+**Why:** OpenView lets the model think first only after a step that did not work (about 17 % of its calls). In the MiniSkydive paper (arXiv 2612.35593) an agent without thinking after each step lost half of its score. This tests whether our agent would gain from more thinking, before anything is built for it.
+
+- **Two arms, same frozen code** (list sha256 24c8c854af72…): *usual*; *always* (`TANDEM_THINK=always`, and the test's relay asks the service for its longest thinking, `reasoning_effort: max`, because its own default is only a few dozen tokens on most steps).
+- **In *always* the last check and the second looks think too.** The test cannot tell apart which of them helped. Usual calls that think in *usual* (after a failed step) keep the service's default.
+- **Tasks:** 30, drawn with a fixed seed from the 64 offline tasks that were solved in some earlier runs and not in others (`eval/results/think-3/pick.py`; without the development tasks and without 198, which the service refuses). All seen before: no score.
+- **Runs:** two per task and arm, 120 in all; the order of the arms alternates. Model deepseek-v4.1-flash at freepi, with pictures, 30 steps, 1,200 s.
+- **Main number:** right runs (full marks) out of 60. Range: bootstrap over the 30 tasks, both runs of a task drawn together, 10,000 draws, 95 %.
+- **Rule:**
+  - *Helps*: at least 7 more right runs, and the 95 % range of the difference lies above 0. Then "act now, think alongside" is built and tested by itself. Slow thinking before every step is not switched on because of this test.
+  - *Harms*: at least 5 fewer right runs.
+  - Anything else: *not shown*; nothing is built on it.
+- Also reported: mean score, steps, calls, time, thought tokens, wrong "done", questions to the user, step limit.
+- A run ended by the service or by the test desktop is void and is repeated in both arms. No look at scores before all runs are done, no change to the frozen code.
