@@ -74,7 +74,11 @@ jobs:
           python -m pytest -q -rfE -n 3 --dist loadfile --timeout 60 tests/test_*.py > out/pytest.txt 2>&1 && code=0 || code=$?
           tail -40 out/pytest.txt; [ $code = 0 ] && exit 0
           # some of them measure times, and three at once are too much for this small machine: what failed gets a second try, alone
-          python -m pytest -q -rfE --last-failed --timeout 60 tests/test_*.py 2>&1 | tee out/second-try.txt; exit ${PIPESTATUS[0]}
+          python -m pytest -q -rfE --last-failed --timeout 60 tests/test_*.py 2>&1 | tee out/second-try.txt; code=${PIPESTATUS[0]}
+          # the log can only be read when signed in; these lines can be read by everybody
+          grep -E "^(FAILED|ERROR) " out/second-try.txt | head -9 | cut -c1-600 | sed 's/^/::error::/' || true
+          grep -E "^E  " out/second-try.txt | head -30 | cut -c1-200 | paste -sd'~' - | sed 's/~/%0A/g; s/^/::error::/' || true
+          exit $code
       - name: the finished app
         if: matrix.what == 'app'
         run: |

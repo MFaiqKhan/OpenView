@@ -1,9 +1,36 @@
 """No letter gets lost on a slow Mac: tandem/mac_typing.py against a field that behaves as one there does."""
-import time
+import time as real
 
 import pytest
 
+from tandem import mac_typing
 from tandem.mac_typing import Field, part_of, put
+
+
+class Clock:
+    """Time that only passes when somebody waits, so the speed of the computer changes nothing. stalls: {which wait: how much longer it takes}"""
+    def __init__(self, stalls=()):
+        self.t, self.waits, self.stalls = 100.0, 0, dict(stalls)
+
+    def monotonic(self):
+        self.t += 1e-6
+        return self.t
+
+    def sleep(self, s):
+        self.waits += 1
+        self.t += s + self.stalls.get(self.waits, 0)
+
+
+time = Clock()
+
+
+@pytest.fixture(autouse=True)
+def clock(monkeypatch):
+    def use(c):
+        monkeypatch.setitem(globals(), "time", c)
+        monkeypatch.setattr(mac_typing, "time", c)
+    use(Clock())
+    return use
 
 
 class Slow:
@@ -76,6 +103,19 @@ def test_the_second_first_letter_comes_after_the_waiting(secret):
     assert f.v == "k-test" and f.backs == 1
 
 
+@pytest.mark.parametrize("secret", [False, True])
+def test_the_computer_stands_still_at_any_moment(clock, secret):
+    """If it does so while the first letter is waited for, that letter is there at the next look, and no second one is typed."""
+    corrected = set()
+    for n in range(1, 40):
+        clock(Clock({n: 0.1}))
+        f = Slow(late=0.27, secret=secret)
+        f.type("k-test")
+        assert f.v == "k-test", n
+        corrected.add(f.backs)
+    assert corrected == {0, 1}
+
+
 def test_what_was_selected_is_replaced_and_what_stands_there_stays():
     f = Slow("old", swallow=(1,), selected=True)
     f.type("new")
@@ -110,7 +150,8 @@ def test_the_user_can_stop_it():
     assert Slow().type("hello", hold=lambda: True) == 0
 
 
-def test_a_long_text_costs_no_time():
+def test_a_long_text_costs_no_time(clock):
+    clock(real)                               # this one is about the computer
     t = time.monotonic()
     for _ in range(150):
         time.sleep(0.001)
