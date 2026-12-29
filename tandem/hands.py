@@ -10,7 +10,7 @@ import time
 
 from . import a11y
 from . import files as fileops
-from . import osp, reading
+from . import osp, proof, reading
 from .elements import open_list
 from .osp import os
 from .safety import OFFICE_APPS, orders_in
@@ -727,6 +727,8 @@ class Hands:
             return "error: give the whole text of the file"
         if os.path.isdir(path):
             return "error: give a full file name, like ~/Documents/name.txt"
+        if path.lower().endswith(proof.ZIPS):
+            return f"NOT written: a {os.path.splitext(path)[1]} file is no plain text, no program could open it. Make it in its own program (open_app \"{'spreadsheet' if path.lower().endswith(('.xlsx', '.ods', '.xlsm')) else 'presentation' if path.lower().endswith(('.pptx', '.odp')) else 'word processor'}\") and save it there with key ctrl+shift+s"
         own = path in self._made and not any(self._abs_path(t.lstrip("* ").split(" - ")[0]) == path for t in (w["title"] or "" for w in self.b.windows()))
         if os.path.lexists(path) and not own:
             return f"NOT done: {self._short(path)} exists already. " + \

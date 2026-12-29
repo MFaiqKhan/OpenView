@@ -24,6 +24,7 @@ from . import eyes as sight
 from .backends.base import Late
 from .brain import ACTIONS, STEP_SCHEMA, Brain, points
 from . import copied
+from .apps import word_processor
 from .changes import changes, landed, rows_gone, sorted_now
 from .compose import Compose
 from . import finish
@@ -2205,8 +2206,12 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                 time.sleep(0.05)
                 path = osp.expand(text.strip(), self.home) if self._file_dialog and osp.is_path(text.strip()) else None
                 before = stamp(path) if path else None
+                maybe = self._places_for(text.strip()) if self._file_dialog and path is None else []
                 self.b.key("Return")
                 t0 = time.time()
+                while maybe and path is None and time.time() - t0 < 2 and not self.stop_event.is_set():       # only a name: it lands in the folder of the dialog
+                    path = next((p for p in maybe if stamp(p)), None)
+                    time.sleep(0 if path else 0.1)
                 while path and time.time() - t0 < 2 and not self.stop_event.is_set():   # a save dialog does not tell that it worked
                     if (now := stamp(path)) and now != before:
                         time.sleep(0.2)        # it may still be writing
@@ -2343,6 +2348,15 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
                 return joined
             before, ids = self._window_keys(), {w.get("id") for w in self.b.windows()}
             note = ""
+            if act.get("app", "").lower().strip() in APP_CLASSES["editor"][0] and not (act.get("text") and looks_like_path(act["text"])) and (word := self._word_program(self.ledger.text)):
+                self._repairs.append({"open_app": act["app"], "used": word})     # plain text under the name of a Word document cannot be opened
+                note = f". It is {word}, not the text editor, because GOAL wants a document of that kind" + (": nothing is typed yet" if act.get("text") else "")
+                act = {**act, "app": word, "text": ""}
+            if re.search(r"\b(?:word|writer)\b", act.get("app") or "", re.I):
+                empty = next((w for w in self.b.windows() if re.match(r"(?:Untitled \d+ \W.*\bWriter|Document\d+ - (?:Microsoft )?Word)\b", w["title"] or "") and not self._is_hidden(w)), None)
+                if self._word_began and empty and not act.get("text") and hasattr(self.b, "focus_window") and self.b.focus_window(empty["title"]):
+                    return f"a new document was open already; it is in front now: {empty['title']!r}"
+                self._word_began = True
             try:
                 arg = act.get("text") or ""
                 if arg and act.get("app", "").lower().strip() in APP_CLASSES["editor"][0] and not looks_like_path(arg):
@@ -3364,7 +3378,31 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         if program:
             return {"thought": "the program that GOAL names", "action": "open_app", "app": program, "effect": "none"}
         page = headstart.page_to_open(goal)
-        return {"thought": "the page that GOAL names", "action": "open_app", "app": "browser", "text": page, "effect": "none"} if page else None
+        if page:
+            return {"thought": "the page that GOAL names", "action": "open_app", "app": "browser", "text": page, "effect": "none"}
+        word = "" if headstart.LOOK_UP.search(goal) else self._word_program(goal)        # first the web, then the document
+        return {"thought": "GOAL wants a new document for a word processor", "action": "open_app", "app": word, "effect": "none"} if word else None
+
+    def _places_for(self, name: str) -> list[str]:
+        """Where a new file with this name may appear when it is saved. Empty if one is there already: then nothing is proven by finding it."""
+        if not re.fullmatch(r"[^/\\:\n]{1,120}\.\w{2,5}", name):
+            return []
+        said = osp.expand(str((self._file_dialog or {}).get("folder") or ""), self.home)
+        near = [os.path.join(r, d) for r in self.allowed_roots for d in (sorted(os.listdir(r)) if os.path.isdir(r) else ()) if not d.startswith(".")]       # also the empty ones
+        folders = dict.fromkeys([*([said] if os.path.isabs(said) else []), *self.allowed_roots, *(d for d in near if os.path.isdir(d)), *(os.path.dirname(f) for f in sorted(self._at_start))])
+        places = [os.path.join(d, name) for d in list(folders)[:300]]
+        return [] if any(map(os.path.lexists, places)) else places
+
+    def _word_program(self, goal: str) -> str:
+        """The program for the new Word document that this task wants. "" if it wants none, if one is open in front, and after the first time."""
+        if self._word_began or not headstart.wants_word(goal, self._at_start):
+            return ""
+        if not self._front_hidden() and re.search(r"\b(?:writer|word)\W*$", self._front_title(), re.I):
+            return ""                      # it may be the one the user means
+        try:
+            return word_processor()
+        except OSError:
+            return ""
 
     def _read_ahead(self, files: list[str], t0: float):
         got, _ = self._shelf.read(files, stop=self.stop_event, seconds=2.0)
@@ -3443,6 +3481,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose):
         self._copied: set[str] = set()        # and the copies it made
         self.gate.made = lambda p: any(os.path.realpath(x) == p for x in (*self._made, *self._copied))       # (the home folder may be a link)
         self._at_start = {os.path.normpath(osp.expand(f, self.home)) for f in list_files(self.home, self.allowed_roots, limit=3000)}
+        self._word_began = False              # the program for the new Word document was opened (_word_program)
         self._loose = self._loose_files()
         self._file_dialog = None
         self._finish_want, self._finish_exact, self._finish_held = [], False, 0   # finish.py: the finished result, and how often Post was held back

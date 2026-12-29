@@ -113,6 +113,35 @@ def program_to_open(goal: str) -> str:
     return q["app"] if q is not None and not re.search(r"\b(?:browser|firefox|chrome|chromium|edge)\b", q["app"], re.I) else ""
 
 
+# ---------------- a new document for a word processor ----------------
+# "letter to Rossi.docx": what a new Word document is saved as. Ten of ten saved runs began in the text editor, typed the letter there, and most
+# of them found out after saving that it was no Word document and typed all of it again in Writer (28 December 2026).
+_WORD_FILE = re.compile(r"[\"\u201c\u201e'\u2018]([^\"\u201c\u201d'\u2018\u2019\n]{1,90}\.(?:docx?|odt|dotx?|ott))\b|([^\s\"\u201c\u201d'\u2018\u2019()]+\.(?:docx?|odt|dotx?|ott))\b", re.I)
+_AS_WORD = re.compile(r"\b(?:[Aa]n?|[Nn]ew) (?:new |short )?(?:(?:MS|Microsoft) )?[Ww]ord (?:document|file|doc)\b|\b(?:in|with|using) (?:(?:MS|Microsoft|LibreOffice) )?(?:Word|Writer)\b")
+_MAKE = re.compile(r"\b(?:write|draft|compose|type|prepare|create|make|put together|need|want|give me|would like|summar\w+|collect)\b", re.I)
+# made out of a file that is there, by a script, or what is open already
+_ELSE = re.compile(r"\b(?:rename|convert|export|download|turn|transform|pandoc|terminal|command|script|python|macro)\b|"
+                   r"\b(?:this|the open|the current) (?:\w+ )?(?:documents?|files?|text|page|letter|essay|draft|report)\b|\b(?:save|print|send|copy) (?:this|that)\b", re.I)
+
+LOOK_UP = re.compile(r"\b(?:wikipedia|web|websites?|internet|online|google|look(?:ing)? up|search\w*|research\w*|browser|https?|www)\b", re.I)
+
+
+def wants_word(goal: str, there=()) -> bool:
+    """Does the user want one new document for a word processor? there: the files that exist. A document that exists is opened, not made."""
+    names = {os.path.basename((m[1] or m[2]).strip()).lower() for m in _WORD_FILE.finditer(goal)}
+    if len(names) > 1 or not (names or _AS_WORD.search(goal)):
+        return False
+    rest = _WORD_FILE.sub(" ", goal)
+    if not _MAKE.search(rest) or _ELSE.search(rest):
+        return False
+    have = {os.path.basename(f).lower() for f in there}
+    if any(n == h or h.endswith(" " + n) for n in names for h in have):          # "my report.docx" is "yearly report.docx"
+        return False
+    low = goal.lower()                                            # "a Word document from budget 2026": one that is named without its ending
+    return not any(len(stem) > 4 and stem not in COMMON and _whole(stem).search(low)
+                   for stem, ext in map(os.path.splitext, have) if ext in (".docx", ".doc", ".odt", ".dotx", ".ott"))
+
+
 # ---------------- the web page the user named ----------------
 _TLD = r"(?:com|org|net|io|ai|dev|tv|pk|uk|de|fr|nl|eu|ca|au|jp|edu|gov|info)"        # not "it", "me", "in": "Open the file.It should ..."
 ADDRESS = re.compile(r"(?<![\w@./-])(?:(?i:https?)://[^\s<>\"'\u201c\u201d\u2019)\]]+|(?:[A-Za-z0-9-]+\.)+" + _TLD + r"\b(?![\w@-]|\.\w)(?::\d+)?(?:/[^\s<>\"'\u201c\u201d\u2019)\]]*)?)")

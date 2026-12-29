@@ -13,6 +13,9 @@
   its place and reads the date back.
 - **Ready sooner after the first start.** You can type tasks at once while the model that hears you (131 MB) is still being downloaded. OpenView says when it
   can hear you.
+- **A letter begins in the word processor.** When a task asks for a new Word document, OpenView opens Writer (or Word) before it asks the model. Until now it
+  often typed the letter in the text editor, noticed after saving that it was no Word document, and typed it again. Plain text is no longer written into a file
+  called `.docx` at all.
 - **A file that is not what its name says is noticed at once.** A letter typed in a plain text editor and saved as `.docx` cannot be opened by Word. OpenView now sees
   that when it saves, also with spaces in the name, and writes it in a program that can.
 - **Web pages are read with the words of their links (Linux).** A paragraph was listed without them ("The is a native to ."), and the model filled the gaps from

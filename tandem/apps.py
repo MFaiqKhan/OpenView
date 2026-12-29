@@ -171,6 +171,13 @@ def exact(name: str, apps: list[App] | None = None) -> App | None:
     return None
 
 
+def word_processor(apps: list[App] | None = None) -> str:
+    """The name of the program for Word documents, or "" if there is none. (Pages on the Mac has files of its own.)"""
+    apps = installed() if apps is None else apps
+    hit = next((a for n in ("word", "libreoffice writer", "word processor") if (a := exact(n, apps)) is not None and "pages" not in a.names), None)
+    return hit.name if hit else ""
+
+
 def _starts(long: str, short: str) -> bool:
     """long begins with short as whole words: "gimp image" with "gimp", never "microsoft teams" with "micro"."""
     return long == short or long.startswith(short) and not long[len(short)].isalnum()

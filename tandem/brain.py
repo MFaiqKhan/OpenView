@@ -279,6 +279,7 @@ Tips:
 - Moving, copying, renaming, deleting files and making folders: use the file actions with paths, not clicks. Several files with the same target: one action.
 - To read or change a text file: open_app "text editor" with its path. Its whole text is in ELEMENTS. Change it with edit_text or append_text, then save with ctrl+s. For a result in a new file while the old one stays: save_as.
 - A new text file: write_file. Read what it needs first; what you read stays in EARLIER WINDOWS.
+- A new letter or other document as docx or odt: open_app "word processor", type the text into the empty document, then key ctrl+shift+s and its full path. The text editor and write_file make plain text only, whatever the name says.
 - Answer a question: read ELEMENTS and the screenshot, then reply done with the answer.
 - ELEMENTS lists the whole web page, also the parts you would have to scroll to; click or type by id and OpenView scrolls there. Read all of it before you choose, and compare every option.
 - GOAL is about the site that is open: use that site's own search, menus and filters, and stay on it. Do not go to a search engine or another site unless this one cannot do it. If GOAL asks to find, browse or show something, end on the page that shows it, with every filter GOAL names set on the page itself.

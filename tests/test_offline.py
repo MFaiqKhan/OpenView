@@ -673,15 +673,19 @@ class AgentTest(unittest.TestCase):
             self.assertEqual(sorted(p.name for p in (bin_ / "info").iterdir()), ["old2.txt.trashinfo", "secret.txt.trashinfo"])
 
     def test_saving_in_a_dialog_is_told(self):
-        for writes in (True, False):
+        for writes, given, there in (True, "~/pre.pptx", False), (False, "~/pre.pptx", False), (True, "pre.pptx", False), (False, "pre.pptx", False), (False, "pre.pptx", True):
             home = tempfile.mkdtemp(dir=TMP)
+            Path(home, "Documents").mkdir()                  # empty, and the dialog tells only its name
+            if there:                        # an older one of that name proves nothing
+                Path(home, "old").mkdir()
+                Path(home, "old", "pre.pptx").write_text("x")
             b = FakeBackend([el(1, "entry", "Name", app="soffice", win="Save As", value="")])
-            a = Agent(b, FakeBrain([{"action": "type", "id": 1, "text": "~/pre.pptx", "replace": True, "enter": True}]), home=home, options=Options(speed="fast"), on_confirm=lambda d, x: True)
+            a = Agent(b, FakeBrain([{"action": "type", "id": 1, "text": given, "replace": True, "enter": True}]), home=home, options=Options(speed="fast"), on_confirm=lambda d, x: True)
             press = b.key
-            b.key = lambda k: (press(k), Path(home, "pre.pptx").write_text("x") if writes and k == "Return" else None)
+            b.key = lambda k: (press(k), Path(home, *(() if "/" in given else ("Documents",)), "pre.pptx").write_text("x") if writes and k == "Return" else None)
             with mock.patch("tandem.a11y.file_dialog", lambda pids=None, fresh=False: {"title": "Save As", "folder": "Documents"}):
                 r = a.run("save my slides as pre.pptx in my home folder")
-            self.assertEqual("saved, ~/pre.pptx is on the disk now" in r["steps_detail"][0]["outcome"], writes, r["steps_detail"][0])
+            self.assertEqual(any(f"saved, ~/{p}pre.pptx is on the disk now" in r["steps_detail"][0]["outcome"] for p in ("", "Documents/")), writes, r["steps_detail"][0])
 
     def test_the_mail_read_before_is_remembered(self):
         mails = ["Dear team, the meeting with Nora moves to Thursday at ten.", "Hello, please send me the invoice number 4471 by Friday."]
@@ -5453,6 +5457,7 @@ class FinishLineTest(unittest.TestCase):
         side = [el(9, "entry", "Search query", app="chrome", value="", page=True), el(10, "entry", "Message", app="chrome", value="", page=True)]
         self.assertEqual(finish.differences(self.page(A, B, extra=side), [A, B], exact=True), [])
         self.assertEqual(finish.quoted('post "hello world from openview" now'), ["hello world from openview"])
+        self.assertEqual(finish.quoted('write "hello world from Ann" and save it as "letter to Rossi.docx"'), ["hello world from Ann"])
 
     def test_only_what_stands_in_quotes_and_is_to_be_written(self):
         """23 December 2026: "Update release" was refused until the words between the quotes stood on the page."""

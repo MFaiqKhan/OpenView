@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import re
 
+from .quick import FILE_NAME
+
 SKIP = re.compile(r"\bsearch\b|enter address|address and search|\boptional\b|\bmessage\b|\bchat\b", re.I)
 QUOTED = re.compile(r"\"([^\"\n]*)\"|\u201c([^\u201d\n]*)\u201d")
 MENTIONED = re.compile(r"\b(?:remove|delete|replace|erase|change|cut|take out|instead of|about|press|click|open|button|link|tab|called|named|find|look(?:ing)? for|search(?:ing)? for|"
@@ -21,7 +23,7 @@ def norm(s: str) -> str:
 
 
 def quoted(goal: str) -> list[str]:
-    """The texts the user put in quotes: they must be on the page word for word."""
+    """The texts the user put in quotes: they must be on the page word for word. "letter to Rossi.docx" is where to save it."""
     out = []
     for line in (goal or "").split("\n"):
         if line.count('"') % 2:              # 5" or a lost one: what belongs together cannot be told
@@ -29,7 +31,7 @@ def quoted(goal: str) -> list[str]:
         end = 0
         for m in QUOTED.finditer(line):
             t = m[1] or m[2] or ""
-            if 12 <= len(t) <= 600 and not MENTIONED.search(line[end:m.start()]):
+            if 12 <= len(t) <= 600 and not FILE_NAME.fullmatch(t.strip()) and not MENTIONED.search(line[end:m.start()]):
                 out.append(t)
             end = m.end()
     return out
