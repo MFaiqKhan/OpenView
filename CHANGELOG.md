@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- **Folders that are links.** If Documents or the home folder is a link to another drive (or a short name on Windows), the last check before "done" saw no
+  changes in the files there, and on Windows a file that OpenView had put in the recycle bin itself could not always be put back during the same task.
 - **Long sheets (Linux).** OpenView reads the beginning of a long sheet and what is on the screen. It now also says on which row the data ends, and when a
   range begins at the top and stops in the middle. Before, a pivot table was once made from 1,089 of 2,000 rows.
 - **Where typed text went.** Text of more than 60 letters was often not found again, so nothing was said when it had gone into the wrong box. And typing "into

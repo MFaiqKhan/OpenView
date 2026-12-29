@@ -18,7 +18,7 @@ from . import whatchanged as W
 from .elements import Element
 from .osp import os
 from .places import spans as _spans
-from .rewind import _clone
+from .rewind import _clone, straight
 from .safety import orders_in
 
 SIZE = 8_000_000        # bytes: a larger file would take too long to compare between two steps
@@ -803,18 +803,19 @@ class SoFar:
 
     def _in_copy(self, path: str):
         """The file as it was before the task: its copy, None if it was not there, UNKNOWN if that is not known."""
+        real = straight(path)
         for r in self.rw.snaps[0]["roots"] if self.rw.snaps else ():
             root = osp.slashes(r["root"])
-            if osp.inside(path, root):
-                if "path" not in r or not self.rw.saved(path):
+            if osp.inside(real, root):
+                if "path" not in r or not self.rw.saved(real):
                     return UNKNOWN
-                p = Path(r["path"]) / os.path.relpath(path, root)
+                p = Path(r["path"]) / os.path.relpath(real, root)
                 return p if os.path.lexists(p) else None
         return self.first.get(path, UNKNOWN)
 
     def meet(self, path: str):
         """This file may be worked on. If no restore point holds it, it is copied now, as long as nobody has changed it."""
-        if path in self.first or any(osp.inside(path, osp.slashes(str(r))) for r in self.rw.roots):
+        if path in self.first or any(osp.inside(straight(path), osp.slashes(str(r))) for r in self.rw.roots):
             return
         self.first[path] = UNKNOWN
         with contextlib.suppress(OSError):

@@ -274,6 +274,12 @@ def _far(p) -> Path:
     return Path(s if s.startswith("\\\\?\\") else "\\\\?\\UNC" + s[1:] if s.startswith("\\\\") else "\\\\?\\" + s)
 
 
+def straight(p: str) -> str:
+    """The path as the restore point knows it: Documents, or the whole home folder, can be a link to another drive, and Windows has short
+    names for long ones. A link at the end stays itself."""
+    return osp.slashes(os.path.join(os.path.realpath(os.path.dirname(p)), os.path.basename(p)))
+
+
 def _above(rel: str):
     """a/b/c -> a/b, a"""
     while "/" in rel:
@@ -554,6 +560,7 @@ class Rewind:
     def saved(self, path: str) -> bool:
         """Can what stands at this path be put back? Not if its folder could not be saved, or if it was left out of the copy (too large).
         True also where nothing stood."""
+        path = straight(path)
         for r in self.snaps[0]["roots"] if self.snaps else ():
             root = osp.slashes(r["root"])
             if osp.inside(path, root):
@@ -570,7 +577,7 @@ class Rewind:
         everywhere. deep: a command follows, and it may change everything below them. False: something could not be saved."""
         good, new = True, False
         for path in paths if self.parted() else ():
-            path = os.path.join(os.path.realpath(os.path.dirname(path)), os.path.basename(path))
+            path = straight(path)
             root = next((x for x in self.roots if osp.inside(path, osp.slashes(str(x)))), None)
             if root is None:
                 continue
@@ -1095,8 +1102,6 @@ class Rewind:
         unsaved = {(c["root"], c["path"].rstrip("/")) for c in every if c.get("unsaved")}
         done += [f"left {shown(path)} alone (it was changed after the task)" for path in sorted({k[1] for k in later if wanted(k)})]
 
-        def straight(p: str) -> str:             # Documents can be a link to another drive
-            return osp.slashes(os.path.join(os.path.realpath(os.path.dirname(p)), os.path.basename(p)))
         binned = {straight(p): spot for p, spot in self.binned.items() if spot}
         back: set[tuple] = set()                 # old places where everything is as it was
         went: set[tuple] = set()                 # new places from which it went back (the same place can have been a file before: that is still to come)

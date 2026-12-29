@@ -615,6 +615,35 @@ class FileTest(unittest.TestCase):
         self.assertTrue(said[str(home / "Documents/new.txt")].startswith("new, it was not there before"))
         self.assertEqual(len(said), 3)
 
+    def test_a_folder_that_is_a_link(self):
+        """Documents on another drive, or the whole home folder: the restore point knows the true path, the task the one the user sees
+        (the checks on Windows and the Mac, 30 December 2026: no difference was ever noticed there)."""
+        disk, home = folder(), folder()
+        (disk / "Documents").mkdir()
+        try:
+            os.symlink(disk / "Documents", home / "Documents", target_is_directory=True)
+            os.symlink(home, disk / "home", target_is_directory=True)
+        except OSError:
+            self.skipTest("no links here")
+        for seen in (home / "Documents", disk / "home" / "Documents"):
+            f = seen / "a.txt"
+            f.write_text("one\ntwo\n")
+            os.utime(f, (time.time() - 100,) * 2)
+            rw = Rewind("l" + folder().name, [str(seen)], store=folder())
+            s = SoFar(rw, time.time() - 1)
+            rw.snapshot("start")
+            s.meet(str(f))
+            self.assertEqual(s.first, {})                                # it is in the restore point: not copied a second time
+            f.write_text("one\nzwei\n")
+            (seen / "new.txt").write_text("x")
+            said = dict(s.changed([str(f), str(seen / "new.txt")]))
+            self.assertIn("line 2 changed", said.get(str(f), ""))
+            self.assertTrue(said.get(str(seen / "new.txt"), "").startswith("new, it was not there before"))
+            self.assertIn("line 2 changed", s.in_brief(str(f)))
+            os.remove(seen / "new.txt")
+        rw.snaps[0]["roots"][0].pop("path")
+        self.assertFalse(rw.saved(str(f)))                               # could not be saved: said for the path the user sees, too
+
     def test_a_file_that_was_changed_before_anybody_saw_it(self):
         """Outside the saved folders, first met after the change: how it was is not known, so nothing is said, and it is not called new."""
         home, make = self.rest()

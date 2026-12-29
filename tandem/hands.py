@@ -13,6 +13,7 @@ from . import files as fileops
 from . import osp, proof, reading
 from .elements import open_list
 from .osp import os
+from .rewind import straight
 from .safety import OFFICE_APPS, orders_in
 from .textedit import closest_line, find_all, keeps_original, line_changes, line_span, pick_option, real_breaks, to_append, whole_words
 
@@ -383,9 +384,10 @@ class Hands:
                 elif os.path.lexists(path):
                     raise FileExistsError(17, "there is a new file with this name")
                 elif self.rewind is not None:     # Windows does not tell where in the recycle bin it is: take the copy made before the task
-                    root = next((r["root"] for r in self.rewind.snaps[0]["roots"] if osp.inside(path, r["root"])), None) if self.rewind.snaps else None
+                    real = straight(path)
+                    root = next((r["root"] for r in self.rewind.snaps[0]["roots"] if osp.inside(real, osp.slashes(r["root"]))), None) if self.rewind.snaps else None
                     if root:
-                        self.rewind.restore(0, os.path.relpath(path, root).replace(os.sep, "/"))
+                        self.rewind.restore(0, osp.slashes(os.path.relpath(real, root)))
             except OSError as e:
                 failed.append(f"{name}: {e.strerror or e}")
                 continue
