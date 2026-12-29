@@ -32,7 +32,7 @@ def hard(history: list[str], long: bool = False) -> str:
     last = done[-1] if done else ""
     if _LOOP.search(last):
         return "loop"
-    if last.startswith("done -> a second look"):
+    if last.startswith(("done -> a second look", "done -> NOT YET: a second look")):
         return "doubt"
     if last and _BAD.search(last) and sum(bool(_BAD.search(h)) and not _NO_FAULT.search(h) for h in done[-3:]) >= 2:
         return "failed"

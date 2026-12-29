@@ -65,6 +65,10 @@ Every number of tests and seconds comes from one computer (KDE Plasma 6.7 on Way
 - **The head start** (opening the page or reading the file that your sentence names, before the model is asked) knows English only.
 - **"What did you change?"** and "put the budget back" are understood in English only. The lines of a change are shown for text, Word, Excel, OpenDocument
   and CSV files; for others only size and date.
+- **The last sentence of a task says what was changed** ("stock.xlsx (D2:D25 filled)") for one or two files, if it fits in a few words. Compared are files up
+  to 8 MB and the first 10,000 rows of a sheet. Colors, borders and number formats of cells are not compared; in Word and PowerPoint files how the text looks
+  is compared only if the same program saved both versions. What an office program changes by itself when it saves is told like the rest (1 of 121 test files:
+  LibreOffice doubled a paragraph).
 
 ## Listening
 

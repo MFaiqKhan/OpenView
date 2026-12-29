@@ -1240,6 +1240,51 @@ def read_sheet(el: Element, seconds: float = 1.5, most: int = 4000) -> tuple[dic
     return got, True
 
 
+def last_row(el: Element, cells: dict, seconds: float = 0.4) -> int | None:
+    """The last row that holds something, for a sheet too long to be read whole. It is looked for in big steps and then by halves, so a hundred
+    thousand rows cost a few dozen questions. Three empty rows in a row end it, as in read_sheet. None = it could not be told in time."""
+    table, t0 = el.acc.get_table_iface(), time.time()
+    R, used = table.get_n_rows(), {}
+    for r, c in cells:
+        used[c] = used.get(c, 0) + 1
+    cols = sorted(used, key=lambda c: (-used[c], c))[:4]
+    if not cols:
+        return None
+
+    def filled(r) -> bool:
+        if time.time() - t0 > seconds:
+            raise TimeoutError
+        return r < R and any(_cell(table, r, c) for c in cols)
+
+    def goes_on(r) -> bool:
+        return any(filled(r + i) for i in range(3))
+    try:
+        low, step = max(r for r, _ in cells), 64
+        while low + step < R and goes_on(low + step):
+            low, step = low + step, step * 2
+        high = min(low + step, R)               # something at low, nothing from high on
+        while high - low > 1:
+            mid = (low + high) // 2
+            low, high = (mid, high) if goes_on(mid) else (low, mid)
+        return max((r for r in range(low, min(low + 3, R)) if filled(r)), default=low)
+    except TimeoutError:
+        return None
+
+
+# what LibreOffice calls the empty boxes of a slide says nothing ("PlaceHolder 3"); their style tells what each is for
+BOX_STYLES = {"notes": "speaker notes of this slide", "page": "picture of the slide, not a text box", "number": "slide number"}
+
+
+def _box_kind(acc, name: str) -> str:
+    if not name.lower().startswith("placeholder"):
+        return ""
+    try:
+        style = str((acc.get_attributes() or {}).get("style") or "").strip()
+    except Exception:
+        return ""
+    return BOX_STYLES.get(style.lower(), style.lower())
+
+
 def _drawn(acc, slide, kind: str) -> tuple[str, str, str, str] | None:
     """(role, name, text, place) of a shape on the slide, or of a slide in the list at the side. Role "" = not worth listing."""
     name = (acc.get_name() or "").strip()
@@ -1253,7 +1298,7 @@ def _drawn(acc, slide, kind: str) -> tuple[str, str, str, str] | None:
         place = "left {}%, top {}%, {}% wide, {}% high of the slide".format(*share)
     except Exception:
         place = ""
-    role, about = acc.get_role_name(), (acc.get_description() or "").strip()
+    role, about = acc.get_role_name(), (acc.get_description() or "").strip() or _box_kind(acc, name)
     return "shape", (name or role) + (f" ({about[:80]})" if about else ""), " / ".join(x for x in map(text_of, _paragraphs(acc)) if x.strip()), \
         ("picture, " if role in ("image", "icon") else "") + place
 

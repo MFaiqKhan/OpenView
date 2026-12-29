@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Long sheets (Linux).** OpenView reads the beginning of a long sheet and what is on the screen. It now also says on which row the data ends, and when a
+  range begins at the top and stops in the middle. Before, a pivot table was once made from 1,089 of 2,000 rows.
+- **Where typed text went.** Text of more than 60 letters was often not found again, so nothing was said when it had gone into the wrong box. And typing "into
+  the sheet" goes into the selected cell, not into the one in the middle of the window.
+- **The box for speaker notes has a name (Linux).** LibreOffice calls it "PlaceHolder 3"; OpenView now says that it is the box for the notes.
+- **Tab stops** are named in the text of Word and LibreOffice documents, so one that is set for the first paragraph only can be noticed.
+- **The output of a program comes from the program.** If a task wants a program's output in a file and no command was run, OpenView does not write the file at
+  the first try and says why.
 - **Installers.** One file to download and open: `OpenView-Setup.exe` for Windows (nothing else needed, no administrator), packages for Ubuntu, Debian,
   Fedora and Arch, and disk images for the Mac as a preview. Every one is installed, started and removed again on a fresh machine before it goes on the
   release page.
@@ -38,6 +46,21 @@
 - **Clicking something by sight: a proper name.** If the model gave only a place, OpenView showed the model's whole thought as the name of the thing ("The first
   line is done. Now I'll click ..."). Now the closer look says what stands there ("second line of the text box"); you see that name, and the safety check gets
   it. If nobody can say what it is, OpenView does not click. It does not hit more often than before (34 against 36 of 60 test pictures).
+- **A second look from two sides before "done".** With a cloud model, two quick looks run at the same time: one at the screen, one that sees only your sentence and the
+  exact differences of your files. Only if one of them objects does the model think for longer, about that one point. On 240 made-up results it judged 201 right, the
+  old look 163 (`PREREG-13.md`). In 110 real runs it did no harm and took 7.6 % more time, but it rescued none either (`PREREG-14.md`). `TANDEM_CHANGED=off` switches
+  it off.
+- **The last words say what was changed.** "Changed on the disk: stock.xlsx (D2:D25 filled)" or "(lines 2-9: 4 more spaces in front)" instead of only the name of the file, so
+  that you see at once whether a row or a line was left out. It is worked out from the copy made before the task, without asking a model.
+- **"What did you change?" is right about office files.** A Word or PowerPoint file that LibreOffice had saved seemed changed in every line, because each program names
+  its styles in its own way. If two programs wrote the two versions, only their words are compared now. In spreadsheets another way of writing the same number or formula is no
+  change any more, and a formula that was pulled down is read in every cell. Of 121 files that were only opened and saved again, one still seems changed (LibreOffice doubles a
+  paragraph in it). Long files are compared faster: 20,000 lines in 0.2 instead of 8 seconds, if none was moved. And exactly: in files with more than about 200 lines, many of
+  them alike, up to eight times as many lines were told as had changed.
+- Word files: two paragraphs in one table cell were read as one word ("9:00Room 5").
+- **A question to the model was sometimes sent twice.** When a question was cut off (you said something new, or another service had answered), the next one could seem to
+  break as soon as it had to wait, and was sent again on a new connection: half a second lost, and with a paid service one question too many. The cause is an old error
+  message that Python's library for secure connections keeps; OpenView now clears it.
 - For testing, off by default: more time to think, or another model you name, when a task is stuck (`TANDEM_HELPER`). It showed no gain (`PREREG-9.md`).
 - For testing, off by default: a short list of what is still open in the task, shown to the model (`TANDEM_STATE=on`). It showed no gain (`PREREG-6.md`).
 

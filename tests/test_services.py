@@ -1,5 +1,6 @@
 """The connection to the model services against stand-ins on this computer: a question that nobody waits for any more, two questions at the
 same time, and what OpenView remembers about a service. No real service is asked."""
+import http.server
 import json
 import os
 import tempfile
@@ -118,6 +119,103 @@ class SlowTest(Case):
         self.assertEqual([self.ask(brain)[0] for _ in range(3)], ["one"] * 3)
         time.sleep(0.4)
         self.assertEqual(len(b.asked), 0)
+
+    def test_one_question_is_thought_about_for_long_and_the_others_are_not(self):
+        """An objection of the last check is worth long thinking. That is no slow service: nobody else is asked, and its pace is not noted. What is asked
+        meanwhile by others is answered at once."""
+        long_, came = threading.Event(), []
+
+        def one(n, body):
+            if json.loads(body).get("reasoning_effort") == "max":
+                long_.set()
+                time.sleep(0.8)
+                return says('{"why": "it stands there", "right": "no", "wrong": ""}')
+            return says("quick")
+        brain, a, b = self.pair(one, lambda n, body: says("two"))
+        t = threading.Thread(target=lambda: came.append(brain.confirm("GOAL: x", "line 3 is gone")))
+        t.start()
+        self.assertTrue(long_.wait(5))
+        self.assertEqual(self.ask(brain)[0], "quick")
+        t.join(5)
+        self.assertEqual((came[0][0], brain.why), ("", "it stands there"))
+        self.assertEqual(len(b.asked), 0)
+        slow, quick = (next(x for x in map(json.loads, a.asked) if ("reasoning_effort" in x) == how) for how in (True, False))
+        self.assertEqual((slow["max_tokens"], quick["max_tokens"], quick["thinking"]), (cloud.LONG, 8000, {"type": "disabled"}))
+        self.assertNotIn("thinking", slow)
+        self.assertEqual((slow["stream"], quick["stream"], "stream_options" in quick), (True, False, False))
+        self.assertLess(brain._pace[brain.who, brain.model], 0.5)
+        self.assertFalse(cloud._long())
+
+    def test_a_service_that_does_not_know_the_longest_thinking(self):
+        """It is asked for the most that it has. And the refusal is not held against the quick questions: their word for "answer at once" can be the same setting, and without
+        it a model thinks at every step."""
+        for named in (True, False):
+            with self.subTest(named=named):
+                def one(n, body):
+                    d = json.loads(body)
+                    if "thinking" in d:
+                        return 400, {"error": {"message": "Unknown parameter: 'thinking'.", "param": "thinking"}}
+                    how = d.get("reasoning_effort")
+                    if how == "max":
+                        return 400, {"error": {"message": "Invalid value: 'max'. Supported values are: 'none', 'low', 'medium', 'high'.", "param": "reasoning_effort"} if named else
+                                     {"message": "Unsupported parameter value"}}
+                    return says('{"why": "", "right": "no", "wrong": ""}' if how == "high" else f"quick {how}")
+                brain, a, b = self.pair(one, lambda n, body: says("two"))
+                self.ask(brain)                                    # here it learns this service's word for "at once"
+                self.assertEqual(self.ask(brain)[0], "quick none")
+                for _ in range(4):
+                    brain.confirm("GOAL: x", "line 3 is gone")
+                self.assertEqual(self.ask(brain)[0], "quick none")
+                self.assertEqual([json.loads(x).get("reasoning_effort") for x in a.asked][-9:], ["max", "high"] * 4 + ["none"])
+
+    def test_long_thinking_comes_as_a_stream(self):
+        """29 December 2026: TokenRouter's gateway gave up on every answer from which it had heard nothing for about 100 s, so long thinking never came through."""
+        def piece(**kw):
+            return b"data: " + json.dumps(kw).encode() + b"\n\n"
+        words = '{"why": "\u017eluta \u2028 line", "right": "yes", "wrong": "C2"}'
+        said = [b": keep-alive\n\n", *[piece(choices=[{"delta": {"role": "assistant", "content": None, "reasoning_content": "hm"}}]) for _ in range(4)],
+                *[piece(choices=[{"delta": {"content": words[i:i + 7]}}]) for i in range(0, len(words), 7)], piece(choices=[{"delta": {}, "finish_reason": "stop"}]),
+                piece(choices=[], usage={"prompt_tokens": 9, "completion_tokens": 40, "completion_tokens_details": {"reasoning_tokens": 30}}), b"data: [DONE]\n\n"]
+        gaps = []
+
+        class H(http.server.BaseHTTPRequestHandler):
+            protocol_version = "HTTP/1.1"
+
+            def do_POST(self):
+                asked = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                gaps.append(asked["stream"])
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Transfer-Encoding", "chunked")
+                self.end_headers()
+                for x in said:
+                    self.wfile.write(b"%x\r\n%s\r\n" % (len(x), x))
+                    self.wfile.flush()
+                    time.sleep(0.06)
+                self.wfile.write(b"0\r\n\r\n")
+
+            def log_message(self, *a): pass
+        srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+        self.addCleanup(srv.server_close)
+        self.addCleanup(srv.shutdown)
+        threading.Thread(target=srv.serve_forever, daemon=True).start()
+        cloud.save_extra("a", f"http://127.0.0.1:{srv.server_port}/v1", "m", False, "k")
+        brain = cloud.make_brain("cloud")
+        with cloud.thinking_long():
+            t = time.monotonic()
+            text, _ = brain._chat([{"role": "user", "content": "x"}], timeout=0.5)         # it takes longer than that, but it is never silent for so long
+        self.assertGreater(time.monotonic() - t, 0.7)
+        self.assertEqual((text, gaps, brain.calls[-1]["thought_tokens"], brain.calls[-1]["out_tokens"]), (words, [True], 30, 40))
+        said[:] = [piece(error={"message": "Provider returned error"}), b"data: [DONE]\n\n"]
+        with cloud.thinking_long(), self.assertRaisesRegex(cloud.CloudError, "Provider returned error"):
+            brain._chat([{"role": "user", "content": "x"}], timeout=0.5)
+
+    def test_what_is_no_stream(self):
+        self.assertEqual(cloud.whole(b' {"a": "\\ndata: 1"}'), {"a": "\ndata: 1"})
+        self.assertEqual(cloud.whole(b'{\n  "data": 1\n}'), {"data": 1})
+        for bad in (b"", b"<html>busy</html>", b"data: {broken\n\n"):
+            with self.assertRaises(ValueError):
+                cloud.whole(bad)
 
     def test_the_second_one_answers_for_a_slow_one_and_then_goes_first(self):
         gone = []

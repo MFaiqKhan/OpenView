@@ -156,6 +156,7 @@ def cmd_run(a):
                   sandbox=a.backend == "sandbox", on_status=status,
                   on_confirm=make_confirm(a.yes, a.goal, a.confirm_policy), on_say=say)
     agent.on_claim = lambda summary: status("checking", summary) if summary else status("thinking", "Something is not right yet. I am looking again.")
+    agent.on_doubt = lambda objection: status("checking", "I am not sure about one thing and am thinking it through: " + objection)
     if overlay is not None:
         agent.on_aim = lambda box, label: overlay.send(aim={"box": box, "label": label})
         agent.on_marks = lambda marks, moved: overlay.send(marks=marks, moved=moved)

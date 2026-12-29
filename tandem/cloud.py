@@ -76,6 +76,8 @@ def refusal(code: int, said: str, who: str, model: str) -> str:
 # complaint. The bill tells whether it worked (it counts the tokens of hidden thinking), and what works for a model is remembered.
 CALM = ({"thinking": {"type": "disabled"}}, {"reasoning_effort": "none"},
         {"chat_template_kwargs": {"thinking": False, "enable_thinking": False}}, {"reasoning": {"enabled": False}})
+LONG = 32_000            # tokens for an answer after long thinking: with 8,000 it was cut off before the answer came
+_here = threading.local()
 HIDDEN = 16              # tokens of thinking that are still none: some services count the empty pair of tags
 SETTING = re.compile(r"param|field|propert|argument|setting|support(ed|s)\b|not support\b|permitted|unrecogni", re.I)    # a refusal that is about one
 UNCLEAR = 3              # a refusal that says nothing is put down to the setting left out only after so many in a row: some gateways refuse now and then
@@ -355,6 +357,39 @@ def order(first: str | None = None) -> list[str]:
     return names
 
 
+@contextlib.contextmanager
+def thinking_long():
+    """What this thread asks now is thought about as long as the service allows. Other questions that are under way at the same time are not."""
+    before, _here.long = getattr(_here, "long", False), True
+    try:
+        yield
+    finally:
+        _here.long = before
+
+
+def _long() -> bool:
+    return getattr(_here, "long", False)
+
+
+def whole(raw: bytes) -> dict:
+    """An answer as one piece, also one that was streamed: long thinking is asked for as a stream, because a gateway gives up on an answer from which it has
+    heard nothing for 100 seconds."""
+    if not re.search(rb"(?m)^data:", raw):
+        return json.loads(raw)
+    text, out, use = [], {}, None
+    for ln in raw.decode("utf-8", "replace").split("\n"):
+        said = ln[5:].strip() if ln.startswith("data:") else ""
+        if not said or said == "[DONE]":
+            continue
+        d = json.loads(said)
+        if d.get("error"):
+            out["error"] = d["error"]
+        use = d.get("usage") or use
+        for c in d.get("choices") or []:
+            text.append((c.get("delta") or c.get("message") or {}).get("content") or "")
+    return {**out, "choices": [{"message": {"content": "".join(text)}}], "usage": use}
+
+
 def fits(x, schema: dict) -> str:
     """Empty if x has the shape of this (simple) JSON schema, else what is wrong."""
     if "oneOf" in schema:
@@ -564,7 +599,7 @@ class DeepSeek(Brain):
         while True:
             code, said, told = 0, "", 0.0
             try:
-                r = json.loads(line.send(packed(body), timeout))
+                r = whole(line.send(packed(body), timeout))
             except urllib.error.HTTPError as e:
                 code, said = e.code, e.read(3000).decode("utf-8", "replace")
                 with contextlib.suppress(ValueError):
@@ -582,6 +617,8 @@ class DeepSeek(Brain):
                     v = body.pop(k)
                     if k == "max_tokens":                       # OpenAI's newer models have another name for it
                         body["max_completion_tokens"] = v
+                    elif (k, v) == ("reasoning_effort", "max"):  # not every service has that: the most that all the others have
+                        body[k] = "high"
                 named, guess, plain = named | set(out if sure else ()), [] if sure else out, bool(SETTING.search(said))
                 if out:
                     continue
@@ -637,7 +674,7 @@ class DeepSeek(Brain):
     def _calm(self) -> dict:
         """The words that tell this model to answer at once; none if it is to think first."""
         n = self._know().get("calm", 0)
-        return dict(CALM[n]) if isinstance(n, int) and 0 <= n < len(CALM) and not self.think else {}
+        return dict(CALM[n]) if isinstance(n, int) and 0 <= n < len(CALM) and not self.think and not _long() else {}
 
     @staticmethod
     def _word(line: Wire, body: dict) -> int | None:
@@ -662,6 +699,8 @@ class DeepSeek(Brain):
         thing left out, and the refusal spoke of a setting or came UNCLEAR times in a row. A gateway that says no now and then, whatever
         it is asked, taught OpenView for two weeks that a model cannot be kept from thinking (3 s more at every step)."""
         at = line.who, body["model"]
+        if _long():            # how long it may think at most says nothing about the quick questions: there the same setting can be what keeps it from thinking
+            named, guess = named - {"reasoning_effort"}, [k for k in guess if k != "reasoning_effort"]
         with self._one_service:
             if guess:
                 times = self._doubt[1] + 1 if self._doubt and self._doubt[0] == (at, guess) else 1
@@ -729,7 +768,7 @@ class DeepSeek(Brain):
 
     def _chat(self, messages, schema=None, timeout=90):
         """The answer of the service in use, or of the second one if that is sooner. Whichever is not needed any more is cut off."""
-        other = self._second()
+        other = None if _long() else self._second()
         if other is None:
             return self._chat_first(messages, schema, timeout)
         came, t0, late, asked = queue.SimpleQueue(), time.monotonic(), LATE * (2 if self.think else 1), len(self.switches)
@@ -824,6 +863,11 @@ class DeepSeek(Brain):
                     (services_dir() / "last-ok").write_text(self.name + "\n")
         return out
 
+    def confirm(self, *a, **kw) -> tuple[str, float]:
+        """The one question of the check that is worth long thinking (PREREG-13)."""
+        with thinking_long():
+            return super().confirm(*a, **kw)
+
     def _request(self, messages, schema=None) -> dict:
         msgs, less = [], self._know().get("less", [])
         for m in messages:
@@ -837,7 +881,7 @@ class DeepSeek(Brain):
                 msgs[0]["content"] += "\n\n" + rule
             else:
                 msgs.insert(0, {"role": "system", "content": rule})
-        body = {"model": self.model, "stream": False, "max_completion_tokens" if "max_tokens" in less else "max_tokens": self.max_out,
+        body = {"model": self.model, "stream": False, "max_completion_tokens" if "max_tokens" in less else "max_tokens": max(self.max_out, LONG if _long() and not self.groq else 0),
                 "temperature": self.temperature}
         if schema and not self.gemini:
             body["response_format"] = {"type": "json_object"}
@@ -845,7 +889,7 @@ class DeepSeek(Brain):
         if self.gemini:
             # Google's OpenAI-style layer (aistudio.google.com/docs/openai, read 2026-12-17): thinking is set with reasoning_effort;
             # "none" exists only for 2.5 models, Gemini 3 and 4 always think. JSON mode is not documented there, so the prompt asks for it.
-            body["reasoning_effort"] = "medium" if self.think else "none" if re.search(r"gemini-2\.5", self.model) else "low"
+            body["reasoning_effort"] = "high" if _long() else "medium" if self.think else "none" if re.search(r"gemini-2\.5", self.model) else "low"
         elif self.groq:
             # Groq (console.groq.com/docs, OpenAI-style): reasoning models take reasoning_effort; JSON mode is supported
             body["reasoning_effort"] = "none"
@@ -854,11 +898,13 @@ class DeepSeek(Brain):
             # so reasoning_details never need to be sent back.
             # Thinking stays low: some free models (z-ai/glm-5.3:free) refuse "enabled": false with
             # "Reasoning is mandatory" (checked 2026-12-18). TANDEM_REASONING=off|medium|high changes it.
-            eff = os.environ.get("TANDEM_REASONING", "").strip().lower() or ("medium" if self.think else "low")
+            eff = os.environ.get("TANDEM_REASONING", "").strip().lower() or ("high" if _long() else "medium" if self.think else "low")
             body["reasoning"] = {"enabled": False} if eff in ("off", "none") else \
                 {"effort": eff if eff in ("minimal", "low", "medium", "high") else "low", "exclude": True}
         else:
-            body.update(self._calm())
+            body.update({"reasoning_effort": "max"} if _long() else self._calm())
+        if _long():
+            body |= {"stream": True, "stream_options": {"include_usage": True}}
         return {k: v for k, v in body.items() if k not in less}
 
     def _chat_once(self, messages, schema=None, timeout=90):
@@ -880,7 +926,8 @@ class DeepSeek(Brain):
             r = self._post(line, body, timeout)
             r = r if isinstance(r, dict) else {}
             self._bill(line, body, r, time.time() - t1)
-            self._paced((line.who, body["model"]), time.time() - t1)
+            if not _long():                      # else the service would seem to be a slow one
+                self._paced((line.who, body["model"]), time.time() - t1)
             text = ((r.get("choices") or [{}])[0].get("message") or {}).get("content") or ""
             if r.get("error") and not text:      # some gateways answer 200 and put the failure into the reply
                 said = r["error"].get("message") if isinstance(r["error"], dict) else r["error"]
@@ -932,11 +979,11 @@ class DeepSeek(Brain):
             msgs.insert(0, {"role": "user", "content": [{"type": "text", "text": "Go on."}]})
         if schema:
             system.append("Reply with one JSON object and nothing else. It must fit this JSON schema:\n" + json.dumps(schema))
-        kw = {"model": self.model, "max_tokens": 8000, "messages": msgs, "timeout": timeout}
+        kw = {"model": self.model, "max_tokens": 16_000 if _long() else 8000, "messages": msgs, "timeout": timeout}
         if system:        # the rules are the same in every step: read once, then taken from Anthropic's cache (faster, a tenth of the price)
             kw["system"] = [{"type": "text", "text": "\n\n".join(system), "cache_control": {"type": "ephemeral"}}]
         if self.effort:
-            kw["output_config"] = {"effort": "medium" if self.think and self.effort == "low" else self.effort}
+            kw["output_config"] = {"effort": "high" if _long() and self.effort in ("low", "medium") else "medium" if self.think and self.effort == "low" else self.effort}
         return kw
 
     def _ask_claude(self, client, kw: dict, schema, timeout: float):

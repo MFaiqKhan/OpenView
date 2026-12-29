@@ -116,6 +116,23 @@ def harness(mode: str, timeout: int, last: str = "DONE") -> str:
     return r.stdout
 
 
+def worked_after(work: Path, runs: list[dict]) -> int:
+    """How many steps came after the first last check."""
+    t = json.loads((work / "first/list.json").read_text())["t"]
+    return sum((s.get("t") or 0) > t and (s.get("action") or {}).get("action") != "done" for r in runs for s in r.get("steps_detail") or [])
+
+
+def kept_state(t: dict, a, relay_dir: Path, copy: Path, work: Path, which: str) -> float:
+    """The files as they were when the agent said "done" for the first time ("first"), or at the end ("last"), put into a fresh desktop and graded there (state.py)."""
+    up(copy, relay_dir, work, a.memory)
+    sh("exec", "-i", BOX, "sh", "-c", "cat > /tmp/task.json", input=t["task"])
+    harness("setup", 600)
+    r = sh("exec", "-u", "user", "-w", "/home/user", DESK, "/usr/bin/python3", "/tandem/state.py", "restore", f"/out/{which}")
+    said = harness("grade", 600)
+    (work / f"grade-{which}.log").write_text(r.stdout + said)
+    return float(said.strip().splitlines()[-1])
+
+
 def one(t: dict, a, relay_dir: Path, copy: Path, out: Path) -> dict:
     res = {"n": t["n"], "full": t["full"], "id": t["id"], "category": t["category"], "instruction": t["problem"]}
     work = out / f"{t['n']:03d}"
@@ -132,7 +149,8 @@ def one(t: dict, a, relay_dir: Path, copy: Path, out: Path) -> dict:
                "pictures": os.environ.get("TANDEM_API_PICTURES") == "1",
                "seconds": a.seconds, "idle": a.idle, "net": bool(t.get("net")), "frames": a.frames,
                "state": {"on": True, "off": False}.get(os.environ.get("TANDEM_STATE", "")),
-               "turns": os.environ.get("TANDEM_TURNS") != "off", "helper": os.environ.get("TANDEM_HELPER", ""), "think": os.environ.get("TANDEM_THINK", "")}
+               "turns": os.environ.get("TANDEM_TURNS") != "off", "helper": os.environ.get("TANDEM_HELPER", ""), "think": os.environ.get("TANDEM_THINK", ""),
+               "changed": {"off": "", "all": "all"}.get(os.environ.get("TANDEM_CHANGED", ""), "check"), "keep_checks": os.environ.get("TANDEM_KEEP_CHECKS") == "on"}
         (work / "job.json").write_text(json.dumps(job))
         env = {"HOME": "/home/user", "USER": "user", "DISPLAY": ":0", "XDG_RUNTIME_DIR": "/run/user/1000", "LANG": "en_US.UTF-8",
                "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus", "PYTHONPATH": "/tandem", "TANDEM_DATA": "/out/data", "XDG_SESSION_TYPE": "x11",
@@ -151,6 +169,16 @@ def one(t: dict, a, relay_dir: Path, copy: Path, out: Path) -> dict:
         said = harness("grade", 600, "FAIL" if res["impossible"] else "DONE")
         (work / "grade.log").write_text(said)
         res["score"] = float(said.strip().splitlines()[-1])
+        if (again := os.environ.get("TANDEM_FIRST")) and (work / "first/list.json").exists():       # "on": also what was there at the first "done", if anything came after it; "all": always
+            res["after_first"] = worked_after(work, d["runs"])
+            if res["after_first"] or again == "all":
+                try:
+                    for which in ("first", "last"):      # "last" shows whether this way of grading can be trusted: it has to give the score of the end
+                        res[f"score_{which}"] = kept_state(t, a, relay_dir, copy, work, which)
+                except Exception as e:  # noqa: BLE001  the run itself was graded
+                    res["first_error"] = repr(e)[:800]
+            else:
+                res["score_first"] = res["score"]
     except Exception as e:  # noqa: BLE001
         res.update(score=None, harness_error=repr(e)[:1500])
     finally:
@@ -215,7 +243,8 @@ def main():
     copy, socket = work / f"code{TAG}", work / f"relay{TAG}"
     shutil.rmtree(copy, ignore_errors=True)      # this run keeps its own copy: editing Tandem meanwhile does not mix versions
     shutil.copytree(ROOT / "tandem", copy / "tandem", ignore=shutil.ignore_patterns("__pycache__"))
-    shutil.copy(HERE / "inside.py", copy / "inside.py")
+    for f in ("inside.py", "state.py"):
+        shutil.copy(HERE / f, copy / f)
     socket.mkdir(parents=True, exist_ok=True)
     if a.cmd == "hold":
         t = rows[int(a.tasks)]

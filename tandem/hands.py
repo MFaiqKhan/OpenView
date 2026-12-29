@@ -21,6 +21,10 @@ EDITOR_CLASSES = ("mousepad", "kate", "kwrite", "notepad", "textedit")
 FILES_CLASSES = ("dolphin", "nautilus", "thunar", "explorer.exe", *(("finder",) if osp.MAC else ()))
 ENCODINGS = ("utf-8", "cp1252", "utf-16") if osp.WINDOWS else ("utf-8",)   # what Notepad may save a file in
 # about places in a text. "All" and "every" alone are not: "fix the date in every open file, then add Bob" names no place
+CODE = (".py", ".sh", ".js", ".ts", ".c", ".cpp", ".h", ".java", ".go", ".rs", ".rb", ".pl", ".php", ".html", ".css", ".sql", ".ps1", ".bat")
+# "save the output of the script to a file", "run main.py and write the result into res.txt"
+OUTPUT_OF = re.compile(r"(?=.*\b(outputs?|results?|prints?|printed)\b)(?=.*(\b(run|runs|running|execute|output of|output from)\b))"
+                       r"(?=.*(\b(program|script|code|command)\b|\w\.(py|sh|js|c|cpp|java|go|rb|pl|php|ps1|bat)\b))(?=.*\b(save|store|write|put|redirect|log|into|file)\b)", re.I | re.S)
 EVERYWHERE = re.compile(r"\b(everywhere|throughout|(every|each|all|both)( the| of the)? (places?|occurrences?|instances?|mentions?|times?|spots?))\b", re.I)
 
 
@@ -733,6 +737,9 @@ class Hands:
         if os.path.lexists(path) and not own:
             return f"NOT done: {self._short(path)} exists already. " + \
                 (f'Change it with edit_text or append_text and "path": "{self._short(path)}"' if self._by_path() else "Open it and use edit_text or append_text")
+        if self._not_run(path):
+            return "NOT written yet: GOAL asks for what a program puts out, and no command was run in this task. Such text must come from the program, never from " \
+                "reading its code: run it in a terminal and send its output to the file (command > file). If you did see the real output, write_file again"
         if not os.path.isdir(os.path.dirname(path)):
             said = self._make_folder({"path": os.path.dirname(path)})
             if not os.path.isdir(os.path.dirname(path)):
@@ -763,6 +770,13 @@ class Hands:
         time.sleep(0.15)
         said = self._save_as({"path": path})
         return f"wrote and saved {self._short(path)}" if said.startswith("saved as") else said
+
+    def _not_run(self, path: str) -> bool:
+        """A result that nobody computed: said once, because the program may have been run in a way that does not show here."""
+        if self._ran_one or self._told_run or path.lower().endswith(CODE) or not OUTPUT_OF.search(self.ledger.text):
+            return False
+        self._told_run = True
+        return True
 
     def _small(self) -> bool:
         """The small model on this computer: its known slips are repaired, a better model's words are taken as they are."""
@@ -795,6 +809,7 @@ class Hands:
 
     def _made_here(self, old: str, new: str, copy: bool = False):
         """A copy this task made, or a file of its own under a new name: to change it is part of the same work."""
+        self._came_from[new] = self._came_from.get(old, old)
         if copy:
             self._copied.add(new)
         for own in (self._made, self._copied):

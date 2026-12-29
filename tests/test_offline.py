@@ -5087,6 +5087,8 @@ class DemoFixesTest(unittest.TestCase):
         self.assertEqual(for_ears("Wrote to ~/OpenView-test/showcase/linux.txt: done."), "Wrote to linux.txt: done.")
         self.assertEqual(for_ears("Moved to /home/x/Music. Done"), "Moved to Music. Done")
         self.assertIn("https://a.b/c", for_ears("see https://a.b/c"))
+        self.assertEqual(for_ears("stock.xlsx (D2:D25 filled), jobs.txt (lines 2-9, 12 changed)"), "stock.xlsx (D2 to D25 filled), jobs.txt (lines 2 to 9, 12 changed)")
+        self.assertEqual(for_ears("on 2026-12-29 at 10:30, room 5-7"), "on 2026-12-29 at 10:30, room 5-7")
 
     def test_size_commands_skip_the_folder_rule_and_nothing_else_does(self):
         from tandem.safety import sizes_only

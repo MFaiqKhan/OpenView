@@ -30,6 +30,7 @@ class WhenTest(unittest.TestCase):
         self.assertEqual(hard([OK, "x -> NOT done: you did exactly this 3 times already from this same screen"]), "loop")
         self.assertEqual(hard([OK, OK + ". NOTE: the last 5 steps, with the one you just chose, are the same as the 5 before them."]), "loop")
         self.assertEqual(hard([OK, "done -> a second look at the screen doubts it: C2 is empty"]), "doubt")
+        self.assertEqual(hard([OK, "done -> NOT YET: a second look found a mistake, and it was checked once more: C2 is empty"]), "doubt")
 
     def test_what_is_nobodys_fault_does_not_count(self):
         moved = "click 'B' -> NOT clicked: what you pointed at changed while you were deciding: look again"

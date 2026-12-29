@@ -6,6 +6,7 @@ It compares the copy made before the task (rewind.py) with the files as they are
 you change?" comes at once, and from the disk, not from what somebody remembers."""
 from __future__ import annotations
 
+import bisect
 import difflib
 import functools
 import re
@@ -20,6 +21,8 @@ from .rewind import _above
 
 MOST = 400                # lines of one file's difference that are kept
 LONG = 20_000             # lines: a stretch longer than this that is different from its first to its last line is not compared line by line
+SHORT = 1_500             # lines of both texts together: up to here difflib searches at once
+WORK = 2_000_000          # pairs of equal lines that it would look at in a search: about half a second
 ROWS = 50_000             # rows of a table, and
 LOOK = 30_000_000         # bytes of a text, that are compared: a change below them is told, but not shown
 NEAR = 0.5                # how alike two lines must be to be one line that was changed
@@ -193,12 +196,17 @@ def _compared(old: Path | None, new: Path | None, most: int) -> Difference:
     try:
         a, b = (reading.cells(str(p), ROWS, LOOK) if p and os.path.getsize(p) else {} for p in (old, new))
         if a is not None and b is not None and (a or b):
-            return _cut(list(_tables(a, b)), most, "" if not old or not new else
+            return _cut(list(_tables(a, b, kind in (".csv", ".tsv"))), most, "" if not old or not new else
                         f"The first {ROWS:,} rows are the same as before; the change is below them." if any(len(s) >= ROWS for x in (a, b) for s in x.values()) else
                         "The cells show the same as before; how they look, or something else in the file, was changed.")
     except Exception:  # noqa: BLE001
         if kind not in (".csv", ".tsv"):
             raise                             # a table that is none after all: then line by line
+    if old and new and kind in reading.OFFICE and not same_program(old, new):
+        from . import office
+        a, b = (office.words(str(p)) for p in (old, new))
+        return _cut(list(_texts([t for *_, t in a], [t for *_, t in b], [[f"{what} {n}" for what, n, _ in side] for side in (a, b)])), most,
+                    "The words are the same as before; how they look, or something else in the file, was changed.")
     a, b = ([] if p is None else _lines(p) for p in (old, new))
     if old is None or new is None:
         lines = [Line([(t, "+" if old is None else "-")], f"line {i}") for i, t in enumerate((b or a)[:PREVIEW], 1)]
@@ -210,6 +218,13 @@ def _compared(old: Path | None, new: Path | None, most: int) -> Difference:
         return Difference(note=f"{_many(len(a), 'line')} → {_many(len(b), 'line')}: too much of it is different to compare it here.")
     return _cut(list(_texts(a, b)), most, f"The first {LOOK // 1_000_000} MB are the same as before; the change is after them." if kind not in reading.READ and max(map(os.path.getsize, some)) > LOOK
                 else "The words are the same as before; how they look, or something else in the file, was changed.")
+
+
+def same_program(old: Path, new: Path) -> bool:
+    """Were both versions of this document written by the same program? Another one names styles, sizes and fonts in its own way: a letter from Word that
+    LibreOffice had only opened and saved seemed changed in every line."""
+    from .office import program
+    return bool(who := program(str(old))) and who == program(str(new))
 
 
 def _lines(p: Path) -> list[str]:
@@ -269,15 +284,94 @@ def _same_ends(a: list, b: list) -> tuple[int, int]:
     return i, j
 
 
+def _in_place(a: list, b: list) -> list[int] | None:
+    """Where two texts of the same length differ, if every line that differs from the one at the same place is found nowhere in the other text: nothing was moved."""
+    if len(a) != len(b):
+        return None
+    apart = [i for i, (x, y) in enumerate(zip(a, b)) if x != y]
+    return apart if len(apart) == (Counter(a) - Counter(b)).total() else None
+
+
 def _blocks(a: list, b: list):
-    """difflib's list of what to do, but what is the same at both ends is set aside first: most of a long file."""
+    """difflib's list of what to do, but what is the same at both ends is set aside first: most of a long file. And if nothing was moved, the places already are
+    the answer (difflib needed 8 s for 20,000 lines of which every seventh was changed)."""
+    if (apart := _in_place(a, b)) is not None:
+        k = n = 0
+        while n < len(apart):
+            i = e = apart[n]
+            while n < len(apart) and apart[n] == e:
+                n, e = n + 1, e + 1
+            if i > k:
+                yield "equal", k, i, k, i
+            yield "replace", i, e, i, e
+            k = e
+        if k < len(a):
+            yield "equal", k, len(a), k, len(a)
+        return
     i, j = _same_ends(a, b)
     if i:
         yield "equal", 0, i, 0, i
-    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a[i:len(a) - j], b[i:len(b) - j], autojunk=len(a) + len(b) > 400).get_opcodes():
-        yield tag, i + i1, i + i2, i + j1, i + j2
+    if holes := _holes(a, b, i, j):
+        yield from _around(a, b, holes)
+    else:                                        # autojunk leaves out lines that stand there often: quick, but in a file full of "}," or "yes" it told eight times as many changes as there were
+        for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a[i:len(a) - j], b[i:len(b) - j], autojunk=_work(a, b) > WORK).get_opcodes():
+            yield tag, i + i1, i + i2, i + j1, i + j2
     if j:
         yield "equal", len(a) - j, len(a), len(b) - j, len(b)
+
+
+def _holes(a: list, b: list, i: int, j: int) -> list[tuple[int, int, int, int]]:
+    """A long text, the same up to i and in the last j lines: the lines that stand exactly once in both texts, in the same order, are fixed points (Bram
+    Cohen's "patience diff"). What lies between them is all that is left to search. [] if the text is short, or has no such lines."""
+    if len(a) + len(b) - 2 * (i + j) <= SHORT:
+        return []
+    many, there = Counter(a), Counter(b)
+    at = {t: n for n, t in enumerate(b) if there[t] == 1}
+    pairs = [(n, at[t]) for n, t in enumerate(a[i:len(a) - j], i) if many[t] == 1 and t in at]
+    ends, last, back = [], [], []                # the longest row of pairs that goes on in both texts
+    for n, (_, y) in enumerate(pairs):
+        k = bisect.bisect_left(ends, y)
+        back.append(last[k - 1] if k else -1)
+        ends[k:k + 1], last[k:k + 1] = [y], [n]
+    out, n, (x2, y2) = [], last[-1] if last else -1, (len(a) - j, len(b) - j)
+    if n < 0:
+        return []
+    while n >= 0:
+        x, y = pairs[n]
+        out.append((x + 1, x2, y + 1, y2))
+        x2, y2, n = x, y, back[n]
+    return [(i, x2, i, y2), *out[::-1]]
+
+
+def _around(a: list, b: list, holes: list[tuple[int, int, int, int]]):
+    """difflib's list, hole by hole; one line that is the same lies between two holes."""
+    x, y = holes[0][0], holes[0][2]              # from here on: the same, and not told yet
+    for i1, i2, j1, j2 in holes:
+        for tag, p1, p2, q1, q2 in _blocks(a[i1:i2], b[j1:j2]) if i2 > i1 and j2 > j1 else [("insert" if i2 == i1 else "delete", 0, i2 - i1, 0, j2 - j1)] if i2 > i1 or j2 > j1 else ():
+            if tag != "equal":
+                if i1 + p1 > x:
+                    yield "equal", x, i1 + p1, y, j1 + q1
+                yield tag, i1 + p1, i1 + p2, j1 + q1, j1 + q2
+                x, y = i1 + p2, j1 + q2
+    if holes[-1][1] > x:
+        yield "equal", x, holes[-1][1], y, holes[-1][3]
+
+
+def _work(a: list, b: list) -> int:
+    many = Counter(b)
+    return sum(n * many[t] for t, n in Counter(a).items() if t in many)
+
+
+def work(a: list, b: list) -> int:
+    """How much is there to search to compare these two texts? In pairs of equal lines (see WORK)."""
+    if _in_place(a, b) is not None:
+        return 0
+    i, j = _same_ends(a, b)
+    if min(len(a), len(b)) == i + j:             # one piece came or went: no search
+        return 0
+    if holes := _holes(a, b, i, j):
+        return sum(work(a[i1:i2], b[j1:j2]) for i1, i2, j1, j2 in holes)
+    return _work(a[i:len(a) - j], b[i:len(b) - j])
 
 
 def _paired(a: list, b: list, alike) -> list[tuple[int | None, int | None]]:
@@ -344,42 +438,73 @@ def in_words(x: str, y: str) -> list[tuple[str, str]]:
     return [part for was, now, same in out for part in ([(was, "")] if same else [(was, "-"), (now, "+")]) if part[0]]
 
 
-def _texts(a: list[str], b: list[str]):
+def _texts(a: list[str], b: list[str], places: list | None = None):
+    """places: where each line stands, before and now, if "line 12" says nothing."""
+    p, q = places or ([f"line {i + 1}" for i in range(len(x))] for x in (a, b))
     blocks = list(_blocks(a, b))
     for k, (tag, i1, i2, j1, j2) in enumerate(blocks):
         if tag == "equal":                # only what stands next to a change
             near = [*(range(j1, min(j2, j1 + AROUND)) if k else ()), *(range(max(j1, j2 - AROUND), j2) if k < len(blocks) - 1 else ())]
-            yield from (Line([(b[j], "")], f"line {j + 1}") for j in sorted(set(near)) if b[j].strip())
+            yield from (Line([(b[j], "")], q[j]) for j in sorted(set(near)) if b[j].strip())
             continue
         for i, j in _paired(a[i1:i2], b[j1:j2], _alike):
             if i is None:
-                yield Line([(b[j1 + j], "+")], f"line {j1 + j + 1}")
+                yield Line([(b[j1 + j], "+")], q[j1 + j])
             elif j is None:
-                yield Line([(a[i1 + i], "-")], f"line {i1 + i + 1}")
+                yield Line([(a[i1 + i], "-")], p[i1 + i])
             else:
-                yield Line(in_words(a[i1 + i], b[j1 + j]), f"line {j1 + j + 1}")
+                yield Line(in_words(a[i1 + i], b[j1 + j]), q[j1 + j])
 
 
-def _tables(old: dict, new: dict):
-    """Cell by cell. A row that was put in between is one new row, and not a change of everything below it."""
+_CELL = re.compile(r"(?:(.*) )?\((=.*)\)|(=.*)", re.S)
+_AMOUNT = re.compile(r"-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?")
+
+
+def cell_parts(text: str) -> tuple[str, str]:
+    """"12 (=B2*3)" -> what a cell shows, and the formula behind it."""
+    m = _CELL.fullmatch(text)
+    return (m[1] or "", m[2] or m[3]) if m else (text, "")
+
+
+def cell_key(text: str, row: int = 0, col: int = 0) -> tuple[str, str]:
+    """What a cell holds, without the way in which one program or another writes it down: 0.1 and 0.10000000000000001, FALSE and FALSE(). Formulas as seen
+    from their own row: =B2*C2 in row 2 is the same as =B3*C3 in row 3, after a row was put in above. With col (A is 1) from their own column as well: then all
+    cells that a formula was pulled over hold the same."""
+    def ref(m):
+        return (m[1] + m[2] if m[1] or not col else f"[{reading._column(m[2]) + 1 - col}]") + (m[3] + m[4] if m[3] else f"[{int(m[4]) - row}]")
+    shows, f = cell_parts(text)
+    n = shows.removesuffix("%")
+    if _AMOUNT.fullmatch(n):
+        shows = f"{float(n):.9g}" + shows[len(n):]
+    if f:
+        f = "".join(x if x[:1] == '"' else re.sub(r"\s+|_xlfn\.|'|(?<=TRUE)\(\)|(?<=FALSE)\(\)", "", reading.CELL_IN.sub(ref, x).upper())
+                    for x in re.split(r'("(?:[^"]|"")*")', f))
+    return re.sub(r"\s+", " ", shows).strip(), f
+
+
+def _tables(old: dict, new: dict, exact: bool = True):
+    """Cell by cell. A row that was put in between is one new row, and not a change of everything below it. exact: what stands in a cell is what stands in the
+    file (CSV); in the files of an office program only what it means counts."""
+    key = (lambda t, r: t) if exact else cell_key
     for name in [*old, *(s for s in new if s not in old)]:
         a, b = ([(r, {c: t for c, t in row.items() if t}) for r, row in sorted((side.get(name) or {}).items())] for side in (old, new))
         a, b = ([x for x in rows if x[1]] for rows in (a, b))
+        p, q = ([(r, {c: key(t, r) for c, t in row.items()}) for r, row in rows] for rows in (a, b))
         at = f"{name} " if name and len({*old, *new}) > 1 else ""
         if name not in new or name not in old:
             if name and old and new:
                 yield Line([(f"the sheet {name}", "+" if name in new else "-")], "")
             if name not in new:
                 continue
-        for tag, i1, i2, j1, j2 in _blocks([tuple(sorted(c.items())) for _, c in a], [tuple(sorted(c.items())) for _, c in b]):
+        for tag, i1, i2, j1, j2 in _blocks([tuple(sorted(c.items())) for _, c in p], [tuple(sorted(c.items())) for _, c in q]):
             if tag == "equal":
                 continue
-            for i, j in _paired(a[i1:i2], b[j1:j2], _rows_alike):
+            for i, j in _paired(p[i1:i2], q[j1:j2], _rows_alike):
                 if i is not None and j is not None:
                     was, now = a[i1 + i][1], b[j1 + j]
                     for c in sorted({*was, *now[1]}):
                         x, y = was.get(c, ""), now[1].get(c, "")
-                        if x != y:
+                        if p[i1 + i][1].get(c) != q[j1 + j][1].get(c):
                             yield Line([p for p in ((x, "-"), (y, "+")) if p[0]], f"{at}{reading.letters(c)}{now[0]}")
                 else:
                     row, mark = (a[i1 + i], "-") if j is None else (b[j1 + j], "+")

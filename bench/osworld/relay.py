@@ -60,7 +60,7 @@ class Relay:
                                                                         "User-Agent": "api-client/1.0"})
         t = time.time()
         try:
-            with urllib.request.urlopen(req, timeout=170) as r:
+            with urllib.request.urlopen(req, timeout=390 if d.get("reasoning_effort") == "max" else 170) as r:
                 said = r.read()
                 self.note(cloud=round(time.time() - t, 2), **{"helper": True} if helper else {})
                 return 200, said

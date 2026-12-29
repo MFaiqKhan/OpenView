@@ -154,8 +154,8 @@ def last_words(f: dict, ended: bool = True) -> str:
         out.append(f"One doubt from my second look: \u201c{shorter(f['doubt']).rstrip('.')}\u201d.")
     elif f.get("unseen"):
         out.append("I saw nothing that shows this part: " + "; ".join(shorter(u, 110).rstrip(".") for u in f["unseen"]) + ".")
-    files = f.get("files") or []
+    files, how = f.get("files") or [], f.get("how") or {}
     if files:
-        out.append((("Changed on the disk" if ended else "Changed on the disk so far") + ": " + ", ".join(files) + ".") if len(files) <= 2 else
+        out.append((("Changed on the disk" if ended else "Changed on the disk so far") + ": " + ", ".join(n + (f" ({how[n]})" if how.get(n) else "") for n in files) + ".") if len(files) <= 2 else
                    f"{len(files)} files changed on the disk{'' if ended else ' so far'}.")
     return " ".join(out)

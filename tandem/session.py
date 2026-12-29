@@ -116,8 +116,10 @@ _PATH = re.compile(r"(?<![\w/:.])(?:~|/)[^\s\"'“”,;:()]*/([^\s\"'“”,;:()
 
 
 def for_ears(text: str) -> str:
-    """What is read aloud: a path is said as its last part ("linux.txt", "Music"), never "tilde slash ..."."""
+    """What is read aloud: a path is said as its last part ("linux.txt", "Music"), never "tilde slash ...", and "D2:D25", "lines 2-9" as "D2 to D25", "lines 2 to 9"."""
     t = _PATH.sub(lambda m: m.group(1), text)
+    t = re.sub(r"\b([A-Z]{1,3}\d+):([A-Z]{1,3}\d+)\b", r"\1 to \2", t)
+    t = re.sub(r"\b((?:line|row|paragraph|slide)s? )(\d[\d, -]*)", lambda m: m[1] + re.sub(r"(?<=\d)-(?=\d)", " to ", m[2]), t)
     return re.sub(r"\s+", " ", t).strip()
 
 FOLLOW_UP_ASKED = 600.0       # an answer to "what should I ...?" counts this long after the task ended
@@ -418,6 +420,15 @@ class Session:
         self.show("checking", self._claimed)
         if self.speaker is not None:
             self.speaker.say(for_ears(self._claimed)[:300])
+
+    def _unsure(self, objection: str):
+        """A quick look at the result objects, and that is thought through now, which takes a minute or two. The user has the answer already and may be using
+        the computer again: they hear that something may still change."""
+        self.log(f"  [checking] thinking through: {objection}")
+        if self._claimed:
+            self.show("checking", f"{self._claimed} One thing I am not sure about, I am thinking it through: {proof.shorter(objection, 120)}")
+            if self.speaker is not None:
+                self.speaker.say("I am not sure about one thing. I am thinking it through, that can take two minutes.")
 
     def _model_busy(self, text: str):
         self.log(f"  [waiting] {text}")
@@ -1281,7 +1292,7 @@ class Session:
                   allowed_roots=self.roots)  # anywhere else cannot be undone, so it needs a yes
         self.gate_before = self.gate_before or getattr(self.agent, "gate", None)
         a.client, a.line_before, self.gate_before = self._client, self.gate_before, None
-        a.can_resume, a.on_warn, a.on_claim, a.goes_back = True, self._warn, self._claim, goes_back
+        a.can_resume, a.on_warn, a.on_claim, a.on_doubt, a.goes_back = True, self._warn, self._claim, self._unsure, goes_back
         a.before = self._before(goal, goes_back)
         a.early, self._early = self._early, None
         a.numbered = self.numbers

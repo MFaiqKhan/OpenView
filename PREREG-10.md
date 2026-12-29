@@ -15,3 +15,23 @@
 - A run ended by the service or by the test desktop is void and is repeated in both arms. No look at scores before all runs are done, no change to the frozen code.
 
 **28 December 2026, 13:05 (before the repeats).** The service's free daily limit ran out during the second run: 17 runs ended with "today's free questions are used up". By the rule above they are void, and both arms are repeated for these nine tasks (204, 205, 210, 213, 214, 238, 244, 248, 250; second run) on 29 December from 05:05. I had already computed the table when I noticed: usual 42, always 39 right of 60, void runs counted as wrong. Nothing was changed because of it.
+
+**29 December 2026, 07:00 (before the last repeats).** Three of the repeated runs ended with "too many requests" from the service (task 244 *always*, task 248 both arms; second run). They are void by the rule above, so 244 and 248 are repeated in both arms. The table was already computed when this was noticed: usual 49, always 45 right of 60, void runs counted as wrong. Frozen code unchanged.
+
+## Result (29 December 2026)
+
+All 120 runs graded, frozen code unchanged.
+
+| | usual | always |
+|---|---|---|
+| right runs of 60 (run 1, run 2) | **50** (23, 27) | **47** (22, 25) |
+| difference, 95 % range | | -3 (-9 to +3) |
+| mean score | 0.833 | 0.783 |
+| steps / model calls | 767 / 656 | 727 / 664 |
+| time, s | 3,858 | 6,024 (+56 %) |
+| thought tokens | 36,746 (106 calls) | 514,456 (664 calls) |
+| wrong "done" / questions / step limit | 5 / 62 / 7 | 7 / 48 / 5 |
+
+- **Not shown.** Thinking before every step stays off, and "act now, think alongside" is not built.
+- Better in 4 tasks, worse in 7, the same in 19. All tasks had been seen, one model, one service.
+- One *always* run (task 64, run 1) ended as "paused by the user" although nobody was there. It was counted as it is; even as a right run the verdict would be the same.

@@ -110,7 +110,7 @@ class _Line:
         port = p.port or (443 if p.scheme == "https" else 80)
         self.c = http.client.HTTPSConnection(p.hostname, port, timeout=timeout, context=context) if p.scheme == "https" else \
             http.client.HTTPConnection(p.hostname, port, timeout=timeout)
-        t0 = time.monotonic()
+        t0, self._context = time.monotonic(), context
         self.c.connect()
         self.took, self.used, self.fresh = time.monotonic() - t0, time.monotonic(), True
         with contextlib.suppress(OSError):
@@ -136,6 +136,11 @@ class _Line:
     def close(self):
         with contextlib.suppress(Exception):
             self.c.close()
+        if self._context is not None:
+            # A TLS line that broke leaves its error in a list of OpenSSL's for this thread, and Python (3.14.7) does not always empty it. Then the next line that is read
+            # here, a healthy one, seems broken as well, and its question was sent twice. A handshake empties the list when it begins; this one goes nowhere (0.25 ms).
+            with contextlib.suppress(ssl.SSLError):
+                self._context.wrap_bio(ssl.MemoryBIO(), ssl.MemoryBIO(), server_hostname="localhost").do_handshake()
 
 
 class Wire:

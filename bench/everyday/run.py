@@ -122,7 +122,7 @@ def one(kind: str, seed: int, a, copy: Path, relay: Path, out: Path) -> dict:
         desktop(name, copy, relay, work, t.net, a.memory)
         put(name, t)
         (work / "job.json").write_text(json.dumps({"id": f"{kind}-{seed}", "instruction": ask, "model": "deepseek", "api_model": os.environ["TANDEM_API_MODEL"], "max_steps": a.max_steps,
-                                                   "pictures": os.environ.get("TANDEM_API_PICTURES") == "1", "seconds": a.seconds, "net": t.net, "frames": a.frames, "everyday": True}))
+                                                   "pictures": os.environ.get("TANDEM_API_PICTURES") == "1", "seconds": a.seconds, "net": t.net, "frames": a.frames, "everyday": True, "changed": {"off": "", "all": "all"}.get(os.environ.get("TANDEM_CHANGED", ""), "check")}))
         env = {"HOME": "/home/user", "USER": "user", "DISPLAY": ":0", "XDG_RUNTIME_DIR": "/run/user/1000", "LANG": "en_US.UTF-8", "DBUS_SESSION_BUS_ADDRESS": "unix:path=/run/user/1000/bus",
                "PYTHONPATH": "/tandem", "TANDEM_DATA": "/out/data", "XDG_SESSION_TYPE": "x11", "XDG_CURRENT_DESKTOP": "ubuntu:GNOME"}
         t1 = time.time()

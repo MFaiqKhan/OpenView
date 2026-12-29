@@ -424,6 +424,22 @@ class WireTest(unittest.TestCase):
                 self.assertEqual(self.ask(w)["n"], 3)
                 self.assertEqual(w.counts["again"], 0)
 
+    def test_the_question_after_a_dropped_one_is_asked_once(self):
+        """29 December 2026: Python leaves the error of a TLS line that was cut lying around for its thread, and the next line that is read there, a healthy one, seems
+        broken as soon as it has to wait for its answer: the question was sent a second time. Seen on lines that have been used before."""
+        s, w = self.secure()
+        both = threading.Barrier(2)
+        s.on = lambda n, body: (both.wait(5), (200, {"n": n}))[1]
+        two = [threading.Thread(target=self.ask, args=(w,)) for _ in range(2)]
+        for t in two:
+            t.start()
+        for t in two:
+            t.join()
+        s.on = lambda n, body: (time.sleep(0.1), (200, {"n": n}))[1]
+        self.assertEqual(self.dropped(w, s), [True])
+        self.assertEqual(self.ask(w)["n"], 4)
+        self.assertEqual((len(s.asked), s.lines, w.counts["again"]), (4, 2, 0))
+
     def test_dropped_questions_are_not_blamed_on_requests_in_pieces(self):
         s = self.service()
         w = self.wire(s)

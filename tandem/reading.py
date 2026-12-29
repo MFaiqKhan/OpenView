@@ -283,7 +283,7 @@ def _xlsx_sheets(path: str, formulas: bool = False, most: int = ROWS) -> list[tu
             part = target.lstrip("/") if target.startswith("/") else "xl/" + target
             if part not in names or "worksheets/" not in part:
                 continue
-            rows, r, end = {}, 0, 0
+            rows, r, end, shared = {}, 0, 0, {}
             for row in _rows(z, part):
                 r = int(row.get("r") or r + 1)
                 if any(row.find(f".//{S}{x}") is not None for x in ("v", "f", "is")):
@@ -295,11 +295,31 @@ def _xlsx_sheets(path: str, formulas: bool = False, most: int = ROWS) -> list[tu
                     c = _column(cell.get("r")) if cell.get("r") else c + 1
                     here[c] = _cell(cell, words, kinds, of_1904)
                     f = cell.find(S + "f") if formulas else None
-                    if f is not None and f.text and not here[c].startswith("="):
+                    if f is None:
+                        continue
+                    if f.get("t") == "shared":           # a formula that was pulled down stands in the file only once, in its first cell
+                        if f.text:
+                            shared[f.get("si")] = f.text, r, c
+                        elif f.get("si") in shared:
+                            first, r1, c1 = shared[f.get("si")]
+                            f.text = moved(first, r - r1, c - c1)
+                    if f.text and not here[c].startswith("="):
                         here[c] += f" (={f.text})"
                 rows[r] = here
             out.append((sheet.get("name") or "?", rows, end, " (hidden)" if sheet.get("state") in ("hidden", "veryHidden") else ""))
     return out
+
+
+_QUOTED = re.compile(r"""("(?:[^"]|"")*"|'(?:[^']|'')*'!?)""")
+CELL_IN = re.compile(r"(?<![\w.$])(\$?)([A-Z]{1,3})(\$?)([1-9]\d{0,6})(?![\w.(])")       # B2, $B$2 in a formula; not LOG10(
+
+
+def moved(formula: str, down: int, right: int) -> str:
+    """The formula as it stands so many rows and columns further on: B2*$C$1 -> B3*$C$1."""
+    def ref(m):
+        c, r = _column(m[2]) if m[1] else _column(m[2]) + right, int(m[4]) if m[3] else int(m[4]) + down
+        return f"{m[1]}{letters(c)}{m[3]}{r}" if c >= 0 and r > 0 else "#REF!"
+    return "".join(x if x[:1] in ("'", '"') else CELL_IN.sub(ref, x) for x in _QUOTED.split(formula))
 
 
 def _rows(z: zipfile.ZipFile, part: str):

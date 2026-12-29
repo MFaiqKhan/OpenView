@@ -75,7 +75,10 @@ def table_text(cells: dict[tuple[int, int], str], limit: int = 12000) -> str:
         tail.append(ln)
         size += len(ln) + 1
     gone = lines[len(head):len(lines) - len(tail)]
-    return "\n".join(head + [f"[... {len(gone)} more rows like these, {gone[0].split(':')[0]} to {gone[-1].split(':')[0]} ...]"] * bool(gone) + tail[::-1])
+    if gone:
+        a, b = (int(x.split(":")[0].split()[1]) for x in (gone[0], gone[-1]))
+        head.append(f"[... {len(gone)} more rows like these, row {a} to row {b} ...]" if b - a + 1 == len(gone) else f"[... row {a} to row {b} are left out here ...]")
+    return "\n".join(head + tail[::-1])
 
 
 def same_value(sent: str, shown: str) -> bool:
@@ -108,6 +111,9 @@ def as_rows(v) -> list[list[str]]:
     elif not any(isinstance(x, list) for x in v):
         v = [v]
     return [["" if x is None else str(x) for x in (r if isinstance(r, list) else [r])] for r in v]
+
+
+RANGE = re.compile(r"(?:\$?'?([^\W\d][\w ]*?)'?[.!])?(?<![A-Za-z0-9])\$?([A-Za-z]{1,3})\$?(\d{1,7}):\$?([A-Za-z]{1,3})\$?(\d{1,7})(?!\w)")
 
 
 class Sheets:
@@ -145,9 +151,44 @@ class Sheets:
         except Exception as e:  # noqa: BLE001
             self._rec.event("sheet_error", error=repr(e))
             return
-        el.value = table_text(cells) + ("" if all_of_it else "\n[there is more in this sheet; go there with select_cells to read it]") + self._hidden_text(el) + \
+        more = "" if all_of_it else self._how_far(el, cells)
+        if all_of_it:
+            self.__dict__.pop("_whole", None)
+        el.value = table_text(cells) + more + self._hidden_text(el) + \
             ("\n[these are the values as stored: LibreOffice does not tell its number formats (decimals, thousands, currency, dates) here, "
              "so 40 may well show as 40.00. Ctrl+1 on a cell shows its format code]" if cells and "office" in (el.app or "").lower() else "")
+
+    def _how_far(self, el, cells) -> str:
+        """Behind the cells of a sheet that is too long to be read whole: where it really ends. Without it the last row that is listed looks like the end."""
+        self._whole = None
+        try:
+            last = a11y.last_row(el, cells) if cells and hasattr(a11y, "last_row") else None
+        except Exception:  # noqa: BLE001
+            last = None
+        if last is None:
+            return "\n[there is more in this sheet; go there with select_cells to read it]"
+        rows, cols = [k[0] for k in cells], [k[1] for k in cells]
+        self._whole = el.win, el.name, min(rows), min(cols), last, max(cols)
+        return f"\n[NOT all rows are listed here. The sheet goes on to row {last + 1}: all its data is {ref_name(min(rows), min(cols), last, max(cols))}. " \
+            "Use that range when all rows are meant; go to a row with select_cells to read it]"
+
+    def _stops_short(self, act: dict, outcome: str) -> str:
+        """A range that begins at the top of a long sheet and ends in the middle of it: usually where the list on the screen ended."""
+        whole = self.__dict__.get("_whole")
+        a = act.get("action")
+        if not whole or a not in ("select_cells", "type", "set_cells", "fill_cells") or outcome.startswith(("NOT", "error")):
+            return ""
+        sheet, top, left, last, right = whole[1:]
+        for m in RANGE.finditer(" ".join(str(act.get(k) or "") for k in ("range", "text", "rows", "formula"))):
+            r1, r2 = sorted((int(m[3]) - 1, int(m[5]) - 1))
+            c1, c2 = sorted(map(col_number, (m[2].upper(), m[4].upper())))
+            other = m[1] and sheet and not re.search(rf"(?<!\w){re.escape(m[1])}(?!\w)", sheet)
+            if other or r1 > top + 1 or r2 - r1 < 20 or r2 >= last or c1 > right or c2 < left or \
+                    re.search(rf"(?<!\d){r2 + 1}(?!\d)", self.ledger.text):
+                continue
+            return f". NOTE: {m[0].replace('$', '')} stops at row {r2 + 1}, but the data of this sheet goes on to row {last + 1}. If all rows are meant, end it there: " \
+                f"{ref_name(r1, c1, last, c2)}"
+        return ""
 
     def _hidden_text(self, el) -> str:
         """A hidden row still tells its cells, so the list above would look as if hiding it had done nothing."""

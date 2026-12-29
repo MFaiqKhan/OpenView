@@ -4,6 +4,7 @@ Words and shapes are selected through the accessibility interface, not by aiming
 because an office program likes to change it (' becomes ’)."""
 from __future__ import annotations
 
+import contextlib
 import os
 import re
 import time
@@ -83,14 +84,17 @@ def _odt_text(el) -> str:
     return "".join(out)
 
 
+def _in_cell(cell, paragraph: str, said) -> str:
+    """The words in a cell of a table; its paragraphs do not run into each other ("9:00Room 5")."""
+    return " ".join(" ".join(said(p) for p in cell.iter(paragraph)).split())
+
+
 def _note(look: str) -> str:
     return f"  [{look}]" if look else ""
 
 
-def _docx(z, looks: bool = False) -> list[str]:
-    pages = Pages(z, _xml) if looks else None
-    out, n = [f"usual text: {u}"] if pages and (u := pages.usual()) else [], 0
-    root = _xml(z, "word/document.xml")
+def _docx_pieces(root):
+    """What has words in a Word file, from its first to its last piece: (what it is, its words, itself)."""
     _boxes_out(root)
 
     def parts(el):
@@ -102,34 +106,48 @@ def _docx(z, looks: bool = False) -> list[str]:
     for el in parts(root.find(W + "body")):
         if el.tag == W + "tbl":
             for row in el.iter(W + "tr"):
-                out.append("   table row: " + " | ".join(" ".join(_words(c, W + "t").split()) for c in _open_controls(row, W + "tc")))
+                yield "table row", " | ".join(_in_cell(c, W + "p", lambda p: _words(p, W + "t", W + "tab", W + "br")) for c in _open_controls(row, W + "tc")), row
             if words := " ".join(" ".join(_words(b, W + "t").split()) for b in el.findall(TEXTBOX)):
-                out.append("   in a box in the table: " + words)
+                yield "in a box in the table", words, el
         elif el.tag == W + "p" and (t := _words(el, W + "t", W + "tab", W + "br").strip()):
-            n += 1
-            style = el.find(f"{W}pPr/{W}pStyle")
-            out.append(f"{n}. " + (f"[{style.get(W + 'val')}] " if style is not None else "") + t + (_note(pages.text(el)) if pages else ""))
+            yield "paragraph", t, el
+
+
+def _docx(z, looks: bool = False) -> list[str]:
+    pages = Pages(z, _xml) if looks else None
+    out, n = [f"usual text: {u}"] if pages and (u := pages.usual()) else [], 0
+    for what, t, el in _docx_pieces(_xml(z, "word/document.xml")):
+        if what != "paragraph":
+            out.append(f"   {what}: {t}")
+            continue
+        n += 1
+        style = el.find(f"{W}pPr/{W}pStyle")
+        out.append(f"{n}. " + (f"[{style.get(W + 'val')}] " if style is not None else "") + t + (_note(pages.text(el)) if pages else ""))
     return out
+
+
+def _odt_pieces(el):
+    for c in el:
+        if c.tag in (OT + "p", OT + "h"):
+            if t := _odt_text(c).strip():
+                yield "paragraph", t, c
+        elif c.tag == OTB + "table":
+            for row in c.iter(OTB + "table-row"):
+                yield "table row", " | ".join(_in_cell(x, OT + "p", _odt_text) for x in row.findall(OTB + "table-cell")), row
+        elif c.tag in (OT + "list", OT + "list-item", OT + "section"):
+            yield from _odt_pieces(c)
 
 
 def _odt(z, looks: bool = False) -> list[str]:
     root = _xml(z, "content.xml")
     see = Open(z, _xml, root) if looks else None
     out, n = [f"usual text: {u}"] if see and (u := see.usual()) else [], 0
-
-    def walk(el):
-        nonlocal n
-        for c in el:
-            if c.tag in (OT + "p", OT + "h"):
-                if t := _odt_text(c).strip():
-                    n += 1
-                    out.append(f"{n}. " + ("[Heading] " if c.tag == OT + "h" else "") + t + (_note(see.text(c)) if see else ""))
-            elif c.tag == OTB + "table":
-                for row in c.iter(OTB + "table-row"):
-                    out.append("   table row: " + " | ".join(" ".join(_odt_text(x).split()) for x in row.findall(OTB + "table-cell")))
-            elif c.tag in (OT + "list", OT + "list-item", OT + "section"):
-                walk(c)
-    walk(root.find(f"{OO}body/{OO}text"))
+    for what, t, c in _odt_pieces(root.find(f"{OO}body/{OO}text")):
+        if what != "paragraph":
+            out.append(f"   {what}: {t}")
+            continue
+        n += 1
+        out.append(f"{n}. " + ("[Heading] " if c.tag == OT + "h" else "") + t + (_note(see.text(c)) if see else ""))
     return out
 
 
@@ -142,12 +160,10 @@ def _slide_size(w: float, h: float) -> list[str]:
 
 def _pptx(z, looks: bool = False) -> list[str]:
     see = Slides(z, _xml) if looks else None
-    rels = {r.get("Id"): r.get("Target") for r in _xml(z, "ppt/_rels/presentation.xml.rels")}
     show = _xml(z, "ppt/presentation.xml")
     size = show.find(PP + "sldSz")
     out = _slide_size(int(size.get("cx", 0)) / 360000, int(size.get("cy", 0)) / 360000) if size is not None else []
-    for i, s in enumerate(show.iter(PP + "sldId"), 1):
-        name = "ppt/" + rels[s.get(R + "id")].lstrip("/").removeprefix("ppt/")
+    for i, name in enumerate(_show(z, show), 1):
         parts, bare, slide = [], 0, _xml(z, name)
         tree = slide.find(f"{PP}cSld/{PP}spTree")
         top = set(tree) if tree is not None else set()
@@ -171,18 +187,28 @@ def _pptx(z, looks: bool = False) -> list[str]:
             elif look:
                 parts.append("table or chart" + look)
             elif el.tag == A + "tbl":
-                parts.append("table: " + " / ".join(" | ".join(" ".join(_words(c, A + "t").split()) for c in r.iter(A + "tc")) for r in el.iter(A + "tr"))[:400])
+                parts.append("table: " + " / ".join(" | ".join(_in_cell(c, A + "p", lambda p: _words(p, A + "t", "", A + "br")) for c in r.iter(A + "tc")) for r in el.iter(A + "tr"))[:400])
         if bare > 3:
             parts.append(f"{bare - 3} more shapes without words")
-        try:
-            notes = next(r.get("Target") for r in _xml(z, re.sub(r"slides/(.*)$", r"slides/_rels/\1.rels", name)) if r.get("Type", "").endswith("/notesSlide"))
-            t = " / ".join(x for sp in _xml(z, "ppt/" + notes.replace("../", "")).iter(PP + "sp") if (ph := sp.find(f".//{PP}ph")) is not None and ph.get("type") == "body"
-                           for p in sp.iter(A + "p") if (x := _words(p, A + "t").strip()))
-            parts += [f"speaker notes: {t!r}"] if t else []
-        except (StopIteration, KeyError):
-            pass
+        parts += [f"speaker notes: {t!r}"] if (t := _spoken(z, name)) else []
         out.append(f"slide {i}: " + ("; ".join(parts) or "(empty)"))
     return out
+
+
+def _show(z, show) -> list[str]:
+    """Where the slides stand in the file, in the order they are shown."""
+    rels = {r.get("Id"): r.get("Target") for r in _xml(z, "ppt/_rels/presentation.xml.rels")}
+    return ["ppt/" + rels[s.get(R + "id")].lstrip("/").removeprefix("ppt/") for s in show.iter(PP + "sldId")]
+
+
+def _spoken(z, name: str) -> str:
+    """The speaker notes of a slide."""
+    try:
+        notes = next(r.get("Target") for r in _xml(z, re.sub(r"slides/(.*)$", r"slides/_rels/\1.rels", name)) if r.get("Type", "").endswith("/notesSlide"))
+        return " / ".join(x for sp in _xml(z, "ppt/" + notes.replace("../", "")).iter(PP + "sp") if (ph := sp.find(f".//{PP}ph")) is not None and ph.get("type") == "body"
+                          for p in sp.iter(A + "p") if (x := _words(p, A + "t").strip()))
+    except (StopIteration, KeyError):
+        return ""
 
 
 def _cm(length: str | None) -> float:
@@ -228,6 +254,55 @@ def _odp(z, looks: bool = False) -> list[str]:
 
 
 READ = {".docx": _docx, ".odt": _odt, ".pptx": _pptx, ".odp": _odp}
+NUMBERS = ("sldNum", "dt", "ftr")       # what stands on every slide by itself: its number, the date, the footer
+
+
+def _slide_words(z, odp: bool):
+    """(number of the slide, one text on it)."""
+    if odp:
+        for i, page in enumerate(_xml(z, "content.xml").iter(OD + "page"), 1):
+            notes = page.find(OPR + "notes")
+            hidden = set(notes.iter()) if notes is not None else set()
+            for el in page.iter():
+                if el in hidden:
+                    continue
+                if el.tag == OTB + "table-row":
+                    yield i, " | ".join(_in_cell(x, OT + "p", _odt_text) for x in el.findall(OTB + "table-cell"))
+                elif el.tag in (OD + "text-box", OD + "custom-shape", OD + "rect", OD + "ellipse"):
+                    yield i, " / ".join(x for p in el.iter(OT + "p") if (x := _odt_text(p).strip()))
+            yield i, " / ".join(x for p in (notes.iter(OT + "p") if notes is not None else ()) if (x := _odt_text(p).strip()))
+        return
+    for i, name in enumerate(_show(z, _xml(z, "ppt/presentation.xml")), 1):
+        for el in _xml(z, name).iter():
+            if el.tag == PP + "sp" and ((ph := el.find(f".//{PP}ph")) is None or ph.get("type") not in NUMBERS):
+                yield i, " / ".join(x for p in el.iter(A + "p") if (x := "".join(_words(c, A + "t") for c in p if c.tag != A + "fld").strip()))
+            elif el.tag == A + "tr":
+                yield i, " | ".join(_in_cell(c, A + "p", lambda p: _words(p, A + "t", "", A + "br")) for c in el.iter(A + "tc"))
+        yield i, _spoken(z, name)
+
+
+def words(path: str) -> list[tuple[str, int, str]]:
+    """The words alone, piece by piece: ("paragraph", 3, "Dear Ms ..."), to compare two versions of a document. Styles and looks are left out, because every
+    program names them in its own way: of 52 Word files that LibreOffice had only opened and saved, 43 seemed changed by them."""
+    ext, n = os.path.splitext(path)[1].lower(), {}
+    with zipfile.ZipFile(path) as z:
+        if ext in (".pptx", ".odp"):
+            return [("slide", i, t) for i, t in _slide_words(z, ext == ".odp") if t.strip(" |")]
+        some = _docx_pieces(_xml(z, "word/document.xml")) if ext == ".docx" else _odt_pieces(_xml(z, "content.xml").find(f"{OO}body/{OO}text"))
+        out = []
+        for what, t, _ in some:
+            n[what] = n.get(what, 0) + 1
+            out.append((what, n[what], t))
+        return out
+
+
+def program(path: str) -> str:
+    """Which program wrote this office file, with its version; "" if the file does not say."""
+    with contextlib.suppress(KeyError, ValueError, OSError, zipfile.BadZipFile, ET.ParseError), zipfile.ZipFile(path) as z:
+        odf = "meta.xml" in z.namelist()
+        said = {el.tag.rpartition("}")[2]: (el.text or "").strip() for el in _xml(z, "meta.xml" if odf else "docProps/app.xml").iter()}
+        return said.get("generator", "") if odf else " ".join(x for x in (said.get("Application"), said.get("AppVersion")) if x)
+    return ""
 
 
 def outline(path: str, limit: int = 6000) -> tuple[list[str], int]:

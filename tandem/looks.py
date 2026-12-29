@@ -159,6 +159,16 @@ class Slides:
         return ""
 
 
+CM = {"cm": 1, "mm": 0.1, "in": 2.54, "pt": 2.54 / 72}
+
+
+def tab_stops(stops) -> str:
+    """[("right", 16.0), ...] -> 'tab stop: right at 16 cm'. "" = none, also where the style has some."""
+    kinds = {None: "left", "start": "left", "end": "right"}
+    said = [f"{kinds.get(k, k)} at {round(at, 1):g} cm" for k, at in stops]
+    return f"tab stop{'s' if len(said) > 1 else ''}: {', '.join(said[:6])}" if said else ""
+
+
 class Pages:
     """The looks of a .docx: only what differs from the usual text of the document."""
 
@@ -210,6 +220,9 @@ class Pages:
             out["side"] = ALIGN.get(x.get(W + "val"), "left-aligned")
         if (x := pp.find(W + "spacing")) is not None and re.fullmatch(r"\d+(\.\d+)?", x.get(W + "line") or "") and x.get(W + "lineRule", "auto") == "auto":
             out["lines"] = f"line spacing {round(float(x.get(W + 'line')) / 240, 2):g}"
+        if (x := pp.find(W + "tabs")) is not None:
+            out["tabs"] = tab_stops((t.get(W + "val"), float(t.get(W + "pos")) / 567) for t in x.findall(W + "tab")
+                                    if t.get(W + "val") not in ("clear", "num", "bar") and re.fullmatch(r"-?\d+", t.get(W + "pos") or ""))
         return out
 
     def _style(self, name, deep: int = 0) -> tuple[dict, dict]:
@@ -302,6 +315,9 @@ class Open:
             out["side"] = {"justify": "justified"}.get(v) or ALIGN.get(v, "left-aligned")
         if (v := pp.get(FO + "line-height") or "").endswith("%"):
             out["lines"] = f"line spacing {float(v[:-1]) / 100:.4g}"
+        if (x := pp.find(ST + "tab-stops")) is not None:
+            out["tabs"] = tab_stops((t.get(ST + "type") if t.get(ST + "type") != "char" else "decimal", float(m[1]) * CM[m[2]]) for t in x.findall(ST + "tab-stop")
+                                    if (m := re.fullmatch(r"(-?[\d.]+)(cm|mm|in|pt)", t.get(ST + "position") or "")))
         return out
 
     def _chain(self, family: str, name: str | None) -> list:

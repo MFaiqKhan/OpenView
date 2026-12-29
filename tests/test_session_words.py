@@ -208,6 +208,25 @@ def test_words_after_the_answer_are_done_after_it():
             w.close()
 
 
+def test_a_doubt_is_told_while_it_is_thought_through():
+    """That takes a minute or two. The user has the answer already and must not think that nothing happens any more, or that nothing will change any more."""
+    w = Looking()
+    try:
+        w.answered()
+        w.s.agent.on_doubt("Row 9 of the list is missing.")
+        assert "not sure about one thing" in w.said[-1]
+        assert (w.ov.sent[-1]["state"], w.shown()[-1]) == ("checking", "I rewrote letter.txt. One thing I am not sure about, I am thinking it through: Row 9 of the list is missing.")
+        assert w.s._claimed == "I rewrote letter.txt."        # the answer stays the answer
+        w.hear("OpenView, open the budget")                    # and nobody has to wait for the end of it
+        assert w.s._then == ["open the budget"] and w.s.agent.enough.is_set()
+        n = len(w.said)
+        w.s._claim("")
+        w.s.agent.on_doubt("too late")                         # the user has said more: that look is over
+        assert len(w.said) == n
+    finally:
+        w.close()
+
+
 def test_a_correction_of_the_answer_goes_to_the_task():
     w = Looking()
     try:

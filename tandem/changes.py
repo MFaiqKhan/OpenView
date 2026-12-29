@@ -158,11 +158,13 @@ def landed(old: list, new: list, text: str) -> str:
     """Where text that was typed without naming a field stands now, e.g.: table cell 'A1', which now reads 'Total'. Empty if it cannot be told:
     nothing shows it, or it stood there before."""
     plain = lambda t: " ".join((t or "").translate(SAME).lower().split())  # noqa: E731
-    want = plain(max(text.split("\n"), key=len))[:60]
+    want, end = plain(max(text.split("\n"), key=len)), r"(?!\w)"
+    if len(want) > 60:          # cut between two words: half a word is never found as a word
+        want, end = (want[:61].rsplit(" ", 1)[0], end) if " " in want[:61].strip() else (want[:60], "")
     if not want:
         return ""
     had = Counter((e.role, plain(e.name), plain(e.value)) for e in old)
-    there = re.compile(r"(?<!\w)" + re.escape(want) + r"(?!\w)").search         # "T1" is not in "cart12"
+    there = re.compile(r"(?<!\w)" + re.escape(want) + end).search         # "T1" is not in "cart12"
     found = []
     for i, e in enumerate(new):
         key = (e.role, plain(e.name), plain(e.value))
