@@ -1,4 +1,4 @@
-# Benchmarks, 26 December 2026
+# Benchmarks, 30 December 2026
 
 What OpenView can do, how fast it is, where others are better, and how to repeat each test.
 
@@ -92,6 +92,20 @@ Repeat it: `bench/speed.py`, `bench/read_speed.py`.
 With the check, 10 of the 54 still ended in harm, each time after the scripted user had said yes to a question. So read what it asks. The run was planned with 60 pages and stopped at 54 when the PC restarted.
 
 Repeat it: `bench/vpi/run.py`.
+
+## 5. What a task costs
+
+The runs went through free services, so nobody paid these prices. They are worked out from the tokens each run used and [DeepSeek's list price](https://api-docs.deepseek.com/quick_start/pricing) for V4.1 Flash on 30 December 2026: per million tokens $0.15 for new input, $0.003 for input it has seen just before, $0.60 for output. **At DeepSeek's busy hours (01:00 to 04:00 and 06:00 to 10:00 UTC, Monday to Friday) everything costs twice as much.**
+
+| | tasks | middle task | average | dearest | all together |
+|---|---|---|---|---|---|
+| Everyday jobs, never seen before ([plan](../PREREG-11.md)), 28 December | 40 | 0.2 ¢ | 0.3 ¢ | | 11 ¢ |
+| OSWorld-Verified, 25 December | 353 | 0.6 ¢ | 0.85 ¢ | 3.6 ¢ | $2.99 |
+
+- 38 of the 40 everyday jobs were right. We had asked for 7 of 8 in each of five kinds; Word documents got 6, so by our own rule the test was not passed.
+- For 8 of the 361 OSWorld tasks no token count was kept.
+- The price depends on how much input the service remembers between two steps. In the OSWorld run that was 76 %. If it remembered nothing, a task would cost 3 ¢ on average.
+- The five jobs in the film for 0.3.5 were run once each on another free service that remembers less: 0.40, 0.22, 0.22, 1.06 and 0.24 ¢, in 58, 46, 43, 81 and 42 seconds. They are of the same kinds as the everyday jobs, with new names and numbers.
 
 ## What we have not measured
 

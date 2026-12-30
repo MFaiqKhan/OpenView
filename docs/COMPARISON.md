@@ -7,7 +7,7 @@ These projects change every day. Found a mistake? Please open an issue.
 | | **OpenView** | OpenAI Skydive | DeskDive | Freefall | Opensky |
 |---|---|---|---|---|---|
 | Licence and price | MIT. Free with a local model, or pay your model service | Closed. ChatGPT Pro, $100–$500 a month (not in the EEA, UK or Switzerland), or a Business Premium seat | MIT or Apache-2.0. Local model or your own key | MIT. Local model or your own key | MIT. Local model, your own key or a ChatGPT sign-in |
-| Platforms | Linux: KDE Plasma 6 on Wayland; X11 less tested. Windows: early. macOS: in development | macOS 26+, Windows since 18 December. No Linux | macOS, Windows, Linux X11. On Wayland it can see but not yet act. One Rust binary, up to 21 MiB | macOS 14+ on Apple chips. Windows and Linux in preview | macOS, Windows, Linux (X11, GNOME Wayland, Hyprland; niri and Sway experimental) |
+| Platforms | Linux: KDE Plasma 6 on Wayland; X11 less tested. Windows: early. macOS: preview | macOS 26+, Windows since 18 December. No Linux | macOS, Windows, Linux X11. On Wayland it can see but not yet act. One Rust binary, up to 21 MiB | macOS 14+ on Apple chips. Windows and Linux in preview | macOS, Windows, Linux (X11, GNOME Wayland, Hyprland; niri and Sway experimental) |
 | Usage cap | None | Shared with ChatGPT Work and Codex: about 5 h a week (Pro 100) to 25 h (Pro 500) if spent only on Skydive. Background listening counts | None | None | None (a ChatGPT sign-in counts toward that plan) |
 | What the model gets | The front window only (plus the titles of other windows): its accessibility text and, if the model takes pictures, one picture per step. Live mode: 1 frame a second | Continuous video of the whole desktop, and your voice as audio. Claims 17× (Default) to 26× (Fastest) faster reactions than ChatGPT's older computer use | Screenshots without its own HUD, or periodic frames in live mode | Only changed frames, downscaled | Screenshots on demand, or a live session |
 | Hide apps and windows | Any app or window; password fields always | No: it sees what you see | Not in its README | `--exclude-app` (macOS) | Not in its README |
@@ -32,7 +32,7 @@ These projects change every day. Found a mistake? Please open an issue.
 
 ## When another one fits you better
 
-- **You use a Mac:** Skydive, Opensky, Freefall, DeskDive and MiniSkydive have a Mac app today. OpenView's is in development.
-- **You want an installer to click:** Opensky's Mac and Windows downloads are signed. OpenView is installed with a script.
+- **You use a Mac:** Skydive, Opensky, Freefall, DeskDive and MiniSkydive have a Mac app today. OpenView's is a preview.
+- **You want an installer without a warning:** Opensky's Mac and Windows downloads are signed. OpenView has installers, too, but they are not signed, so your computer warns you the first time.
 - **You want it to react to live video, for example in games:** Skydive and MiniSkydive are built for that.
 - **You use GNOME or Hyprland:** Opensky has guides for both. OpenView is built and tested on KDE.
