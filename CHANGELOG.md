@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 0.3.5 (30 December 2026)
+
+For Linux and Windows, now with installers. The Mac disk images are a preview.
 
 - **Folders that are links.** If Documents or the home folder is a link to another drive (or a short name on Windows), the last check before "done" saw no
   changes in the files there, and on Windows a file that OpenView had put in the recycle bin itself could not always be put back during the same task.
