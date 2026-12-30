@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OpenView: you talk, your computer does the work</title>
+<meta name="description" content="An open-source agent for Linux and Windows that uses your desktop the way you do. Five everyday jobs, 2.14 cents.">
+<meta property="og:title" content="OpenView: you talk, your computer does the work">
+<meta property="og:description" content="Open source, for Linux and Windows. Five everyday jobs, 2.14 cents.">
+<meta property="og:image" content="https://mfaiqkhan.github.io/OpenView/media/social-preview.png">
+<meta property="og:url" content="https://mfaiqkhan.github.io/OpenView/">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="site/icon.png">
+<style>
+@font-face{font-family:Funnel;src:url(site/Funnel.ttf);font-weight:300 800;font-display:swap}
+@font-face{font-family:Geist;src:url(site/Geist.ttf);font-weight:100 900;font-display:swap}
+@font-face{font-family:GMono;src:url(site/GeistMono.ttf);font-weight:100 900;font-display:swap}
+:root{--ink:#17161A;--mu:#6A6354;--bg:#F4EFE5;--line:#D9CFBC;--vi:#4F3DF0;--paper:#FFFDF8;color-scheme:light}
+*{box-sizing:border-box}html{scroll-behavior:smooth}
+body{margin:0;background:radial-gradient(1200px 800px at 15% 0,#FFFBF2,transparent),var(--bg);color:var(--ink);font:500 19px/1.55 Geist,system-ui,sans-serif;letter-spacing:-.011em;overflow-x:hidden}
+h1,h2,h3{font-family:Funnel,system-ui,sans-serif;font-weight:650;letter-spacing:-.05em;line-height:1;margin:0;text-wrap:balance}
+a{color:var(--vi)}p{margin:0}.w{width:min(1180px,100% - 48px);margin:auto}
+a:focus-visible,button:focus-visible{outline:3px solid var(--vi);outline-offset:4px;border-radius:12px}
+nav{display:flex;align-items:center;gap:28px;padding:24px 0}nav b{font:650 26px Funnel;letter-spacing:-.045em;display:flex;gap:11px;align-items:center;margin-right:auto}nav img{width:36px}nav a{color:var(--ink);text-decoration:none}nav a:hover{color:var(--vi)}
+.hero{display:grid;grid-template-columns:1.9fr 1fr;align-items:center;gap:24px;padding:48px 0 96px}
+h1{font-size:clamp(50px,7vw,98px)}.hero p{font-size:22px;color:var(--mu);margin:28px 0 34px;max-width:32em}
+.btns{display:flex;flex-wrap:wrap;gap:14px;align-items:center}
+.b{display:inline-flex;align-items:center;gap:13px;background:#0B0C0E;color:#fff;text-decoration:none;border:0;border-radius:40px;padding:17px 28px;font:600 19px Geist;cursor:pointer;transition:transform .2s cubic-bezier(.2,1.6,.4,1)}.b:hover{transform:translateY(-3px)}.b:active{transform:scale(.96)}.b.q{background:none;color:var(--ink);box-shadow:inset 0 0 0 1.5px var(--line)}
+.coin{perspective:1400px;display:grid;place-items:center;border:0;background:none;padding:0;cursor:pointer;justify-self:center}
+.coin .c{width:min(330px,62vw);aspect-ratio:1;position:relative;transform-style:preserve-3d;transform:rotateZ(-8deg) rotateY(var(--ry,18deg)) rotateX(var(--rx,-8deg));transition:transform .25s ease-out}
+.coin .c.spin{transition:transform 1.5s cubic-bezier(.15,.8,.25,1)}.coin i{position:absolute;inset:0;border-radius:50%;background:#7C828C}.coin i:nth-child(even){background:#9298A2}.coin svg{position:absolute;inset:0;backface-visibility:hidden}
+.sh{width:250px;height:34px;border-radius:50%;background:radial-gradient(closest-side,rgba(70,50,20,.35),transparent);margin-top:26px}
+.film{border-radius:28px;overflow:hidden;box-shadow:0 40px 90px rgba(60,44,20,.22);background:#EFE8DA}.film video{display:block;width:100%}
+.cap{color:var(--mu);font-size:16.5px;margin-top:18px;text-align:center}
+section{padding:120px 0 0}h2{font-size:clamp(40px,5.6vw,76px)}.lead{font-size:21px;color:var(--mu);margin-top:20px;max-width:38em}
+.jobs{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:72px;margin-top:20px}
+.job{min-height:88vh;display:flex;flex-direction:column;justify-content:center;gap:26px}.job h3{font-size:clamp(30px,3.4vw,46px);line-height:1.06}
+.job .v{border-radius:22px;overflow:hidden;background:#fff;box-shadow:0 30px 70px rgba(60,44,20,.2),0 0 0 1px rgba(20,16,10,.08)}.job video{display:block;width:100%;aspect-ratio:1.69;object-fit:cover;object-position:top}
+.till{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;justify-content:flex-end;padding-bottom:36px}
+.out{overflow:hidden;margin:0 14px;filter:drop-shadow(0 14px 20px rgba(60,44,20,.2))}
+.paper{background:var(--paper);font:500 17px/1.3 GMono,monospace;letter-spacing:-.02em;padding:20px 22px 34px;margin-top:9px;position:relative;transform:translateY(var(--y,100%));transition:transform .7s steps(14,end)}
+.paper:before{content:"";position:absolute;left:0;right:0;top:-9px;height:10px;background:conic-gradient(from 135deg at 50% 0,var(--paper) 90deg,transparent 0) 0 0/13px 10px}
+.paper h4{font:700 34px Funnel;letter-spacing:-.045em;text-align:center;margin:0}.paper small{display:block;text-align:center;color:var(--mu);font-size:13px}.paper hr{border:0;border-top:2px dashed #C9C3B6;margin:14px 0}
+.paper div{display:flex;justify-content:space-between;font-weight:600}.paper div+span{display:block;font-size:13.5px;color:var(--mu);margin-bottom:9px}.paper .tot{font-size:23px;font-weight:700}
+.isl{background:#0B0C0E;color:#fff;border-radius:42px;height:76px;display:flex;align-items:center;gap:18px;padding:0 28px;position:relative;box-shadow:0 18px 40px rgba(20,18,50,.25)}.isl .e{display:flex;gap:5px;align-items:center;height:34px}.isl .e i{width:5px;height:12px;border-radius:3px;background:#fff}.isl .e i:nth-child(3){background:#C9B8FF}.isl.on .e i{animation:eq .7s ease-in-out infinite alternate}.isl .e i:nth-child(2n){animation-delay:.2s!important}.isl .e i:nth-child(3n){animation-delay:.38s!important}@keyframes eq{to{height:32px}}
+.isl span{display:block;font-size:14px;line-height:1.3;font-weight:600;color:#C9B8FF}.isl b{display:block;font-size:18px;line-height:1.25;font-weight:500;white-space:nowrap}
+.grid40{display:grid;grid-template-columns:repeat(10,1fr);gap:12px;margin:48px 0 22px}.grid40 i{aspect-ratio:.9;background:var(--paper);border-radius:6px;display:grid;place-items:center;box-shadow:0 8px 18px rgba(60,44,20,.13);opacity:0;transform:translateY(24px) rotate(4deg);transition:.45s cubic-bezier(.2,1.5,.4,1);transition-delay:calc(var(--i)*22ms)}.grid40.in i{opacity:1;transform:rotate(var(--r))}.grid40 svg{width:46%;fill:none;stroke:var(--vi);stroke-width:5;stroke-linecap:round;stroke-linejoin:round}.grid40 .x svg{stroke:#D43D42}
+.fine{color:var(--mu);font-size:16.5px;max-width:54em}
+.hands{background:#3B2BD0;color:#fff;margin-top:130px;padding:110px 0;border-radius:44px}.hands .lead{color:#DAD4FF}
+.play{position:relative;height:300px;border-radius:26px;background:rgba(255,255,255,.09);margin:44px 0 20px;overflow:hidden;cursor:crosshair;touch-action:manipulation}
+.buy{position:absolute;left:0;top:0;width:170px;height:66px;border-radius:34px;background:#fff;color:#3B2BD0;font:650 27px/66px Funnel;text-align:center;letter-spacing:-.03em;will-change:transform;pointer-events:none}.buy.hit{background:#B9FFCF}
+.dot{position:absolute;width:44px;height:44px;margin:-22px;border-radius:50%;border:3px dashed #fff;pointer-events:none;animation:sp 2s linear}@keyframes sp{to{transform:rotate(300deg);opacity:.35}}.dot.no{border-style:solid;border-color:#FF9C94;animation:none}.dot.ok{border-style:solid;border-color:#B9FFCF;animation:none}
+.row{display:flex;gap:18px;flex-wrap:wrap;align-items:center;font-size:20px}.row button{background:#fff;color:#3B2BD0}.score{font:650 26px Funnel;letter-spacing:-.03em;min-height:1.4em}
+.vs{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:64px}.vs b{font:650 clamp(64px,9vw,128px)/1 Funnel;letter-spacing:-.05em}.vs b small{font-size:.32em;opacity:.75;margin-left:.25em;letter-spacing:-.02em}.vs p{color:#DAD4FF}
+.three{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin-top:48px}.three div{background:var(--paper);border:1.5px solid var(--line);border-radius:24px;padding:30px}.three h3{font-size:29px;margin-bottom:12px;line-height:1.08}.three p{color:var(--mu);font-size:18px}
+.dl{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin:44px 0 26px}.dl a{justify-content:flex-start;padding:16px 26px}.dl span{display:block;font:500 14px GMono;color:#B9B5C9;letter-spacing:-.03em}
+footer{padding:110px 0 60px;color:var(--mu);display:flex;gap:26px;flex-wrap:wrap}footer a{color:inherit}
+@media(max-width:900px){.hero,.jobs,.three,.dl,.vs{grid-template-columns:1fr}.hero{padding-top:24px}.coin{order:-1}.coin .c{width:200px}nav a:not(:last-child){display:none}.jobs{gap:0}.job{min-height:0;padding:44px 0}.till{position:static;height:auto;max-width:360px;margin:auto}.grid40{grid-template-columns:repeat(8,1fr);gap:8px}section{padding-top:84px}.hands{border-radius:28px;margin-top:84px;padding:70px 0}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+<div class="w">
+<nav><b><img src="site/icon.png" alt="">OpenView</b><a href="#jobs">What it does</a><a href="#hands">Play</a><a href="#get">Download</a><a href="https://github.com/MFaiqKhan/OpenView">GitHub</a></nav>
+<header class="hero">
+<div><h1>You talk.<br>Your computer does the work.</h1><p>OpenView is an open-source agent for Linux and Windows. It reads your screen, clicks, types and moves files, with the model you choose.</p>
+<div class="btns"><a class="b" id="main" href="#get">Download OpenView</a><a class="b q" href="#jobs">See what a nickel buys</a></div></div>
+<button class="coin" id="coin" aria-label="Flip the nickel"><span class="c"></span><span class="sh"></span></button>
+</header>
+<div class="film"><video controls playsinline preload="none" poster="site/poster.jpg" src="media/openview-0.3.5.mp4"></video></div>
+<p class="cap">57 seconds, with sound. Real recordings; waiting is cut out and some typing is sped up.</p>
+
+<section id="jobs"><h2>What does a nickel buy?</h2><p class="lead">Five jobs, recorded as they happened. The price is worked out from the tokens each one used.</p>
+<div class="jobs"><div>
+<article class="job" data-s="Downloads are tidy"><h3>“Tidy up my Downloads.”</h3><div class="v"><video muted loop playsinline preload="metadata" src="site/files.mp4" aria-label="PDFs and a song leave the Downloads folder"></video></div></article>
+<article class="job" data-s="Saved in Documents"><h3>“Write to my landlord. The door lock is broken.”</h3><div class="v"><video muted loop playsinline preload="metadata" src="site/letter.mp4" aria-label="A letter is typed in Writer"></video></div></article>
+<article class="job" data-s="sales.xlsx saved"><h3>“Work out the revenue for each row.”</h3><div class="v"><video muted loop playsinline preload="metadata" src="site/sheet.mp4" aria-label="A revenue column is filled in a spreadsheet"></video></div></article>
+<article class="job" data-s="Saved as Word"><h3>“Look up Maria Montessori, and make me a Word document.”</h3><div class="v"><video muted loop playsinline preload="metadata" src="site/wiki.mp4" aria-label="A Wikipedia article becomes a short document"></video></div></article>
+<article class="job" data-s="Here’s your change"><h3>“Order me a backpack and a candle.”</h3><div class="v"><video muted loop playsinline preload="metadata" src="site/form.mp4" aria-label="An order form is filled in and sent"></video></div></article>
+</div>
+<div><div class="till"><div class="out"><div class="paper" id="paper"><h4>OpenView</h4><small>0.3.5 · 30 DEC 2026</small><hr>
+<div>Tidy up Downloads<em style="font-style:normal">0.40¢</em></div><span>58 s</span><div>Letter to landlord<em style="font-style:normal">0.22¢</em></div><span>46 s</span><div>Revenue per row<em style="font-style:normal">0.22¢</em></div><span>43 s</span><div>Wikipedia → Word<em style="font-style:normal">1.06¢</em></div><span>81 s</span><div>Fill in order form<em style="font-style:normal">0.24¢</em></div><span>42 s</span>
+<hr><div class="tot">TOTAL<em style="font-style:normal">2.14¢</em></div><div style="font-weight:500">CASH<em style="font-style:normal">5.00¢</em></div><div style="color:var(--vi)">CHANGE<em style="font-style:normal">2.86¢</em></div></div></div>
+<div class="isl" id="isl"><div class="e"><i></i><i></i><i></i><i></i><i></i></div><div><span>Ready</span><b>Coin accepted</b></div></div></div></div></div>
+<p class="fine">DeepSeek V4.1 Flash, one run each, at DeepSeek’s list price of 30 December 2026. At its busy hours that doubles, and five jobs still fit in a nickel. The runs themselves went through a free service.</p></section>
+
+<section><h2>Forty jobs it had never seen. 38 right. 11 cents.</h2><div class="grid40" id="g"></div>
+<p class="fine">Our own test, planned before it ran: files, letters, sheets, forms and Wikipedia, eight of each. Documents got 6 of 8, and we had wanted 7. <a href="https://github.com/MFaiqKhan/OpenView/blob/main/docs/BENCHMARKS.md">Every number, and what failed</a>.</p></section>
+</div>
+
+<div class="hands" id="hands"><div class="w"><h2>Now you be the model.</h2><p class="lead">A model needs seconds to answer. So here, your click lands two seconds after you press. Hit the button.</p>
+<div class="play" id="play" tabindex="0" aria-label="Game: a button moves, your click lands two seconds late"><div class="buy" id="buy">Buy</div></div>
+<div class="row"><button class="b" id="help">Let OpenView’s trick do it</button><span class="score" id="score" aria-live="polite"></span></div>
+<div class="vs"><div><b>4<small>of 48</small></b><p>DeepSeek V4.1 Flash, clicking where it saw the button.</p></div><div><b>45<small>of 48</small></b><p>The same model, with OpenView following the button and aiming ahead.</p></div></div></div></div>
+
+<div class="w">
+<section><h2>You stay in charge.</h2><div class="three"><div><h3>It asks first</h3><p>Before buying, sending or deleting for good. You answer by voice, key or button.</p></div><div><h3>It undoes a whole task</h3><p>Your folders are copied before the first step. “Undo that” puts the files back. A sent message stays sent.</p></div><div><h3>It can stay at home</h3><p>With a local model, nothing about your screen leaves your computer. Your voice never does, with any model.</p></div></div></section>
+<section id="get"><h2>Download it. Open it. Talk.</h2><div class="dl">
+<a class="b" data-os="win" href="https://github.com/MFaiqKhan/OpenView/releases/latest/download/OpenView-Setup.exe"><div>Windows 10 and 11<span>OpenView-Setup.exe</span></div></a>
+<a class="b" data-os="deb" href="https://github.com/MFaiqKhan/OpenView/releases/latest/download/OpenView-linux.deb"><div>Ubuntu and Debian<span>.deb</span></div></a>
+<a class="b" href="https://github.com/MFaiqKhan/OpenView/releases/latest/download/OpenView-linux.rpm"><div>Fedora<span>.rpm</span></div></a>
+<a class="b" href="https://github.com/MFaiqKhan/OpenView/releases/latest/download/OpenView-linux-arch.pkg.tar.zst"><div>Arch, CachyOS<span>.pkg.tar.zst</span></div></a>
+<a class="b" href="https://github.com/MFaiqKhan/OpenView/releases/latest/download/OpenView-mac-apple.dmg"><div>Mac, Apple chip<span>preview .dmg</span></div></a>
+<a class="b" href="https://github.com/MFaiqKhan/OpenView/releases/latest/download/OpenView-mac-intel.dmg"><div>Mac, Intel<span>preview .dmg</span></div></a></div>
+<p class="fine">On Linux with Wayland it needs KDE Plasma 6. Windows is early, and the Mac version is a preview. The files are not signed with a paid certificate, so your computer warns you the first time. <a href="https://github.com/MFaiqKhan/OpenView#first-start">How to start</a>.</p></section>
+<footer><span>MIT licence. Made by <a href="https://github.com/MFaiqKhan">Muhammad Faiq Khan</a>.</span><a href="https://github.com/MFaiqKhan/OpenView">Source</a><a href="https://github.com/MFaiqKhan/OpenView/blob/main/docs/GUIDE.md">Guide</a><a href="https://github.com/MFaiqKhan/OpenView/blob/main/docs/COMPARISON.md">Compared with others</a><a href="https://github.com/MFaiqKhan/OpenView/blob/main/KNOWN_ISSUES.md">Known issues</a></footer>
+</div>
+<script>
+const $=i=>document.getElementById(i),calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+// the nickel
+const face=`<svg viewBox="-100 -100 200 200"><defs><radialGradient id="k" cx=".34" cy=".26" r=".95"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#D3D6DB"/><stop offset="1" stop-color="#9298A2"/></radialGradient><path id="a" d="M0 76A76 76 0 1 1 .1 76"/></defs><circle r="99.5" fill="#7C828C"/><circle r="97" fill="url(#k)"/><circle r="88" fill="none" stroke="#7C828C" stroke-opacity=".55" stroke-width="1.6"/><text font-family="Geist" font-weight="650" font-size="13" letter-spacing="3.6" fill="#50555E"><textPath href="#a" startOffset="50%" text-anchor="middle">· GOOD FOR FIVE JOBS ·</textPath></text><text y="33" text-anchor="middle" font-family="Funnel" font-weight="700" font-size="96" letter-spacing="-5" fill="#50555E">5¢</text></svg>`;
+const c=document.querySelector('.coin .c');c.innerHTML=[...Array(14)].map((_,i)=>`<i style="transform:translateZ(${i*1.6-11}px)"></i>`).join('')+face.replace('<svg','<svg style="transform:translateZ(12px)"')+face.replace('<svg','<svg style="transform:rotateY(180deg) translateZ(12px)"');
+let turn=0,mx=18,my=-8;const pose=()=>{c.style.setProperty('--ry',turn*360+mx+'deg');c.style.setProperty('--rx',my+'deg')};
+addEventListener('pointermove',e=>{if(calm||c.classList.contains('spin'))return;mx=(e.clientX/innerWidth-.5)*-44;my=(e.clientY/innerHeight-.5)*28;pose()},{passive:true});
+$('coin').onclick=()=>{c.classList.add('spin');turn+=3;pose();setTimeout(()=>c.classList.remove('spin'),1500)};
+// the receipt prints one line per job
+const jobs=[...document.querySelectorAll('.job')],paper=$('paper'),lines=[...paper.querySelectorAll(':scope>span')];let shown=-1;
+function print(n){if(n<=shown)return;shown=n;const p=paper.getBoundingClientRect(),end=n<0?paper.querySelector('hr'):n==jobs.length-1?null:lines[n];
+  const h=end?end.offsetTop+end.offsetHeight+10:paper.offsetHeight;paper.style.setProperty('--y',paper.offsetHeight-h+'px');const i=$('isl');i.classList.add('on');i.querySelector('span').textContent=n<0?'Ready':'Done';if(n>=0)i.querySelector('b').textContent=jobs[n].dataset.s;setTimeout(()=>i.classList.remove('on'),900)}
+shown=-2;print(-1);if(innerWidth<=900)print(jobs.length-1);
+const io=new IntersectionObserver(es=>es.forEach(e=>{const v=e.target;clearTimeout(v.t);if(e.isIntersecting){if(!calm)v.play().catch(()=>{});else v.controls=true;v.t=setTimeout(()=>print(jobs.indexOf(v.closest('.job'))),700)}else v.pause()}),{threshold:.6});jobs.forEach(j=>io.observe(j.querySelector('video')));
+// forty jobs
+$('g').innerHTML=[...Array(40)].map((_,i)=>{const x=i==13||i==30;return `<i class="${x?'x':''}" style="--i:${i};--r:${((i*37)%7-3)*.8}deg"><svg viewBox="0 0 40 40" role="img" aria-label="${x?'wrong':'right'}"><path d="${x?'M10 10L30 30M30 10L10 30':'M6 21L16 31L34 10'}"/></svg></i>`}).join('');
+new IntersectionObserver((e,o)=>{if(e[0].isIntersecting){$('g').classList.add('in');o.disconnect()}},{threshold:.25}).observe($('g'));
+// your click lands two seconds late
+const play=$('play'),buy=$('buy'),LATE=2000;let tries=0,hits=0,frozen=0,seen=false;const BW=170,BH=66;
+const tri=u=>{u-=Math.floor(u);return 1-Math.abs(2*u-1)},pos=t=>({x:20+(play.clientWidth-BW-40)*tri(t/5200),y:20+(play.clientHeight-BH-40)*tri(t/3700+.3)});
+(function loop(){if(seen&&!frozen){const p=pos(performance.now());buy.style.transform=`translate(${p.x}px,${p.y}px)`}requestAnimationFrame(loop)})();
+new IntersectionObserver(e=>seen=e[0].isIntersecting).observe(play);
+function shot(x,y,own){const d=document.createElement('div');d.className='dot';d.style.left=x+'px';d.style.top=y+'px';play.append(d);const at=performance.now()+LATE;
+  setTimeout(()=>{const p=pos(performance.now()),ok=x>=p.x-4&&x<=p.x+BW+4&&y>=p.y-4&&y<=p.y+BH+4;d.classList.add(ok?'ok':'no');if(own){tries++;hits+=ok}
+    if(ok&&!frozen){buy.style.transform=`translate(${p.x}px,${p.y}px)`;frozen=1;buy.textContent='Bought';buy.classList.add('hit');setTimeout(()=>{frozen=0;buy.textContent='Buy';buy.classList.remove('hit')},900)}
+    $('score').textContent=own?`You: ${hits} of ${tries}. ${ok?'You aimed ahead. So does OpenView.':'It was there when you looked.'}`:ok?'It knew where the button would be.':'Missed.';setTimeout(()=>d.remove(),900)},LATE);return at}
+play.addEventListener('pointerdown',e=>{const r=play.getBoundingClientRect();shot(e.clientX-r.left,e.clientY-r.top,true)});
+const aim=()=>{const p=pos(performance.now()+LATE);shot(p.x+BW/2,p.y+BH/2,false)};$('help').onclick=aim;
+// the right download first
+const ua=navigator.userAgent;if(/Windows/.test(ua)){const a=document.querySelector('[data-os=win]');$('main').href=a.href;$('main').textContent='Download for Windows'}
+</script>
+</body>
+</html>

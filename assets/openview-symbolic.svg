@@ -1,7 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16">
-  <g fill="none" stroke="#2e3436" stroke-linecap="round" stroke-width="1.4">
-    <path d="M1.5 7 Q8 0 14.5 7"/><path d="M1.5 9 Q8 16 14.5 9"/>
-    <line x1="6" y1="7" x2="6" y2="9"/><line x1="8" y1="5.5" x2="8" y2="10.5"/><line x1="10" y1="7" x2="10" y2="9"/>
-  </g>
-  <circle cx="3.6" cy="8" r="0.9" fill="#2e3436"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="16" height="16"><path fill="#2e3436" fill-rule="evenodd" d="M0 8C2.500 4.500 5 3 8 3S13.500 4.500 16 8C13.500 11.500 11 13 8 13S2.500 11.500 0 8ZM4 6v4h1V6ZM7 5v6h2V5ZM11 6v4h1V6Z"/></svg>

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **New logo:** a white eye with three sound bars on violet, with its own drawings for very small sizes.
+
 ## 0.3.5 (30 December 2026)
 
 For Linux and Windows, now with installers. The Mac disk images are a preview.
