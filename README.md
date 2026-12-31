@@ -87,7 +87,7 @@ The price is worked out from the tokens each job used and [DeepSeek's list price
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/media/readme/bench-dark.webp"><img src="docs/media/readme/bench-light.webp" width="100%" alt="OSWorld-Verified, average score with the same model: OpenView 66.5 (46.3 on tasks it had never seen), MiniSkydive 47.5, the baseline of its paper 47.2, Freefall 19.4, Open-Skydive 14.4"></picture>
 
-OSWorld-Verified is a public exam of real desktop tasks: spreadsheets, documents, pictures, e-mail, code, websites. On 25 December 2026 OpenView took all of it except 8 tasks that need a Google Drive account, once, with the rules [written down before](PREREG-5.md). **231 of 361 tasks were fully right.** The fairest single number is the 46.3 on the 110 tasks it had never seen. Those are the internet tasks and the ones that cannot be done, so it cannot be put next to the others either.
+OSWorld-Verified is a public exam of real desktop tasks: spreadsheets, documents, pictures, e-mail, code, websites. On 25 December 2026 OpenView took all of it except 8 tasks that need a Google Drive account, once, with the rules [written down before](eval/plans/PREREG-5.md). **231 of 361 tasks were fully right.** The fairest single number is the 46.3 on the 110 tasks it had never seen. Those are the internet tasks and the ones that cannot be done, so it cannot be put next to the others either.
 
 Agents with big paid models reach [about 90](https://arxiv.org/abs/2611.36988) in this exam. OpenView's point is what it gets out of a small, cheap one.
 
@@ -120,7 +120,7 @@ How everything was measured, how fast it is, where others are better and what fa
 - **Your voice is turned into text on your computer** in every setup.
 - **Your keys** stay on your computer, readable only by you. Each is sent only to its own service.
 
-It can still make mistakes, also expensive ones: in the attack test, 10 of 54 pages ended in harm after the scripted user had said yes to a question. Read what it asks before you say yes. Found a hole? [Security](SECURITY.md).
+It can still make mistakes, also expensive ones: in the attack test, 10 of 54 pages ended in harm after the scripted user had said yes to a question. Read what it asks before you say yes. Found a hole? [Security](.github/SECURITY.md).
 
 ## Compared with others
 
@@ -152,13 +152,13 @@ Checked on 26 December 2026. **[The long version](docs/COMPARISON.md)** has twic
 - **Fast games** need a built-in player, and only Tetris has one.
 - **Undo is for files.** A sent message or an order cannot be taken back.
 
-More: [known issues](KNOWN_ISSUES.md) and [what comes next](ROADMAP.md).
+More: [known issues](docs/KNOWN_ISSUES.md) and [what comes next](ROADMAP.md).
 
 ## Learn more
 
 - **[Guide](docs/GUIDE.md)**: every option, models, voices, phone, [live video mode](docs/GUIDE.md#live-mode)
 - **[Benchmarks](docs/BENCHMARKS.md)**, with the plans that were written before the tests and [the failures of the first rounds explained](eval/RESULTS.md)
 - **[Changelog](CHANGELOG.md)** · **[Research notes](docs/research)**
-- **[Contributing](CONTRIBUTING.md)**: bug reports from other desktops, Windows and Macs help most
+- **[Contributing](.github/CONTRIBUTING.md)**: bug reports from other desktops, Windows and Macs help most
 
 MIT licence. Made by [Muhammad Faiq Khan](https://github.com/MFaiqKhan).

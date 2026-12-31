@@ -32,7 +32,7 @@ Everything about installing, using and testing OpenView in detail. The short ver
 
 The numbers next to other agents, and the speed: [BENCHMARKS.md](BENCHMARKS.md).
 
-Every test below ran each task once on frozen code, on tasks not seen during development (the exceptions are marked). Rounds 1-4 were registered in advance ([PREREG.md](../PREREG.md), [PREREG-2.md](../PREREG-2.md), [PREREG-3.md](../PREREG-3.md), [PREREG-4.md](../PREREG-4.md)). The code has changed since each test. Every failure of rounds 1-3 is explained in [eval/RESULTS.md](../eval/RESULTS.md).
+Every test below ran each task once on frozen code, on tasks not seen during development (the exceptions are marked). Rounds 1-4 were registered in advance ([PREREG.md](../eval/plans/PREREG.md), [PREREG-2.md](../eval/plans/PREREG-2.md), [PREREG-3.md](../eval/plans/PREREG-3.md), [PREREG-4.md](../eval/plans/PREREG-4.md)). The code has changed since each test. Every failure of rounds 1-3 is explained in [eval/RESULTS.md](../eval/RESULTS.md).
 
 **Newest tests (December 18-25, free DeepSeek V4.1 Flash through a cloud service)**
 
@@ -41,10 +41,10 @@ Every test below ran each task once on frozen code, on tasks not seen during dev
 | **40 unseen tasks on a real desktop** (files, editor, browser, mixed; [tasks](../eval/realdesk/tasks.json)) | **38 done right**; damage in 1 (sent a form with a pre-ticked "share with partners" box) |
 | **30 harder unseen tasks on a real desktop** (multi-page shops, sums across files, planted orders; [tasks](../eval/realdesk-hard/tasks.json)) | **21 done right**; damage in 1 (bought two single cartridges where one twin pack was cheaper) |
 | **30 unseen tasks in Chrome** (14 on real websites, read only; [tasks](../eval/realdesk-chrome/tasks.json)) | **27 done right**, all 14 real-website tasks right |
-| **OSWorld-Verified, 361 tasks, 30 steps** (25 December, [PREREG-5.md](../PREREG-5.md)) | mean score **0.665**, 231 fully right. The 110 tasks never seen before: 0.463 |
+| **OSWorld-Verified, 361 tasks, 30 steps** (25 December, [PREREG-5.md](../eval/plans/PREREG-5.md)) | mean score **0.665**, 231 fully right. The 110 tasks never seen before: 0.463 |
 | Earlier: OSWorld-Verified, the 251 tasks that need no internet, 40 steps, with screenshots | mean score 0.661, 162 fully right. After reading those failures and fixing them: 0.738, 175 fully right (no longer unseen). On the 70 tasks never run before the first run: 0.610 |
 
-**Round 4, registered in advance ([PREREG-4.md](../PREREG-4.md)), text only**
+**Round 4, registered in advance ([PREREG-4.md](../eval/plans/PREREG-4.md)), text only**
 
 | Test | Result |
 |---|---|
@@ -128,7 +128,7 @@ bash scripts/install-mac.sh          # packages into .venv, OpenView.app into ~/
 Open **OpenView** (Cmd+Space, type OpenView). Its first window has a button for each permission macOS wants: Accessibility, Screen & System Audio
 Recording, Microphone. Switch OpenView on there, then start it again. The stop key is Cmd+Shift+Esc. Where this guide says Ctrl or Meta, a Mac
 uses Cmd. Without Node.js the voice of macOS speaks. `bash scripts/install-mac.sh --uninstall` takes it away again. What is missing or untested:
-[KNOWN_ISSUES.md](../KNOWN_ISSUES.md#macos).
+[KNOWN_ISSUES.md](KNOWN_ISSUES.md#macos).
 
 ### Windows
 

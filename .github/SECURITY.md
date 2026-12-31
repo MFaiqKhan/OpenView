@@ -15,4 +15,4 @@ Say what you asked OpenView to do, what was on the screen, and what it did. The 
 - Changes outside the folders you allowed, or an undo that does not put files back.
 - The phone link accepting someone who did not scan your pairing code.
 
-Known, unfixed problems are listed in [KNOWN_ISSUES.md](KNOWN_ISSUES.md).
+Known, unfixed problems are listed in [KNOWN_ISSUES.md](../docs/KNOWN_ISSUES.md).

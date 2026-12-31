@@ -1,4 +1,4 @@
-"""Works out the marks of test 14 (PREREG-14.md): every run of bench/osworld/run.py against itself, as it was at the first "done" and as it was at the end. Written before
+"""Works out the marks of test 14 (eval/plans/PREREG-14.md): every run of bench/osworld/run.py against itself, as it was at the first "done" and as it was at the end. Written before
 the first run. The runs are made with TANDEM_CHANGED=on TANDEM_KEEP_CHECKS=on TANDEM_FIRST=on (inside.py keeps what each last check was shown and what it said).
 
     python -m bench.osworld.checks marks RUNS...       folders of run.py

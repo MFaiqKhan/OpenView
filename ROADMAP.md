@@ -1,8 +1,8 @@
 # Shortcomings and what's coming
 
 OpenView is a very young project. This page says plainly what it cannot do yet and what gets fixed next.
-Smaller bugs, with details, are in [KNOWN_ISSUES.md](KNOWN_ISSUES.md). Want to help? Pick anything below and see
-[CONTRIBUTING.md](CONTRIBUTING.md).
+Smaller bugs, with details, are in [KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md). Want to help? Pick anything below and see
+[CONTRIBUTING.md](.github/CONTRIBUTING.md).
 
 ## What it cannot do well yet
 
@@ -21,7 +21,7 @@ Smaller bugs, with details, are in [KNOWN_ISSUES.md](KNOWN_ISSUES.md). Want to h
 - **Linux:** tested on KDE Plasma 6 Wayland. GNOME, X11 desktops and other distributions are barely tested.
 - **Windows:** the desktop test passes on a real Windows machine in CI, but no full tasks with a model have run on
   real Windows yet.
-- **macOS:** in development, not used by anybody yet ([KNOWN_ISSUES.md](KNOWN_ISSUES.md#macos)).
+- **macOS:** in development, not used by anybody yet ([KNOWN_ISSUES.md](docs/KNOWN_ISSUES.md#macos)).
 
 **Privacy**
 - With a cloud model, screenshots and screen text go to that provider. Hidden windows are blacked out first, but

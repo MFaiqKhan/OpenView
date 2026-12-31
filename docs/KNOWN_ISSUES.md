@@ -1,6 +1,6 @@
 # Known issues
 
-What OpenView cannot do yet, or does wrong in cases we know of. Updated on 23 December 2026. What was fixed is in [CHANGELOG.md](CHANGELOG.md).
+What OpenView cannot do yet, or does wrong in cases we know of. Updated on 23 December 2026. What was fixed is in [CHANGELOG.md](../CHANGELOG.md).
 Every number of tests and seconds comes from one computer (KDE Plasma 6.7 on Wayland, one monitor at 100%), unless it says something else.
 
 ## Safety
@@ -145,7 +145,7 @@ Every number of tests and seconds comes from one computer (KDE Plasma 6.7 on Way
 ## Windows
 
 Tested under Wine (Proton 11) and, without a model, on GitHub's Windows machine. Never used on a real Windows PC. The table in the
-[guide](docs/GUIDE.md) says what was covered.
+[guide](GUIDE.md) says what was covered.
 
 - **No settings, phone or changes window.** They are built with a toolkit that Windows does not have, so "Settings…", "Phone…" and "What changed…"
   in the island's menu do nothing there yet. Use the options of `openview start`, `openview phone` in a terminal, and `openview changes --text`.

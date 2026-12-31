@@ -1,4 +1,4 @@
-"""Works out the marks of test 13 (PREREG-13.md). Written before the first question of the test, frozen with the rest of the code.
+"""Works out the marks of test 13 (eval/plans/PREREG-13.md). Written before the first question of the test, frozen with the rest of the code.
 
     python -m bench.check.score13 QUICK LONG        two folders of bench.check.run: the quick looks and what was looked into; the ones that always think
     python -m bench.check.score13 QUICK LONG --practice        the same sums over the practice jobs (0 to 5), to see that this program works"""

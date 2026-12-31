@@ -4,7 +4,7 @@ What OpenView can do, how fast it is, where others are better, and how to repeat
 
 ## 1. Desktop tasks: OSWorld-Verified
 
-A public exam of real desktop tasks in spreadsheets, documents, pictures, e-mail, code and websites. On 25 December OpenView took all of it except the 8 tasks that need a Google Drive account: **361 tasks, once each, 30 steps, code frozen, rules [written before the run](../PREREG-5.md)**.
+A public exam of real desktop tasks in spreadsheets, documents, pictures, e-mail, code and websites. On 25 December OpenView took all of it except the 8 tasks that need a Google Drive account: **361 tasks, once each, 30 steps, code frozen, rules [written before the run](../eval/plans/PREREG-5.md)**.
 
 <img src="media/osworld.svg" width="830" alt="Average score with the same model: OpenView 66.5, MiniSkydive 47.5, its baseline 47.2, Freefall 19.4, Open-Skydive 14.4">
 
@@ -99,7 +99,7 @@ The runs went through free services, so nobody paid these prices. They are worke
 
 | | tasks | middle task | average | dearest | all together |
 |---|---|---|---|---|---|
-| Everyday jobs, never seen before ([plan](../PREREG-11.md)), 28 December | 40 | 0.2 ¢ | 0.3 ¢ | | 11 ¢ |
+| Everyday jobs, never seen before ([plan](../eval/plans/PREREG-11.md)), 28 December | 40 | 0.2 ¢ | 0.3 ¢ | | 11 ¢ |
 | OSWorld-Verified, 25 December | 353 | 0.6 ¢ | 0.85 ¢ | 3.6 ¢ | $2.99 |
 
 - 38 of the 40 everyday jobs were right. We had asked for 7 of 8 in each of five kinds; Word documents got 6, so by our own rule the test was not passed.

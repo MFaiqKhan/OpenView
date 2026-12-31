@@ -1,5 +1,5 @@
 """Do the objections of test 13 name the slip that was really there? Forty slips that were noticed, ten of each way, in mixed order and without the name of the way.
-Written before any answer of the test was read (PREREG-13.md, "Also reported").
+Written before any answer of the test was read (eval/plans/PREREG-13.md, "Also reported").
 
     python -m bench.check.blind show QUICK LONG            prints them with numbers; which way said what goes into QUICK/blind-key.json, which is not opened before judging
     python -m bench.check.blind count QUICK yynyp...       one letter for each: y = names it, p = names it among wrong things or only roughly, n = something else"""

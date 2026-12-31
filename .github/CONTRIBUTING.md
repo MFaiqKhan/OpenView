@@ -62,7 +62,7 @@ scripts/contained.sh -- .venv/bin/python tests/hands.py # real programs in a pri
 
 `scripts/contained.sh` starts a private desktop with no access to your home folder, your drives, your trash or your real session. Please do not test the agent on your own desktop with a separate home folder instead. KDE's file manager shows the trash of every mounted drive, and on 16 December 2026 a test run restored three of the developer's deleted files from it.
 
-The guide's [Tests](docs/GUIDE.md#tests) section lists every desktop test.
+The guide's [Tests](../docs/GUIDE.md#tests) section lists every desktop test.
 
 ## What a good pull request looks like
 
@@ -80,7 +80,7 @@ The guide's [Tests](docs/GUIDE.md#tests) section lists every desktop test.
 | **Real Windows** | Windows has been tested only under Wine. A run of `tests/windows_desktop.py` on a real Windows 10 or 11 PC, with its output, would help a lot. | `scripts/pack-windows.sh`, `tandem/backends/windows.py` |
 | **Benchmarks** | OSWorld runs through `bench/osworld/run.py`. More runs with other models, and WindowsAgentArena, are welcome. | `bench/` |
 | **Other languages** | Voice, the wake word and the gate's word lists are English first. | `tandem/voice.py`, `tandem/safety.py` |
-| **Known problems** | Each item in [KNOWN_ISSUES.md](KNOWN_ISSUES.md) is a possible first issue. | |
+| **Known problems** | Each item in [KNOWN_ISSUES.md](../docs/KNOWN_ISSUES.md) is a possible first issue. | |
 
 ## Reporting a bug
 

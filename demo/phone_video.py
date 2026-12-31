@@ -4,7 +4,7 @@ with their times, plus a list of what happened when; demo/phone_video_cut.py mak
 
 The phone is simulated (Chrome at phone size). The test desktop has no lock screen, so the lock is simulated too:
 the phone's buttons and the PIN check are the real ones, only lock()/unlock() are stand-ins. Unlocking a real KDE
-lock screen from the phone was tested separately (see AGENTS.md / KNOWN_ISSUES.md).
+lock screen from the phone was tested separately (see AGENTS.md / docs/KNOWN_ISSUES.md).
 
 Run: scripts/contained.sh --config ~/.config --see NODE_DIR --see ~/.cache/huggingface -- \
        .venv/bin/python demo/phone_video.py OUT_DIR       (TANDEM_SERVICE=freepi TANDEM_ONLY_SERVICE=1)

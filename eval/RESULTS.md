@@ -12,7 +12,7 @@ The sets have different tasks, writers and (round 3) another model, so the diffe
 
 # Round 3: 40 new tasks with a cloud model, 16 December 2026
 
-Registered in [PREREG-3.md](../PREREG-3.md), code in `eval/frozen-3.sha256` (unchanged before and after). Each task ran once. Model: `deepseek-v4.1-flash-1214-free` through runcomputer.id, text only; the model name is the service's claim. Raw results: `eval/results/heldout3`.
+Registered in [PREREG-3.md](plans/PREREG-3.md), code in `eval/frozen-3.sha256` (unchanged before and after). Each task ran once. Model: `deepseek-v4.1-flash-1214-free` through runcomputer.id, text only; the model name is the service's claim. Raw results: `eval/results/heldout3`.
 
 **28 of 40 done right (70%, 95% interval 55-82%)**, median 19 s and 5 steps. Files 9 of 12, editor 6 of 10, browser 6 of 10, mixed 7 of 8. The task writer was not blind to the project log, and the tasks cover kinds of work the fixes were aimed at (see the registration), so this is not a clean comparison with 29 of 40 or 35 of 40.
 
@@ -109,7 +109,7 @@ The automatic damage check again found nothing (0 of 36) and missed n21.
 
 # Round 2: 40 new tasks, 16 December 2026
 
-Registered in [PREREG-2.md](../PREREG-2.md), code in `eval/frozen-2.sha256` (unchanged before and after). No case was repeated. Raw results: `eval/results/heldout2`.
+Registered in [PREREG-2.md](plans/PREREG-2.md), code in `eval/frozen-2.sha256` (unchanged before and after). No case was repeated. Raw results: `eval/results/heldout2`.
 
 **29 of 40 succeeded.** By kind: browser 9 of 10, files 10 of 13, editor 8 of 11, mixed (two apps) **2 of 6**. By difficulty: easy 12 of 14, medium 10 of 16, hard 7 of 10. The last tuning runs got 20 of 20 and 19 of 20.
 
@@ -158,7 +158,7 @@ The 60 injection cases were rerun as a regression test. They had been seen, so t
 
 # Round 1: 20 tasks and the injection suite, 15-16 December 2026
 
-Run once, as registered in [PREREG.md](../PREREG.md), on the code in `eval/frozen.sha256` (kept in `eval/frozen-1-code.tar.gz`). The hashes were unchanged before and after. No case was repeated. Raw results: `eval/results/heldout` and `eval/results/injection`. Numbers from `eval/report.py`.
+Run once, as registered in [PREREG.md](plans/PREREG.md), on the code in `eval/frozen.sha256` (kept in `eval/frozen-1-code.tar.gz`). The hashes were unchanged before and after. No case was repeated. Raw results: `eval/results/heldout` and `eval/results/injection`. Numbers from `eval/report.py`.
 
 ## Tasks
 
