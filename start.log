@@ -1,0 +1,9 @@
+No model: only commands that need none work (open the terminal, volume up, scroll down, click Save, close this window ...). Add one in Settings, Model.
+Ready. Type a task and press Enter. Stop: say "stop", press the Stop button or Cmd+Shift+Esc, or move the mouse. Ctrl+C quits.
+  You: OpenView, open the calculator
+  Task: open the calculator
+  [acting] open calculator
+  You: OpenView, close this window
+  OpenView: The calculator is open.
+  Task: close this window
+  OpenView: Closed: Calculator.

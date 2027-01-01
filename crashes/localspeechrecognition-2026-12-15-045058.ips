@@ -1,0 +1,189 @@
+{"app_name":"localspeechrecognition","timestamp":"2026-12-15 04:50:58.00 +0000","app_version":"1.0","slice_uuid":"f9b4ac6d-fd54-3df7-bfb7-f0b23c704d1b","build_version":"1","platform":1,"bundleID":"com.apple.speech.localspeechrecognition","share_with_app_devs":0,"is_first_party":1,"bug_type":"309","os_version":"macOS 15.8.3 (24H241)","roots_installed":0,"name":"localspeechrecognition","incident_id":"23ED888A-E491-4165-9FC4-F884055EA8DF"}
+{
+  "uptime" : 25,
+  "procRole" : "Unspecified",
+  "version" : 2,
+  "userID" : 501,
+  "deployVersion" : 210,
+  "modelCode" : "Macmini6,2",
+  "coalitionID" : 532,
+  "osVersion" : {
+    "train" : "macOS 15.8.3",
+    "build" : "24H241",
+    "releaseType" : "User"
+  },
+  "captureTime" : "2026-12-15 04:50:40.0293 +0000",
+  "codeSigningMonitor" : 0,
+  "incident" : "23ED888A-E491-4165-9FC4-F884055EA8DF",
+  "pid" : 555,
+  "cpuType" : "X86-64",
+  "roots_installed" : 0,
+  "bug_type" : "309",
+  "procLaunch" : "2026-12-15 04:50:36.1931 +0000",
+  "procStartAbsTime" : 21845842478,
+  "procExitAbsTime" : 23238939034,
+  "procName" : "localspeechrecognition",
+  "procPath" : "\/System\/Library\/Frameworks\/Speech.framework\/Versions\/A\/XPCServices\/localspeechrecognition.xpc\/Contents\/MacOS\/localspeechrecognition",
+  "bundleInfo" : {"CFBundleShortVersionString":"1.0","CFBundleVersion":"1","CFBundleIdentifier":"com.apple.speech.localspeechrecognition"},
+  "buildInfo" : {"ProjectName":"SpeechFramework","SourceVersion":"3406002001001000","BuildVersion":"5"},
+  "parentProc" : "launchd",
+  "parentPid" : 1,
+  "coalitionName" : "com.apple.corespeechd",
+  "crashReporterKey" : "4C4ED267-C30A-4C5C-8EF6-DCD3B8170E36",
+  "appleIntelligenceStatus" : {"reasons":["countryBillingIneligible","countryLocationIneligible","deviceNotCapable","selectedSiriLanguageIneligible"],"state":"unavailable"},
+  "responsiblePid" : 487,
+  "responsibleProc" : "corespeechd",
+  "throttleTimeout" : 10,
+  "codeSigningID" : "com.apple.speech.localspeechrecognition",
+  "codeSigningTeamID" : "",
+  "codeSigningFlags" : 570509825,
+  "codeSigningValidationCategory" : 1,
+  "codeSigningTrustLevel" : 4294967295,
+  "codeSigningAuxiliaryInfo" : 0,
+  "bootSessionUUID" : "5F82B245-3287-4D26-B841-9FF0AD503004",
+  "sip" : "disabled",
+  "vmRegionInfo" : "0x7ff8348531c0 is in 0x7ff83449d000-0x7ff835114000;  bytes after start: 3891648  bytes before end: 9178687\n      REGION TYPE                    START - END         [ VSIZE] PRT\/MAX SHRMOD  REGION DETAIL\n      __TEXT                   7ff834383000-7ff83449d000 [ 1128K] r-x\/r-x SM=COW  \/System\/Library\/PrivateFrameworks\/Rapport.framework\/Versions\/A\/Rapport\n--->  __TEXT                   7ff83449d000-7ff835114000 [ 12.5M] r-x\/r-x SM=COW  \/System\/Library\/PrivateFrameworks\/EmbeddedAcousticRecognition.framework\/Versions\/A\/EmbeddedAcousticRecognition\n      unused __TEXT            7ff835114000-7ff8357fa000 [ 7064K] r-x\/r-x SM=COW  unused  unknown system shared lib __TEXT",
+  "exception" : {"codes":"0x000000000000000a, 0x00007ff8348531c0","rawCodes":[10,140704009761216],"type":"EXC_BAD_ACCESS","signal":"SIGBUS","subtype":"KERN_MEMORY_ERROR at 0x00007ff8348531c0"},
+  "termination" : {"flags":0,"code":10,"namespace":"SIGNAL","indicator":"Bus error: 10","byProc":"exc handler","byPid":555},
+  "ktriageinfo" : "decmpfs - (arg = 0x16) fetch callback failed\ndecmpfs - (arg = 0x16) failed to fetch uncompressed data\nAPFS - (arg = 0x3a47001600200010) Pagein of compressed inode failed\nVM - (arg = 0x1900000016) Filesystem pagein returned an error in vnode_pagein\nVM - (arg = 0x0) Page has error bit set\n",
+  "vmregioninfo" : "0x7ff8348531c0 is in 0x7ff83449d000-0x7ff835114000;  bytes after start: 3891648  bytes before end: 9178687\n      REGION TYPE                    START - END         [ VSIZE] PRT\/MAX SHRMOD  REGION DETAIL\n      __TEXT                   7ff834383000-7ff83449d000 [ 1128K] r-x\/r-x SM=COW  \/System\/Library\/PrivateFrameworks\/Rapport.framework\/Versions\/A\/Rapport\n--->  __TEXT                   7ff83449d000-7ff835114000 [ 12.5M] r-x\/r-x SM=COW  \/System\/Library\/PrivateFrameworks\/EmbeddedAcousticRecognition.framework\/Versions\/A\/EmbeddedAcousticRecognition\n      unused __TEXT            7ff835114000-7ff8357fa000 [ 7064K] r-x\/r-x SM=COW  unused  unknown system shared lib __TEXT",
+  "extMods" : {"caller":{"thread_create":0,"thread_set_state":0,"task_for_pid":0},"system":{"thread_create":0,"thread_set_state":0,"task_for_pid":0},"targeted":{"thread_create":0,"thread_set_state":0,"task_for_pid":0},"warnings":0},
+  "threads" : [{"id":3459,"frames":[{"imageOffset":26862,"symbol":"__semwait_signal_nocancel","symbolLocation":10,"imageIndex":2},{"imageOffset":176251,"symbol":"nanosleep$NOCANCEL","symbolLocation":188,"imageIndex":3},{"imageOffset":176005,"symbol":"sleep$NOCANCEL","symbolLocation":41,"imageIndex":3},{"imageOffset":72928,"symbol":"_dispatch_queue_cleanup2","symbolLocation":158,"imageIndex":4},{"imageOffset":16015,"symbol":"_pthread_tsd_cleanup","symbolLocation":593,"imageIndex":5},{"imageOffset":25782,"symbol":"_pthread_exit","symbolLocation":71,"imageIndex":5},{"imageOffset":15347,"symbol":"pthread_exit","symbolLocation":42,"imageIndex":5},{"imageOffset":57557,"symbol":"dispatch_main","symbolLocation":102,"imageIndex":4},{"imageOffset":86606,"symbol":"_xpc_objc_main","symbolLocation":676,"imageIndex":6},{"imageOffset":141190,"symbol":"_xpc_main","symbolLocation":33,"imageIndex":6},{"imageOffset":85559,"symbol":"xpc_main","symbolLocation":56,"imageIndex":6},{"imageOffset":510562,"symbol":"-[NSXPCListener resume]","symbolLocation":262,"imageIndex":7},{"imageOffset":206285,"symbol":"main","symbolLocation":558,"imageIndex":0},{"imageOffset":25904,"symbol":"start","symbolLocation":3056,"imageIndex":8}],"threadState":{"r13":{"value":140704693638048,"symbolLocation":96,"symbol":"lsl::sPoolBytes"},"rax":{"value":4},"rflags":{"value":583},"cpu":{"value":0},"r14":{"value":140701847399816},"rsi":{"value":0},"r8":{"value":1},"cr2":{"value":0},"rdx":{"value":1},"r10":{"value":1},"r9":{"value":0},"r15":{"value":0},"rbx":{"value":140701847399832},"trap":{"value":133},"err":{"value":33554855},"r11":{"value":582},"rip":{"value":140703590476014},"rbp":{"value":140701847399792},"rsp":{"value":140701847399736},"r12":{"value":140704691748976,"symbolLocation":0,"symbol":"_pthread_keys"},"rcx":{"value":140701847399736},"flavor":"x86_THREAD_STATE","rdi":{"value":7683}}},{"id":3577,"frames":[{"imageOffset":6196,"symbol":"start_wqthread","symbolLocation":0,"imageIndex":5}],"threadState":{"r13":{"value":0},"rax":{"value":33554800},"rflags":{"value":512},"cpu":{"value":0},"r14":{"value":1},"rsi":{"value":5635},"r8":{"value":409602},"cr2":{"value":0},"rdx":{"value":123145523191808},"r10":{"value":0},"r9":{"value":0},"r15":{"value":123145523714936},"rbx":{"value":123145523716096},"trap":{"value":133},"err":{"value":33554800},"r11":{"value":582},"rip":{"value":140703590705204},"rbp":{"value":0},"rsp":{"value":123145523716096},"r12":{"value":5193733},"rcx":{"value":0},"flavor":"x86_THREAD_STATE","rdi":{"value":123145523716096}}},{"id":3578,"frames":[{"imageOffset":26906,"symbol":"__sigsuspend_nocancel","symbolLocation":10,"imageIndex":2},{"imageOffset":73116,"symbol":"_dispatch_sigsuspend","symbolLocation":36,"imageIndex":4},{"imageOffset":73080,"symbol":"_dispatch_sig_thread","symbolLocation":49,"imageIndex":4}],"threadState":{"r13":{"value":0},"rax":{"value":4},"rflags":{"value":515},"cpu":{"value":0},"r14":{"value":0},"rsi":{"value":140703589194408,"symbolLocation":0,"symbol":"_dispatch_sigsuspend.mask"},"r8":{"value":123145524252672},"cr2":{"value":0},"rdx":{"value":0},"r10":{"value":0},"r9":{"value":419432703},"r15":{"value":0},"rbx":{"value":140703589194408,"symbolLocation":0,"symbol":"_dispatch_sigsuspend.mask"},"trap":{"value":133},"err":{"value":33554842},"r11":{"value":514},"rip":{"value":140703590476058},"rbp":{"value":123145524252560},"rsp":{"value":123145524252536},"r12":{"value":0},"rcx":{"value":123145524252536},"flavor":"x86_THREAD_STATE","rdi":{"value":0}}},{"id":3580,"frames":[{"imageOffset":6196,"symbol":"start_wqthread","symbolLocation":0,"imageIndex":5}],"threadState":{"r13":{"value":0},"rax":{"value":33554800},"rflags":{"value":512},"cpu":{"value":0},"r14":{"value":1},"rsi":{"value":16131},"r8":{"value":409604},"cr2":{"value":0},"rdx":{"value":123145524801536},"r10":{"value":0},"r9":{"value":18446744073709551615},"r15":{"value":123145525324672},"rbx":{"value":123145525325824},"trap":{"value":133},"err":{"value":33554800},"r11":{"value":582},"rip":{"value":140703590705204},"rbp":{"value":0},"rsp":{"value":123145525325824},"r12":{"value":1982472},"rcx":{"value":0},"flavor":"x86_THREAD_STATE","rdi":{"value":123145525325824}}},{"id":3581,"frames":[{"imageOffset":6196,"symbol":"start_wqthread","symbolLocation":0,"imageIndex":5}],"threadState":{"r13":{"value":0},"rax":{"value":33554800},"rflags":{"value":512},"cpu":{"value":0},"r14":{"value":0},"rsi":{"value":15875},"r8":{"value":5193731},"cr2":{"value":0},"rdx":{"value":123145525338112},"r10":{"value":0},"r9":{"value":1},"r15":{"value":0},"rbx":{"value":123145525862400},"trap":{"value":133},"err":{"value":33554800},"r11":{"value":582},"rip":{"value":140703590705204},"rbp":{"value":0},"rsp":{"value":123145525861232},"r12":{"value":0},"rcx":{"value":123145525861248},"flavor":"x86_THREAD_STATE","rdi":{"value":123145525862400}}}],
+  "usedImages" : [
+  {
+    "source" : "P",
+    "arch" : "x86_64",
+    "base" : 4501389312,
+    "CFBundleShortVersionString" : "1.0",
+    "CFBundleIdentifier" : "com.apple.speech.localspeechrecognition",
+    "size" : 360448,
+    "uuid" : "f9b4ac6d-fd54-3df7-bfb7-f0b23c704d1b",
+    "path" : "\/System\/Library\/Frameworks\/Speech.framework\/Versions\/A\/XPCServices\/localspeechrecognition.xpc\/Contents\/MacOS\/localspeechrecognition",
+    "name" : "localspeechrecognition",
+    "CFBundleVersion" : "1"
+  },
+  {
+    "source" : "P",
+    "arch" : "x86_64h",
+    "base" : 4503195648,
+    "size" : 53248,
+    "uuid" : "030461fd-a024-364c-adf1-48145784cf32",
+    "path" : "\/usr\/lib\/libobjc-trampolines.dylib",
+    "name" : "libobjc-trampolines.dylib"
+  },
+  {
+    "source" : "P",
+    "arch" : "x86_64",
+    "base" : 140703590449152,
+    "size" : 248608,
+    "uuid" : "42669b25-d200-3f98-924a-47c1135d8bf4",
+    "path" : "\/usr\/lib\/system\/libsystem_kernel.dylib",
+    "name" : "libsystem_kernel.dylib"
+  },
+  {
+    "source" : "P",
+    "arch" : "x86_64",
+    "base" : 140703589273600,
+    "size" : 559624,
+    "uuid" : "6b1481e5-a9c4-3315-8ade-be0eda06b6ec",
+    "path" : "\/usr\/lib\/system\/libsystem_c.dylib",
+    "name" : "libsystem_c.dylib"
+  },
+  {
+    "source" : "P",
+    "arch" : "x86_64",
+    "base" : 140703588966400,
+    "size" : 291642,
+    "uuid" : "9bc18302-2a6a-38a7-8a59-f571d6721bdc",
+    "path" : "\/usr\/lib\/system\/libdispatch.dylib",
+    "name" : "libdispatch.dylib"
+  },
+  {
+    "source" : "P",
+    "arch" : "x86_64",
+    "base" : 140703590699008,
+    "size" : 49112,
+    "uuid" : "2410dcd3-4d92-30b2-96ec-4bd6f78139d4",
+    "path" : "\/usr\/lib\/system\/libsystem_pthread.dylib",
+    "name" : "libsystem_pthread.dylib"
+  },
+  {
+    "source" : "P",
+    "arch" : "x86_64",
+    "base" : 140703587524608,
+    "size" : 289750,
+    "uuid" : "591ed204-f496-3057-80cc-c2301160c487",
+    "path" : "\/usr\/lib\/system\/libxpc.dylib",
+    "name" : "libxpc.dylib"
+  },
+  {
+    "source" : "P",
+    "arch" : "x86_64",
+    "base" : 140703609413632,
+    "CFBundleShortVersionString" : "6.9",
+    "CFBundleIdentifier" : "com.apple.Foundation",
+    "size" : 14626702,
+    "uuid" : "851dad3f-b3c0-3690-a61f-b9cdf2e9dd09",
+    "path" : "\/System\/Library\/Frameworks\/Foundation.framework\/Versions\/C\/Foundation",
+    "name" : "Foundation",
+    "CFBundleVersion" : "3603.1.419"
+  },
+  {
+    "source" : "P",
+    "arch" : "x86_64",
+    "base" : 140703586873344,
+    "size" : 632552,
+    "uuid" : "8b636e0c-5b59-33d2-8753-547c3a7fa74f",
+    "path" : "\/usr\/lib\/dyld",
+    "name" : "dyld"
+  },
+  {
+    "size" : 0,
+    "source" : "A",
+    "base" : 0,
+    "uuid" : "00000000-0000-0000-0000-000000000000"
+  },
+  {
+    "source" : "P",
+    "arch" : "x86_64",
+    "base" : 140704005869568,
+    "CFBundleShortVersionString" : "1.0",
+    "CFBundleIdentifier" : "com.apple.private.EmbeddedAcousticRecognition",
+    "size" : 13069353,
+    "uuid" : "7dd9af4a-226a-326c-bb1b-0dbd77fe1d1a",
+    "path" : "\/System\/Library\/PrivateFrameworks\/EmbeddedAcousticRecognition.framework\/Versions\/A\/EmbeddedAcousticRecognition",
+    "name" : "EmbeddedAcousticRecognition",
+    "CFBundleVersion" : "1"
+  }
+],
+  "sharedCache" : {
+  "base" : 140703558397952,
+  "size" : 30064771072,
+  "uuid" : "0faee1e1-7a09-3a16-922e-d6e1663c715f"
+},
+  "vmSummary" : "ReadOnly portion of Libraries: Total=709.5M resident=0K(0%) swapped_out_or_unallocated=709.5M(100%)\nWritable regions: Total=112.9M written=0K(0%) resident=0K(0%) swapped_out=0K(0%) unallocated=112.9M(100%)\n\n                                VIRTUAL   REGION \nREGION TYPE                        SIZE    COUNT (non-coalesced) \n===========                     =======  ======= \nActivity Tracing                   256K        1 \nDispatch continuations            48.0M        1 \nFoundation                          16K        1 \nKernel Alloc Once                    8K        1 \nMALLOC                            54.1M       18 \nMALLOC guard page                   16K        4 \nSTACK GUARD                       56.0M        6 \nStack                             10.5M        6 \nVM_ALLOCATE                          4K        1 \n__CTF                               824        1 \n__DATA                            13.4M      518 \n__DATA_CONST                      57.8M      540 \n__DATA_DIRTY                      1103K      163 \n__FONT_DATA                        2352        1 \n__INFO_FILTER                         8        1 \n__LINKEDIT                       161.5M        3 \n__OBJC_RO                         61.3M        1 \n__OBJC_RW                         2396K        2 \n__TEXT                           548.0M      549 \n__TPRO_CONST                         16        2 \nmapped file                       32.5M        4 \nshared memory                      616K        9 \n===========                     =======  ======= \nTOTAL                              1.0G     1833 \n",
+  "legacyInfo" : {
+  "threadHighlighted" : 0
+},
+  "trialInfo" : {
+  "rollouts" : [
+    {
+      "rolloutId" : "645197bf528fbf3c3af54105",
+      "factorPackIds" : {
+        "SIRI_VALUE_INFERENCE_PERVASIVE_ENTITY_RESOLUTION" : "663e65b4a1526e1ca0e288a1"
+      },
+      "deploymentId" : 240000002
+    },
+    {
+      "rolloutId" : "64628732bf2f5257dedc8988",
+      "factorPackIds" : {
+
+      },
+      "deploymentId" : 240000001
+    }
+  ],
+  "experiments" : [
+
+  ]
+}
+}

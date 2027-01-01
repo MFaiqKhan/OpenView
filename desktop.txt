@@ -1,0 +1,318 @@
+== editor
+PASS the picture has the size of the screen 1920x1080 -> (720, 1280, 3) in 1.67s [2 s]
+   a picture takes 71 ms
+PASS not locked  [3 s]
+PASS the stop key is registered Cmd+Shift+Esc [3 s]
+PASS the mouse goes where it should (960.0, 540.0) [3 s]
+PASS its own moves do not look like the user's  [3 s]
+   opened text editor: window 'list.txt'
+PASS TextEdit opens the file and is in front 'list.txt' [{'id': 43, 'title': 'list.txt', 'app': 'textedit', 'cls': 'com.apple.textedit', 'pid': 6456, 'box': (213, 75, 661, 433), 'active': True}] [5 s]
+PASS its text is read 'milk\neggs and ham\nbread\n' 1 text ''; 1 button 'Close window'; 1 button 'Full screen'; 1 button 'Minimize window'; 1 button 'document actions'; 1 image 'list.txt'; 1 static 'list.txt'; 1 menu 'Apple'; 1 menu 'TextEdit'; 1 menu 'File'; 1 menu 'Edit'; 1 menu 'Format'; 1 menu 'View'; 1 menu 'Window'; 1 menu 'Help' [12 s]
+PASS edit_text changes one word changed 1 place. Lines gone: 'eggs and ham'; Lines new: 'eggs and cheese'. NOT SAVED yet: key ctrl+s saves it [14 s]
+PASS append_text adds a line, with signs no keyboard has added at the end: 'tea €5 – über'. NOT SAVED yet: key ctrl+s saves it [16 s]
+PASS the open file is known by its path /private/var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/openview-mac-i4wx060y/home/Documents/list.txt [16 s]
+PASS ctrl+s saves it 'milk\neggs and cheese\nbread\ntea €5 – über\n' [16 s]
+   its keys, with the windows and the field at that moment: [(17.2, 'cmd+alt+shift+s', 1, 'milk\neggs and …e\nbread\ntea €5 – über\n (41)'), (19.5, 'ctrl+a', 1, 'list'), (19.9, 'cmd+shift+g', 1, 'list copy.txt'), (23.3, 'ctrl+a', 1, ''), (26.3, 'Return', 1, '/private/var/f…4wx060y/home/Documents (93)'), (27.2, 'Return', 1, 'list copy.txt')]
+PASS save_as goes through the Save dialog saved as ~/Documents/list copy.txt | front 'list copy.txt' |  | ['list copy.txt', 'list.txt'] [29 s]
+PASS a new empty document Untitled [30 s]
+PASS typing 60 signs in 1.8s 'Hello, World! 100% [ok] {x} @home 🍵 日本\n\tsecond line "quoted"' [32 s]
+PASS two windows are listed, the front one last [('list copy.txt', False), ('Untitled', True)] [32 s]
+PASS focus_window brings the other one forward list copy.txt [32 s]
+PASS the Open window is recognised {'title': 'Open', 'folder': 'Documents', 'field': 'Save As', 'pid': 6456} 1 static 'Favorites'; 1 table cell 'TextEdit'; 1 static 'TextEdit'; 1 image 'move'; 1 table cell 'Recents'; 1 static 'Recents'; 1 image 'clock'; 1 table cell 'Applications'; 1 static 'Applications'; 1 table cell 'Desktop'; 1 static 'Desktop'; 1 table cell 'Documents'; 1 static 'Documents'; 1 image 'document'; 1 table cell 'Downloads'; 1 static 'Downloads'; 1 image 'Arrow Down Circle'; 1 static 'Tags'; 1 table cell 'Red'; 1 static 'Red'; 1 table cell 'Orange'; 1 static 'Orange'; 1 table cell 'Yellow'; 1 static 'Yellow'; 1 table cell 'Green'; 1 static 'Green'; 1 table cell 'Blue'; 1 static 'Blue'; 1 table cell 'Purple'; 1 static 'Purple'; 1 table cell 'Gray'; 1 static 'Gray'; 1 table cell 'All Tags…'; 1 static 'All Tags…'; 1 entry ''; 1 entry ''; 1 entry ''; 1 entry ''; 1 entry ''; 1 button 'back' [41 s]
+PASS its buttons are listed 1 static 'Favorites'; 1 table cell 'TextEdit'; 1 static 'TextEdit'; 1 image 'move'; 1 table cell 'Recents'; 1 static 'Recents'; 1 image 'clock'; 1 table cell 'Applications'; 1 static 'Applications'; 1 table cell 'Desktop'; 1 static 'Desktop'; 1 table cell 'Documents'; 1 static 'Documents'; 1 image 'document'; 1 table cell 'Downloads'; 1 static 'Downloads'; 1 image 'Arrow Down Circle'; 1 static 'Tags'; 1 table cell 'Red'; 1 static 'Red'; 1 table cell 'Orange'; 1 static 'Orange'; 1 table cell 'Yellow'; 1 static 'Yellow'; 1 table cell 'Green'; 1 static 'Green'; 1 table cell 'Blue'; 1 static 'Blue'; 1 table cell 'Purple'; 1 static 'Purple'; 1 table cell 'Gray'; 1 static 'Gray'; 1 table cell 'All Tags…'; 1 static 'All Tags…'; 1 entry ''; 1 entry ''; 1 entry ''; 1 entry ''; 1 entry ''; 1 button 'back' [60 s]
+PASS a click on a button by its element  [60 s]
+PASS the menu bar is listed 1 text ''; 1 button 'Close window'; 1 button 'Full screen'; 1 button 'Minimize window'; 1 button 'document actions'; 1 image 'list copy.txt'; 1 static 'list copy.txt'; 1 menu 'Apple'; 1 menu 'TextEdit'; 1 menu 'File'; 1 menu 'Edit'; 1 menu 'Format'; 1 menu 'View'; 1 menu 'Window'; 1 menu 'Help' [62 s]
+PASS an open menu is read 0 menu item 'New'; 0 menu item 'Open…'; 0 menu item 'Open Recent'; 0 menu item 'Close'; 0 menu item 'Close All'; 0 menu item 'Save'; 0 menu item 'Save As…'; 0 menu item 'Duplicate'; 0 menu item 'Rename…'; 0 menu item 'Move To…'; 0 menu item 'Revert To'; 0 menu item 'Insert from iPhone or iPa'; 0 menu item 'Export as PDF…'; 0 menu item 'Share'; 0 menu item 'Show Properties'; 0 menu item 'Page Setup…'; 0 menu item 'Print…'; 1 text ''; 1 button 'Close window'; 1 button 'Full screen'; 1 button 'Minimize window'; 1 button 'document actions'; 1 image 'list copy.txt'; 1 static 'list copy.txt'; 1 menu 'Apple'; 1 menu 'TextEdit'; 1 menu 'File'; 1 menu item 'New'; 1 menu item 'Open…'; 1 menu item 'Open Recent'; 1 menu item 'Close'; 1 menu item 'Close All'; 1 menu item 'Save'; 1 menu item 'Save As…'; 1 menu item 'Duplicate'; 1 menu item 'Rename…'; 1 menu item 'Move To…'; 1 menu item 'Revert To'; 1 menu item 'Insert from iPhone or iPa'; 1 menu item 'Export as PDF…'; 1 menu item 'Share'; 1 menu item 'Show Properties'; 1 menu item 'Page Setup…'; 1 menu item 'Print…'; 1 menu 'Edit'; 1 menu 'Format'; 1 menu 'View'; 1 menu 'Window'; 1 menu 'Help'; 1 entry 'Search' [64 s]
+
+21/21 passed
+::notice title=mac desktop::21/21 passed
+== panel
+PASS the picture has the size of the screen 1920x1080 -> (720, 1280, 3) in 0.43s [0 s]
+   a picture takes 120 ms
+PASS not locked  [2 s]
+PASS the stop key is registered Cmd+Shift+Esc [2 s]
+PASS the mouse goes where it should (960.0, 540.0) [2 s]
+PASS its own moves do not look like the user's  [2 s]
+PASS the panel starts  [5 s]
+PASS the panel has a place and is not a window of the user [(838, 25, 244, 72)] [5 s]
+PASS the panel does not take the keyboard 'list copy.txt' -> 'list copy.txt' [6 s]
+PASS the island sits at the top middle, below the menu bar [(838, 25, 244, 72)] [6 s]
+PASS a click on Do it answers yes [True] [8 s]
+PASS the question did not take the keyboard list copy.txt [8 s]
+PASS clicks go through the drawings 'list copy.txt' [(800, 25, 320, 106)] [9 s]
+PASS the microphone switch turns it off [False] {'yes': None, 'no': None, 'stop': None, 'undo': None, 'changes': None, 'mic': [178, 58, 28, 28], 'type': [208, 58, 28, 28], 'gear': [238, 58, 28, 28], 'close': [268, 58, 28, 28], 'eye': [24, 20, 28, 32], 'size': [320, 106], 'info': 'Say “OpenView, …” or type.', 'text': 'Done', 'question': '', 'reason': '', 'yes_text': '', 'no_text': '', 'state': 'done', 'clock_text': '', 'mic_on': True, 'changes_text': 'Changes', 'menu_open': False, 'theme': 'light', 'still': True} [10 s]
+PASS a task can be typed ['open the calculator'] [13 s]
+PASS and the program in front stays the same list copy.txt [13 s]
+PASS the gear opens the menu  [14 s]
+PASS Escape closes it  [15 s]
+   before the drag (789, 25, 341, 106) [24, 20, 28, 32] (959.0, 61.0)
+PASS the island can be dragged (789, 25) -> (989, 325, 341, 106) [19 s]
+PASS the X closes it  [19 s]
+PASS its program ends  [19 s]
+
+20/20 passed
+::notice title=mac desktop::20/20 passed
+== web
+PASS the picture has the size of the screen 1920x1080 -> (720, 1280, 3) in 0.44s [0 s]
+   a picture takes 150 ms
+PASS not locked  [2 s]
+PASS the stop key is registered Cmd+Shift+Esc [2 s]
+PASS the mouse goes where it should (960.0, 540.0) [3 s]
+PASS its own moves do not look like the user's  [3 s]
+   started chrome but no new window appeared yet; the window in front is ''
+   macOS asked: ['alert / “Google Chrome” is an app downloaded from the Internet. Are you sure you want to open it? / Homebrew Cask downloaded this file on December 15, 2026. Apple checked it for malicious software and none was detected. / Help / Cancel / Open']
+PASS OpenView sees and answers a question of macOS  [129 s]
+PASS chrome opens the page Order form [129 s]
+   wake False
+    1 False [1] button 'Back' (disabled) (0, 71, 40, 34)
+    1 False [2] button 'Forward' (disabled) (42, 71, 34, 34)
+    1 False [3] button 'Reload' (78, 71, 34, 34)
+    1 False [4] combo box 'View site information' (126, 76, 24, 24)
+    1 False [5] entry 'Address and search bar' value='127.0.0.1:49186' (158, 76, 1633, 24)
+    1 False [6] button 'Bookmark this tab' (1799, 76, 24, 24)
+    1 False [7] button 'You' (1844, 71, 34, 34)
+    1 False [8] combo box 'Chrome' (1880, 71, 40, 34)
+    1 True [9] document web 'Order form' (0, 112, 1920, 883)
+    1 True [10] heading 'Order tea' (8, 133, 1889, 38)
+    1 True [11] paragraph 'Prices are per box.' (8, 191, 124, 19)
+    1 True [12] link 'See delivery' (131, 191, 80, 19)
+    1 True [13] entry 'Full name' (empty) (76, 225, 154, 22)
+    1 True [14] password text 'Password' (73, 262, 154, 22)
+    1 True [15] combo box 'Size' value='Small' (39, 299, 71, 20)
+    1 True [16] check box 'Send me news' (12, 337, 13, 14)
+    1 True [17] button 'Buy now' (8, 370, 68, 22)
+    1 True [18] heading 'Below' (8, 994, 1889, 1)
+    1 True [19] link 'Far away' (8, 994, 60, 1)
+    1 False [20] combo box 'Tab search' (92, 31, 28, 28)
+    1 False [21] page tab 'Order form - Memory usage - 12.1 MB' (selected) (114, 25, 256, 41)
+    1 False [22] button 'Close' (328, 31, 28, 28)
+    1 False [23] button 'New Tab' (364, 25, 28, 41)
+    1 False [24] button 'Close window' (19, 37, 16, 16)
+    1 False [25] button 'Full screen' (59, 37, 16, 16)
+    1 False [26] button 'Minimize window' (39, 37, 16, 16)
+    1 False [27] menu 'Apple' (10, 0, 34, 24)
+    1 False [28] menu 'Chrome' (44, 0, 71, 24)
+    1 False [29] menu 'File' (115, 0, 42, 24)
+    1 False [30] menu 'Edit' (157, 0, 44, 24)
+    1 False [31] menu 'View' (201, 0, 50, 24)
+    1 False [32] menu 'History' (251, 0, 64, 24)
+    1 False [33] menu 'Bookmarks' (315, 0, 88, 24)
+    1 False [34] menu 'Profiles' (403, 0, 66, 24)
+    1 False [35] menu 'Tab' (469, 0, 42, 24)
+    1 False [36] menu 'Window' (511, 0, 69, 24)
+    1 False [37] menu 'Help' (580, 0, 48, 24)
+PASS the page is read 37 elements in 1.00s [136 s]
+PASS the password field is known as one and its content is not read  [136 s]
+PASS typing into the field Element(id=14, role='entry', name='Full name', box=(76, 225, 154, 22), app='google chrome', pid=9185, states={'editable', 'visible', 'focused', 'showing'}, actions=[], value='Ana Müller', win='Order form', layer=1, page=True, near='', twin=False, form=0, options=[], off=(0, 0), place='', pane=(0, 112, 1920, 883)) [138 s]
+PASS choosing from the drop-down chose 'Large' in 'Size' [143 s]
+PASS a ticked box shows as ticked  [144 s]
+PASS what is scrolled away is listed too ((8, 994, 60, 1), {'offscreen', 'visible'}) [146 s]
+PASS and can be scrolled into view (8, 968, 60, 19) [146 s]
+PASS the form arrives as filled in ['/favicon.ico', '/send?n=Ana+M%C3%BCller&p=abc&s=Large&c=on'] [149 s]
+PASS the new page is read Thanks [150 s]
+PASS ctrl+l is the address bar Order form ['/favicon.ico', '/', '/favicon.ico'] [('Address and search bar', '127.0.0.1:49186'), ('Full name', '')] [152 s]
+PASS it is OpenView's own browser profile  [152 s]
+
+18/18 passed
+::notice title=mac desktop::18/18 passed
+== moving
+PASS the picture has the size of the screen 1920x1080 -> (720, 1280, 3) in 0.38s [0 s]
+   a picture takes 72 ms
+PASS not locked  [1 s]
+PASS the stop key is registered Cmd+Shift+Esc [1 s]
+PASS the mouse goes where it should (960.0, 540.0) [2 s]
+PASS its own moves do not look like the user's  [2 s]
+   Apples | _followed 23 140 ms; same True 6 ms; _other_tint False 1 ms; kept True 105 ms; _same_line True 0 ms; spare True 43 ms; lock True 32 ms, 10 pictures; _ahead True 295 ms
+   Eggs | _followed 25 475 ms; same False 9 ms; _ahead False 125 ms; _followed 32 1054 ms; same False 6 ms; _ahead False 17 ms; _followed 38 383 ms; same True 3 ms; _other_tint False 0 ms; kept True 77 ms; _same_line True 0 ms; spare True 15 ms; lock True 21 ms, 11 pictures; _ahead True 140 ms
+   Grapes | _followed 21 157 ms; same True 3 ms; _other_tint False 0 ms; kept True 60 ms; _same_line True 0 ms; spare True 20 ms; lock True 15 ms, 11 pictures; _ahead True 185 ms
+   Apples | _followed 23 328 ms; same False 12 ms; _ahead False 157 ms; _followed 30 285 ms; same True 3 ms; _other_tint False 0 ms; kept True 96 ms; _same_line True 0 ms; spare True 27 ms; lock True 23 ms, 10 pictures; _ahead True 167 ms
+   Dates | _followed 28 441 ms; same False 153 ms; _ahead False 609 ms; _followed 36 341 ms; same False 6 ms; _ahead False 9 ms; _followed 42 308 ms; same False 7 ms; _ahead False 10 ms; _other_tint False 0 ms; compare moved 431 ms; _followed 53 540 ms; compare changed 386 ms; _followed 67 697 ms
+   Figs | _followed 21 169 ms; same True 2 ms; _other_tint False 0 ms; kept True 198 ms; _same_line True 0 ms; spare True 32 ms; ahead False 1 ms; lock True 53 ms, 13 pictures; _ahead True 386 ms
+   Ice | _followed 21 119 ms; same True 7 ms; _other_tint False 0 ms; kept True 75 ms; _same_line True 0 ms; spare True 15 ms; lock True 14 ms, 10 pictures; _ahead True 202 ms
+   Bananas | _followed 23 142 ms; same True 2 ms; _other_tint False 0 ms; kept True 74 ms; _same_line True 0 ms; spare True 26 ms; lock True 18 ms, 10 pictures; _ahead True 200 ms
+   Figs | _followed 25 252 ms; same True 3 ms; _other_tint False 0 ms; kept True 85 ms; _same_line True 0 ms; spare True 22 ms; lock True 39 ms, 11 pictures; _ahead True 242 ms; _followed 35 438 ms; same True 6 ms; _other_tint False 1 ms; kept False 113 ms; _ahead False 123 ms; _followed 43 415 ms; same False 15 ms; _ahead False 18 ms; _followed 50 689 ms; same True 3 ms; _other_tint False 0 ms; kept True 86 ms; _same_line True 0 ms; spare True 21 ms; lock True 55 ms, 11 pictures; _ahead True 186 ms
+   front Shop window | stream [(True, 0.04), (True, 0.04), (True, 0.06), (True, 0.04), (True, 0.05), (True, 0.02), (True, 0.04), (True, 0.05), (True, 0.06)] | followed [(21, False, 150), (20, False, 135), (19, False, 145), (18, False, 113), (16, False, 98), (19, False, 132), (19, False, 132), (20, False, 133), (21, False, 149)] | apart [[33, 34, 37, 30, 33, 33, 35, 30, 36, 33, 33, 33, 32, 34, 34, 32, 33, 34, 35, 32, 34, 33, 34, 34, 35, 32, 34, 31, 34, 33, 34, 32, 33, 35, 33, 33, 35, 34, 39, 62, 34, 33, 33, 34, 30, 41, 53, 38, 37, 37, 38, 56, 34, 37, 35, 61, 35, 32, 33, 32, 43, 30, 38, 56, 39, 62, 40, 33, 86, 34, 32, 32, 35, 41, 30, 34, 33, 34, 38, 32, 40, 60, 29, 35, 39, 44, 48, 33, 33, 34, 34, 31, 38, 29, 42, 52, 36, 34, 33, 34, 100, 67, 66, 32, 35, 33, 38, 34, 36, 32, 34, 32, 34, 34, 33, 33, 33, 34, 33, 33, 35, 31, 36, 32, 34, 34, 31, 36]] | lag {'org.python.python': [0.053, 0.084, 0.048, 0.121, 0.076]} | age of the pictures that came at the click (ms, median and most) [(11, 21), (25, 710), (12, 33), (9, 29), (8, 613), (19, 66), (11, 14), (10, 14), (9, 246)] | pictures while it thought [88, 120, 82, 98, 165, 96, 85, 84, 129]
+PASS the button that was pointed at is hit although it slides away 7 of the first 8 at the first go; ['right', 'right', 'right', 'right', 'Dates: hit [], NOT clicked: what you pointed at changed while you were deciding: around it everything is different. Look at the screen ', 'right', 'right', 'right', 'right'] [43 s]
+   at the first go: 7 of 8; tried 9
+
+6/6 passed
+::notice title=mac desktop::6/6 passed
+== system
+PASS the picture has the size of the screen 1920x1080 -> (720, 1280, 3) in 0.56s [1 s]
+   a picture takes 111 ms
+PASS not locked  [2 s]
+PASS the stop key is registered Cmd+Shift+Esc [2 s]
+PASS the mouse goes where it should (960.0, 540.0) [3 s]
+PASS its own moves do not look like the user's  [3 s]
+PASS the installed programs are found 99 ['Firefox', 'Google Chrome for Testing', 'Google Chrome', 'Microsoft Edge', 'PowerShell', 'Safari', 'Xcode', 'Xcode_16.0.0', 'Xcode_16.0', 'Xcode_16.1.0', 'Xcode_16.1', 'Xcode_16.2.0', 'Xcode_16.2', 'Xcode_16.3.0', 'Xcode_16.3', 'Xcode_16.4.0', 'Xcode_16.4', 'Xcode_16', 'Xcode_26.0.1', 'Xcode_26.0', 'Xcode_26.1.1', 'Xcode_26.1', 'Xcode_26.2.0', 'Xcode_26.2', 'Xcode_26.3.0', 'Xcode_26.3', 'IDLE', 'Python Launcher', 'IDLE', 'Python Launcher', 'IDLE', 'Python Launcher', 'IDLE', 'Python Launcher', 'IDLE', 'Python Launcher', 'App Store', 'Automator', 'Books', 'Calculator', 'Calendar', 'Chess', 'Clock', 'Contacts', 'Dictionary', 'FaceTime', 'FindMy', 'Font Book', 'Freeform', 'Home', 'Image Capture', 'Image Playground', 'Launchpad', 'Mail', 'Maps', 'Messages', 'Mission Control', 'Music', 'News', 'Notes'] [3 s]
+PASS a program is found by its kind App(name='Terminal', argv=['/System/Applications/Utilities/Terminal.app'], names={'terminal'}, kinds={'TerminalEmulator'}, window='terminal', terminal=True, links=False) [3 s]
+PASS any program can be opened it was already open; the window in front is now 'list copy.txt' {'id': 194, 'title': 'Calculator', 'app': 'calculator', 'cls': 'com.apple.calculator', 'pid': 15577, 'box': (510, 496, 198, 350), 'active': True, 'doc': ''} [6 s]
+    1 static '\u200e7'; 1 button 'Delete'; 1 button 'Change Sign'; 1 button 'Percent'; 1 button 'Divide'; 1 button '7'; 1 button '8'; 1 button '9'; 1 button 'Multiply'; 1 button '4'; 1 button '5'; 1 button '6'; 1 button 'Subtract'; 1 button '1'; 1 button '2'; 1 button '3'; 1 button 'Add'; 1 button '0'; 1 button 'Point'; 1 button 'Equals'; 1 button 'calculator.fill'; 1 button 'Close window'; 1 button 'Zoom window'; 1 button 'Minimize window'; 1 menu 'Apple'; 1 menu 'Calculator'; 1 menu 'Edit'; 1 menu 'View'; 1 menu 'Window'; 1 menu 'Help'
+PASS a window is closed  [11 s]
+   sound (0, False) | Volume 30 percent. | (30, False) | This computer has no battery. | locked False | browser safari
+PASS the volume is set (30, False) [14 s]
+PASS the clipboard 'grüße 🍵' [15 s]
+PASS the screen is kept on  [15 s]
+PASS processes are read ('Python', 6265, 977, '', 0) [15 s]
+PASS Finder shows a folder {'id': 198, 'title': 'Documents', 'app': 'finder', 'cls': 'com.apple.finder', 'pid': 355, 'box': (500, 159, 920, 436), 'active': True, 'doc': ''} [18 s]
+PASS its files are listed 1 static 'Favorites'; 1 table cell 'Recents'; 1 static 'Recents'; 1 image 'clock'; 1 table cell 'Applications'; 1 static 'Applications'; 1 table cell 'Desktop'; 1 static 'Desktop'; 1 table cell 'Documents'; 1 static 'Documents'; 1 image 'document'; 1 table cell 'Downloads'; 1 static 'Downloads'; 1 image 'Arrow Down Circle'; 1 static 'Locations'; 1 table cell 'iCloud Drive'; 1 static 'iCloud Drive'; 1 image 'iCloud'; 1 static 'Tags'; 1 table cell 'Red'; 1 static 'Red'; 1 table cell 'Orange'; 1 static 'Orange'; 1 table cell 'Yellow'; 1 static 'Yellow'; 1 table cell 'Green'; 1 static 'Green'; 1 table cell 'Blue'; 1 static 'Blue'; 1 button 'back'; 1 button 'forward'; 1 combo box 'icon view'; 1 button 'Group'; 1 button ''; 1 button 'Share'; 1 button 'Edit Tags'; 1 button 'Action'; 1 button ''; 1 button 'Search'; 1 button 'Close window'; 1 button 'Full screen'; 1 button 'Minimize window'; 1 static 'Documents'; 1 menu 'Apple'; 1 menu 'Finder'; 1 menu 'File'; 1 radio button 'Add “Red” label'; 1 radio button 'Add “Orange” label'; 1 radio button 'Add “Yellow” label'; 1 radio button 'Add “Green” label'; 1 radio button 'Add “Blue” label'; 1 radio button 'Add “Purple” label'; 1 radio button 'Add “Gray” label'; 1 static 'Tags…'; 1 menu 'Edit'; 1 menu 'View'; 1 menu 'Go'; 1 menu 'Window'; 1 menu 'Help' [24 s]
+
+15/15 passed
+::notice title=mac desktop::15/15 passed
+== files
+PASS the picture has the size of the screen 1920x1080 -> (720, 1280, 3) in 0.62s [1 s]
+   a picture takes 192 ms
+PASS not locked  [3 s]
+PASS the stop key is registered Cmd+Shift+Esc [3 s]
+PASS the mouse goes where it should (960.0, 540.0) [3 s]
+PASS its own moves do not look like the user's  [3 s]
+PASS an undo copy shares its data with the files 200 MB in 0.01s [4 s]
+PASS undo puts files back ['moved sub/gone.txt back to gone.txt', 'moved new.txt to the trash (it did not exist before)', 'restored keep.txt (the version it had is kept in /private/var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/openview-mac-p2b_opc9/data/rewind/test/replaced/keep.txt)'] [5 s]
+PASS a deleted file is in the trash /Users/runner/.Trash/to the trash.txt [5 s]
+PASS and comes back  [5 s]
+
+9/9 passed
+::notice title=mac desktop::9/9 passed
+== windows
+PASS the picture has the size of the screen 1920x1080 -> (720, 1280, 3) in 0.43s [0 s]
+   a picture takes 86 ms
+PASS not locked  [1 s]
+PASS the stop key is registered Cmd+Shift+Esc [1 s]
+PASS the mouse goes where it should (960.0, 540.0) [2 s]
+PASS its own moves do not look like the user's  [2 s]
+PASS the window OpenView Settings opens 'OpenView Settings' exit None 1 static 'Work'; 1 static 'Mode'; 1 combo box ''; 1 static 'Access'; 1 combo box ''; 1 static 'Full also covers paying a'; 1 static 'Browser'; 1 combo box ''; 1 static 'Hide what is open'; 1 check box ''; 1 static 'Programs that are open wh'; 1 static 'Model'; 1 static 'Model'; 1 combo box ''; 1 static 'A cloud model reads the w'; 1 static 'Try first'; 1 combo box ''; 1 button 'Add a Model Service…'; 1 static 'Voice'; 1 static 'Microphone'; 1 combo box ''; 1 static 'Listening'; 1 combo box ''; 1 static 'Speak answers'; 1 check box ''; 1 static 'Voice'; 1 combo box ''; 1 static 'Speed'; 1 combo box ''; 1 button 'Hear It'; 1 static 'Phone and start'; 1 static 'Phone'; 1 check box ''; 1 static 'Give tasks and answer que'; 1 static 'Phone sees the screen'; 1 check box ''; 1 button 'Show the Pairing Code…'; 1 static 'Look'; 1 combo box ''; 1 button 'Start or Restart OpenView'  [6 s]
+PASS a choice is saved at once [3] combo box value='Does the work for you' {
+ "mode": "guide",
+ "model": "local",
+ "mouse_speed": "fast",
+ "echo_cancel": "auto",
+ "grounding": "auto",
+ "service": [7 s]
+PASS OpenView Settings closes and its program ends Documents [7 s]
+PASS the window Welcome to OpenView opens 'Welcome to OpenView' exit None 1 static 'macOS asks you before a p'; 1 static 'Accessibility'; 1 static '✓ Allowed'; 1 static 'To read buttons and field'; 1 static 'Screen & System Audio Rec'; 1 static '✓ Allowed'; 1 static 'To see the window it work'; 1 static 'Microphone'; 1 static '✓ Allowed'; 1 static 'To hear you. Typed tasks '; 1 static 'Say “OpenView, open TextE'; 1 button 'Start OpenView'; 1 button 'Add a Model Service…'; 1 button 'Close window'; 1 button 'Zoom window'; 1 button 'Minimize window'; 1 static 'Welcome to OpenView'; 1 menu 'Apple'; 1 menu 'Python'; 1 menu 'Edit'  [10 s]
+PASS the welcome window hands over to OpenView 0 [11 s]
+PASS the window Add a Model Service opens 'Add a Model Service' exit None 1 static 'Service'; 1 combo box ''; 1 static 'Address'; 1 entry ''; 1 static 'API key'; 1 password text ''; 1 static 'Key: openrouter.ai, Keys.'; 1 static 'Model'; 1 combo box ''; 1 button 'Read Its Models'; 1 static 'Send pictures'; 1 check box ''; 1 static 'Of the window it works in'; 1 button 'Save'; 1 button 'Start or Restart OpenView'; 1 button 'Close'; 1 button 'Close window'; 1 button 'Zoom window'; 1 button 'Minimize window'; 1 static 'Add a Model Service'; 1 menu 'Apple'; 1 menu 'Python'; 1 menu 'Edit'  [14 s]
+PASS Add a Model Service closes and its program ends Documents [15 s]
+PASS the window Pair Your Phone opens 'Pair Your Phone' exit None 1 static 'Scan this with your phone'; 1 static 'The phone must be on the '; 1 button 'Done'; 1 button 'New Code (Unpairs Every P'; 1 button 'Close window'; 1 button 'Zoom window'; 1 button 'Minimize window'; 1 static 'Pair Your Phone'; 1 menu 'Apple'; 1 menu 'Python'; 1 menu 'Edit'  [17 s]
+PASS Pair Your Phone closes and its program ends Documents [17 s]
+PASS the window What Changed opens 'What Changed' exit None 1 static 'No task has changed a fil'; 1 button 'Done'; 1 button 'Close window'; 1 button 'Zoom window'; 1 button 'Minimize window'; 1 static 'What Changed'; 1 menu 'Apple'; 1 menu 'Python'; 1 menu 'Edit'  [19 s]
+PASS What Changed closes and its program ends Documents [20 s]
+   macOS asked: ['alert / Allow “Python” to find devices on local networks? / This will allow the app to discover, connect to, and collect data from devices on your networks. / Don’t Allow / Allow']
+PASS a model that is full is said, and not saved [6] password text (focused) 1 static 'Service'; 1 combo box ''; 1 static 'Address'; 1 entry ''; 1 static 'API key'; 1 password text ''; 1 static 'Key: openrouter.ai, Keys.'; 1 static 'Model'; 1 combo box ''; 1 button 'Read Its Models'; 1 static 'Send pictures'; 1 check box ''; 1 static 'Of the window it works in'; 1 static 'It does not work yet: big'; 1 button 'Save'; 1 button 'Start or Restart OpenView'; 1 button 'Close'; 1 button 'Close window'; 1 button 'Zoom window'; 1 button 'Minimize window'; 1 static 'Add a Model Service'; 1 menu 'Apple'; 1 menu 'Python'; 1 menu 'Edit' [] key 1 swallowed
+key 2
+key 3
+key 4 swallowed
+key 5
+key 6
+key 7
+key 8
+key 9
+key 10
+key 11
+key 12
+key 13
+ [26 s]
+PASS pressing Save again keeps it 1 static 'Service'; 1 combo box ''; 1 static 'Address'; 1 entry ''; 1 static 'API key'; 1 password text ''; 1 static 'Key: openrouter.ai, Keys.'; 1 static 'Model'; 1 combo box ''; 1 button 'Read Its Models'; 1 static 'Send pictures'; 1 check box ''; 1 static 'Of the window it works in'; 1 static 'Saved. It does not work y'; 1 button 'Save'; 1 button 'Start or Restart OpenView'; 1 button 'Close'; 1 button 'Close window'; 1 button 'Zoom window'; 1 button 'Minimize window'; 1 static 'Add a Model Service'; 1 menu 'Apple'; 1 menu 'Python'; 1 menu 'Edit' key 1 swallowed
+key 2
+key 3
+key 4 swallowed
+key 5
+key 6
+key 7
+key 8
+key 9
+key 10
+key 11
+key 12
+key 13
+key 14
+ [26 s]
+PASS the key is whole although the window swallowed two of its letters ['k-test'] key 1 swallowed
+key 2
+key 3
+key 4 swallowed
+key 5
+key 6
+key 7
+key 8
+key 9
+key 10
+key 11
+key 12
+key 13
+key 14
+ [26 s]
+
+19/19 passed
+::notice title=mac desktop::19/19 passed
+== whole
+PASS the picture has the size of the screen 1920x1080 -> (720, 1280, 3) in 0.68s [1 s]
+   a picture takes 117 ms
+PASS not locked  [2 s]
+PASS the stop key is registered Cmd+Shift+Esc [2 s]
+PASS the mouse goes where it should (960.0, 540.0) [3 s]
+PASS its own moves do not look like the user's  [3 s]
+PASS OpenView starts No model: only commands that need none work (open the terminal, volume up, scroll down, click Save, close this window ...). Add one in Settings, Model.
+Ready. Type a task and press Enter. Stop: say "stop", press the Stop button or Cmd+Shift+Esc, or move the mouse. Ctrl+C quits.
+ [6 s]
+PASS a typed task is done No model: only commands that need none work (open the terminal, volume up, scroll down, click Save, close this window ...). Add one in Settings, Model.
+Ready. Type a task and press Enter. Stop: say "stop", press the Stop button or Cmd+Shift+Esc, or move the mouse. Ctrl+C quits.
+  You: OpenView, open the calculator
+  Task: open the calculator
+  [acting] open calculator
+ [10 s]
+PASS and the next one No model: only commands that need none work (open the terminal, volume up, scroll down, click Save, close this window ...). Add one in Settings, Model.
+Ready. Type a task and press Enter. Stop: say "stop", press the Stop button or Cmd+Shift+Esc, or move the mouse. Ctrl+C quits.
+  You: OpenView, open the calculator
+  Task: open the calculator
+  [acting] open calculator
+  You: OpenView, close this window
+  OpenView: The calculator is open.
+  Task: close this window
+  OpenView: Closed: Calculator.
+ [12 s]
+PASS a second one does not start beside it  [12 s]
+PASS quit closes it OpenView is closed.
+ [13 s]
+
+10/10 passed
+::notice title=mac desktop::10/10 passed
+== spoken
+PASS the picture has the size of the screen 1920x1080 -> (720, 1280, 3) in 0.40s [0 s]
+   a picture takes 73 ms
+PASS not locked  [1 s]
+PASS the stop key is registered Cmd+Shift+Esc [1 s]
+PASS the mouse goes where it should (960.0, 540.0) [2 s]
+PASS its own moves do not look like the user's  [2 s]
+SKIP spoken: no speech model runs on an Intel Mac
+
+5/5 passed
+::notice title=mac desktop::5/5 passed
+== icon
+PASS the picture has the size of the screen 1920x1080 -> (720, 1280, 3) in 0.40s [0 s]
+   a picture takes 91 ms
+PASS not locked  [1 s]
+PASS the stop key is registered Cmd+Shift+Esc [1 s]
+PASS the mouse goes where it should (960.0, 540.0) [2 s]
+PASS its own moves do not look like the user's  [2 s]
+PASS a new Mac is asked for the permissions first Welcome to OpenView [7 s]
+Application /var/folders/kl/lhh6k5f533nfshpqxfwsbm7r0000gn/T/openview-mac-ptm60a6d/home/Applications/OpenView.app was already running and so the additional environment variables and redirected stdin/stdout/stderr provided could not be set.
+   allow Accessibility 0 
+   allow ScreenCapture 0 
+   allow ListenEvent 0 
+   allow PostEvent 0 
+   allow Microphone 0 
+   front Documents
+   its windows []
+PASS it starts from its icon 22119 --- openview app with ['start', '--mode', 'drive', '--model', 'none', '--hide-open-windows', '--no-voice']
+The programs of your 3 open windows are hidden from the model.
+While OpenView speaks, the microphone is muted (off).
+No model: only commands that need none work (open the terminal, volume up, scroll down, click Save, close this window ...). Add one in Settings, Model.
+Ready. Say: "OpenView, open the text editor." Stop: say "stop", press the Stop button or Cmd+Shift+Esc, or move the mouse. Ctrl+C quits.
+Listening model: 10 of 131 MB
+ [13 s]
+    OpenView is closed.
+PASS and closes  [13 s]
+
+8/8 passed
+::notice title=mac desktop::8/8 passed
