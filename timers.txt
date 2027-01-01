@@ -1,0 +1,2 @@
+as it is:      a wait of 10 ms takes 18.7 ms (median), 47.7 (95 %), 111.9 (longest)
+exact timers:  a wait of 10 ms takes 14.2 ms (median), 45.0 (95 %), 100.3 (longest)

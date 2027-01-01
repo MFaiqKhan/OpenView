@@ -1,0 +1,82 @@
+bringing up nodes...
+bringing up nodes...
+
+........................................................................ [  3%]
+........................................................................ [  6%]
+........................................................................ [  9%]
+........................................................................ [ 12%]
+........................................................................ [ 15%]
+........................................................................ [ 18%]
+........................................................................ [ 21%]
+........................................................................ [ 24%]
+..................................s..s......................s........... [ 27%]
+.......................................................F................ [ 30%]
+....................sssssssssssssssssss................................. [ 34%]
+......................................s..................ssssssss....... [ 37%]
+....ss............................u..u....u.uu.u.u...................... [ 39%]
+................ss.....................................................s [ 43%]
+sssss.s............u.uu.......uuuuuuuuuuu.uu...........................u [ 45%]
+u..uu..uu.......uu.......uuu............................................ [ 48%]
+........................................................s............... [ 51%]
+....sss..................................u.uuu.u........................ [ 54%]
+...........................................s......................s..... [ 57%]
+.ssss.s................................................................. [ 60%]
+................................s.......s...sss....................s.s.. [ 63%]
+...........s................uu..........uu....uu.u..................uu.. [ 66%]
+.s.....................sss...................ss.....uuuu...s.uuuu.uuuuuu [ 68%]
+uuuuuu.uuuuuuuuuuu.u...uuuuuuuuuuuuuuuuuuuuuuuuuuuuuuuu....u.suuu.uuuuu. [ 69%]
+u.uu.uuu....u.uuuuu.uuuu.uu..uu.uuuu.uuuuu.uuuuuuuuuuuu.uuuuuu.uuuuu..uu [ 69%]
+u...........................uu..uuu.u.....uu.......uuuuuuuuuuuuuuuu..... [ 71%]
+....................s.................................................s. [ 75%]
+........................................................................ [ 78%]
+........................s.....ss........................................ [ 81%]
+........................................................................ [ 84%]
+.........................s......................s.....sssuu.su.........u [ 87%]
+uuu.u..u......s...uuuuuu.s..........uuuuuuuuuuuuuuu................s..s. [ 89%]
+........s................s...............sss.s.................s........ [ 92%]
+...........................s.....s.....................................s [ 95%]
+....uu.uu......................................uuuu.............s....... [ 98%]
+.....................................ss...                               [100%]
+=================================== FAILURES ===================================
+_____________ LitTest.test_a_computer_that_needs_long_to_follow_it _____________
+[gw2] darwin -- Python 3.12.10 /Library/Frameworks/Python.framework/Versions/3.12/bin/python
+
+self = <test_lead.LitTest testMethod=test_a_computer_that_needs_long_to_follow_it>
+
+    def test_a_computer_that_needs_long_to_follow_it(self):
+        """Half a second went by while its way was worked out. That was taken for a screen that stands still: it was not followed any further."""
+        b = Live(strip, 240)
+        was = b.still()
+        x, y = strip(240, was.ts - b.t0)[1](2)
+        b.thinks(1.0)
+        real, n = aim._followed, []
+    
+        def slow(*a):
+            path = real(*a)
+            n.append(1)
+            if len(n) == 1:
+                time.sleep(0.45)
+            return path
+        with mock.patch.object(aim, "_followed", slow):
+            f = aim.check(b, was, x, y)
+>       self.assertEqual((f.say, len(n)), ("moves", 1), f)
+E       AssertionError: Tuples differ: ('changed', 4) != ('moves', 1)
+E       
+E       First differing element 0:
+E       'changed'
+E       'moves'
+E       
+E       - ('changed', 4)
+E       + ('moves', 1) : Found(say='changed', x=566.9976501600077, y=320, why='several places look the same', sure=0.019083786564074827, candidates=5, by=0.0, way=None)
+
+tests/test_lead.py:793: AssertionError
+=========================== short test summary info ============================
+FAILED tests/test_lead.py::LitTest::test_a_computer_that_needs_long_to_follow_it - AssertionError: Tuples differ: ('changed', 4) != ('moves', 1)
+
+First differing element 0:
+'changed'
+'moves'
+
+- ('changed', 4)
++ ('moves', 1) : Found(say='changed', x=566.9976501600077, y=320, why='several places look the same', sure=0.019083786564074827, candidates=5, by=0.0, way=None)
+1 failed, 2226 passed, 101 skipped, 238 subtests passed in 543.73s (0:09:03)
