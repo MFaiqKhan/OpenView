@@ -236,3 +236,64 @@ def test_long_files_do_not_take_long(home, tmp_path, n, m):
     t = time.perf_counter()
     d = W.difference(W.gather(rw)[0])
     assert time.perf_counter() - t < 3 and any("something else" in x.text() for x in d.lines)
+
+
+# ---------------- one change inside a file ----------------
+def two_places(home, tmp_path):
+    p = home / "Documents/plan.txt"
+    rw = task(home, lambda: p.write_text("Monday: call Omar\nThe meeting is on Tuesday at 10 in room 4.\nBring the report.\nBring cake\nEnd\n"), tmp_path)
+    return p, rw, W.gather(rw)[0]
+
+
+def test_one_line_goes_back_and_the_rest_still_can(home, tmp_path):
+    p, rw, c = two_places(home, tmp_path)
+    some = W.pieces(c)
+    assert [W.piece_lines(x)[0].text() for x in some] == ["Monday: call [-Sara-]{+Omar+}", "{+Bring cake+}"]
+    island = Rewind.load("s1", store=tmp_path / "rw")       # the island is another program and has read the notes already
+    assert island.ended()
+    assert W.take_back(rw, c, some[0]) == ""
+    assert p.read_text() == "Monday: call Sara\nThe meeting is on Tuesday at 10 in room 4.\nBring the report.\nBring cake\nEnd\n"
+    for again in (rw, island, Rewind.load("s1", store=tmp_path / "rw")):       # not taken for a change of the user's own
+        [now] = W.gather(again)
+        assert not now.later and W.pieces(now) == []                          # one is left: "Put back" is the same
+    assert W.put_back(island, [now], [now])
+    assert p.read_text().startswith("Monday: call Sara") and "cake" not in p.read_text()
+
+
+def test_a_file_changed_since_is_left_alone(home, tmp_path):
+    p, rw, c = two_places(home, tmp_path)
+    some = W.pieces(c)
+    p.write_text(p.read_text() + "my own line\n")
+    assert "after the task" in W.take_back(rw, c, some[0]) and "Omar" in p.read_text() and "my own line" in p.read_text()
+
+
+def test_a_piece_goes_back_only_once(home, tmp_path):
+    p, rw, c = two_places(home, tmp_path)
+    some = W.pieces(c)
+    assert W.take_back(rw, c, some[1]) == ""
+    text = p.read_text()
+    assert "not as this list shows it" in W.take_back(rw, c, some[1]) and p.read_text() == text
+
+
+def test_no_pieces_for_moved_new_or_pictures(home, tmp_path):
+    def do():
+        (home / "Documents/plan.txt").rename(home / "Documents/b.txt")
+        (home / "Documents/new.txt").write_text("a\nb\n")
+        (home / "Downloads/scan 1.pdf").write_bytes(b"%PDF other \xff\xfe\x00 thing")
+    rw = task(home, do, tmp_path)
+    assert [W.pieces(c) for c in W.gather(rw)] == [[], [], []]
+
+
+def test_one_cell_goes_back_in_a_workbook(home, tmp_path):
+    from tests.test_receipt import book
+    p = home / "Documents/b.xlsx"
+    row = lambda a, b: f'<row r="1"><c r="A1"><v>{a}</v></c></row><row r="5"><c r="C5"><v>{b}</v></c></row>'  # noqa: E731
+    book(p, row(1, 2))
+    rw = task(home, lambda: book(p, row(10, 20)), tmp_path)
+    [c] = W.gather(rw)
+    some = W.pieces(c)
+    assert len(some) == 2 and all(x.parts for x in some)
+    assert W.take_back(rw, c, some[0]) == ""
+    xml = zipfile.ZipFile(p).read("xl/worksheets/sheet1.xml").decode()
+    assert "<v>1</v>" in xml and "<v>20</v>" in xml
+    assert not W.gather(rw)[0].later

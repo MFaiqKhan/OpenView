@@ -5227,6 +5227,39 @@ class RoundTripLoopTest(unittest.TestCase):
         self.assertEqual(long_round([("down", None)] * 16), 0)            # the same key again and again is something else
 
 
+class NextItemTest(unittest.TestCase):
+    """The same dialog for one slide after the other is work, not a loop (OSWorld task 85)."""
+    els = [*(el(i, "list item", f"Slide {i}", box=(10, 30 * i, 80, 20)) for i in range(1, 7)),
+           *(el(i, "push button", n, box=(300, 30 * i, 80, 20)) for i, n in ((7, "Color"), (8, "Blue"), (9, "OK"), (10, "Background")))]
+    end = [{"action": "done", "summary": "x"}]
+
+    def clicks(self, order, **kw):
+        a, b, brain, r = run([{"action": "click", "id": i} for i in order] + self.end, els=self.els, **kw)
+        return sum(d[0] == "click" for d in b.did), brain
+
+    def test_the_same_steps_for_every_slide(self):
+        order = [i for s in range(1, 7) for i in (s, 10, 7, 8, 9)]
+        n, brain = self.clicks(order)
+        self.assertEqual(n, len(order), brain.seen[-1][-800:])
+
+    def test_the_same_slide_again_and_again_is_a_loop(self):
+        n, _ = self.clicks([1, 10, 7, 8, 9] * 6)
+        self.assertLess(n, 16)
+
+    def test_going_round_two_slides_is_a_loop(self):
+        n, _ = self.clicks([1, 10, 7, 9, 2, 10, 7, 9] * 5)
+        self.assertLess(n, 22)
+
+    def test_what_counts_as_a_new_item(self):
+        from tandem.agent import new_item
+        seen, slide = set(), self.els[0]
+        self.assertTrue(new_item({"action": "double_click"}, slide, seen))
+        self.assertFalse(new_item({"action": "click"}, slide, seen))
+        self.assertFalse(new_item({"action": "click"}, self.els[6], seen))
+        self.assertFalse(new_item({"action": "type"}, self.els[1], seen))
+        self.assertFalse(new_item({"action": "click"}, None, seen))
+
+
 class SoftStepCapTest(unittest.TestCase):
     """User, 19 December 2026: no fixed number of steps, a soft cap."""
 

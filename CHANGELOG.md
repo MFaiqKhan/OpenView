@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- **Undo one change inside a file (Linux).** "What changed" now has an Undo button at every single change of a text file or an Excel workbook: one line, one
+  cell. Everything else in the file stays. A file that you changed yourself after the task is left alone, and charts or pictures still go back only with the
+  whole file.
+- **The same steps for the next slide, row or file are no longer refused as a loop.** After three times "Background, Color, OK" OpenView was told that it is going
+  round in circles, although each time was for another slide.
+
 - **New logo:** a white eye with three sound bars on violet, with its own drawings for very small sizes.
 
 ## 0.3.5 (30 December 2026)

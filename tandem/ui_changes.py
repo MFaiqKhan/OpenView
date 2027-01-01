@@ -19,6 +19,7 @@ CSS = b"""
 .diff .at { font-size: 9pt; opacity: 0.55; font-feature-settings: "tnum"; }
 .diff .one { padding: 3px 8px; border-radius: 7px; }
 .diff .came { background: alpha(#2ec27e, 0.11); } .diff .went { background: alpha(#e01b24, 0.08); }
+.diff .undo { padding: 2px 10px; min-height: 22px; font-size: 9pt; }
 .back { opacity: 0.5; }
 .count { font-size: 9pt; opacity: 0.6; }
 """
@@ -85,6 +86,26 @@ def fill(box: Gtk.Box, d: W.Difference, dark: bool):
         box.append(_one(line, dark))
     if d.more:
         box.append(Gtk.Label(label=f"and {d.more:,} more", xalign=0, margin_start=82, margin_top=4, css_classes=["dim-label"]))
+
+
+def fill_pieces(box: Gtk.Box, some: list, dark: bool, undo, most: int = 100):
+    """Every single change of a file, each with a button that takes back this one and nothing else."""
+    while (child := box.get_first_child()) is not None:
+        box.remove(child)
+    for p in some[:most]:
+        row, text = Gtk.Box(spacing=8, margin_bottom=3), Gtk.Box(orientation=Gtk.Orientation.VERTICAL, hexpand=True)
+        for line in W.piece_lines(p):
+            text.append(_one(line, dark))
+        row.append(text)
+        if p.parts:
+            b = Gtk.Button(label="Undo", valign=Gtk.Align.START, css_classes=["flat", "undo"], tooltip_text="Only this change, everything else stays")
+            b.reset_relation(Gtk.AccessibleRelation.LABELLED_BY)
+            b.update_property([Gtk.AccessibleProperty.LABEL], [f"Undo {p.where}"])
+            b.connect("clicked", lambda _b, p=p: undo(p))
+            row.append(b)
+        box.append(row)
+    if len(some) > most:
+        box.append(Gtk.Label(label=f"and {len(some) - most:,} more", xalign=0, margin_start=82, margin_top=4, css_classes=["dim-label"]))
 
 
 def _unit(c: W.Change, d: W.Difference) -> str:
@@ -184,10 +205,14 @@ class Changes:
         """The differences are worked out beside the window, so that a long file does not hold it."""
         for i, r in enumerate(rows):
             d = W.difference(r.change)
-            GLib.idle_add(self._ready, r, d, few or i == 0)
+            GLib.idle_add(self._ready, r, d, few or i == 0, W.pieces(r.change))
 
-    def _ready(self, row, d: W.Difference, wide: bool):
-        fill(row.box, d, Adw.StyleManager.get_default().get_dark())
+    def _ready(self, row, d: W.Difference, wide: bool, some: list = ()):
+        dark = Adw.StyleManager.get_default().get_dark()
+        if some:
+            fill_pieces(row.box, some, dark, lambda p: self._one_back(row, p))
+        else:
+            fill(row.box, d, dark)
         row.count.set_label(_unit(row.change, d))
         empty = not (d.lines or d.pictures or d.note)
         row.set_enable_expansion(not empty)
@@ -281,6 +306,27 @@ class Changes:
         self._tell((f"{len(stayed):,} of {len(some):,} stayed: " if len(some) > 1 else "") + stayed[0] if stayed else text)
         self.put.update(id(c) for c in some if not W.stayed(c, done))
         self.all.set_visible(any(not c.later and not c.lost and id(c) not in self.put for c in self.changes))
+
+    def _one_back(self, row, p):
+        """One change inside a file. What is left of the file is read again: the lines may have moved."""
+        if not row.back.get_sensitive():             # the whole file went back in the meantime
+            return
+        c = row.change
+        if why := W.take_back(self.rw, c, p):
+            self._tell(why)
+            return
+        where = p.where if p.where[:4] in ("line", "afte") else f"{p.where} in {c.name}"
+        self._tell(f"Taken back: {where}" + (". Close and open the file again to see it" if W.open_in_office(c) else ""))
+        if c.before.read_bytes() == c.now.read_bytes() or not (d := W.difference(c)).lines and not d.note:
+            row.back.set_sensitive(False)
+            row.back.set_label("Put back ✓")
+            row.set_subtitle("As it was before the task")
+            row.set_expanded(False)
+            row.add_css_class("back")
+            self.put.add(id(c))
+            self.all.set_visible(any(not x.later and not x.lost and id(x) not in self.put for x in self.changes))
+            return
+        self._ready(row, d, True, W.pieces(c))
 
     def _all_back(self, *_):
         try:

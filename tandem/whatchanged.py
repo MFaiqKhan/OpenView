@@ -648,6 +648,57 @@ def put_back(rw, some: Change | list[Change], every: list[Change] = (), n: int =
     return rw.restore(n, only=only)
 
 
+def pieces(c: Change) -> list:
+    """The single changes inside one changed file that can be taken back alone (receipt.py): cells, lines. Empty where there is only one or where that cannot be done."""
+    from . import receipt
+    if c.kind != "edited" or c.folder or c.was or c.later or c.lost or not c.before or not c.now or c.now.is_symlink() or c.before.is_symlink():
+        return []
+    try:
+        if max(p.stat().st_size for p in (c.before, c.now)) > 5_000_000:
+            return []
+        some = receipt.changes(c.before, c.now)
+    except Exception:  # noqa: BLE001  a damaged file, a password: the file as a whole is still there to be put back
+        return []
+    return some if len(some) > 1 and any(p.parts for p in some) else []
+
+
+def piece_lines(p) -> list[Line]:
+    """One of them, to be shown."""
+    x, y = (s.rstrip("\r\n") for s in p.raw)
+    cut = lambda s: s if len(s) <= 1500 else s[:1500] + " …"  # noqa: E731
+    if not p.parts:
+        return [Line([(p.before, "-"), (p.now, "+")], p.where)]
+    if x.strip() and y.strip() and "\n" not in x + y:
+        return [_short(Line(in_words(x, y), p.where))]
+    if "\n" not in x + y or not x or not y:
+        return [Line([(cut(x or y) or "an empty line", "-" if x or not y and p.kind == "gone" else "+")], p.where)]
+    return [Line([(cut(x), "-")], p.where), Line([(cut(y), "+")])]
+
+
+def take_back(rw, c: Change, p) -> str:
+    """One change inside a file, taken back alone. Empty: done. Otherwise why not; then the file is as it was."""
+    from . import receipt
+    if rw._since_end(c.root, c.path):
+        return f"{c.name} was changed after the task, so I left it as it is."
+    if p not in pieces(c):
+        return f"{c.name} is not as this list shows it any more."
+    try:
+        receipt.undo(c.before, c.now, p)
+    except receipt.CannotUndo as e:
+        return f"This one cannot go back alone: {e}."
+    except PermissionError:
+        return f"{c.name} is open in another program, or I may not write to it."
+    except OSError as e:
+        return e.strerror or "That could not be put back."
+    rw.left_as_it_is(c.root, c.path)
+    return ""
+
+
+def open_in_office(c: Change) -> bool:
+    """LibreOffice lays such a file beside a document it has open."""
+    return bool(c.now) and (c.now.parent / f".~lock.{c.now.name}#").exists()
+
+
 def stayed(c: Change, done: list[str]) -> str:
     """Why this one is not as it was, after put_back(). Empty: it is."""
     for x in done:

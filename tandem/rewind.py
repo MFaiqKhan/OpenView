@@ -342,6 +342,7 @@ class Rewind:
         self.snaps: list[dict] = []
         self.binned: dict[str, str | None] = {}      # what the task put in the trash: from where -> where it lies now
         self._end: tuple | None = None               # how the task left things (mark_end), read once
+        self._end_at = 0                             # when that was written
         self._prints: dict[str, tuple] = {}
         self._numbers: dict[str, dict[str, int]] = {}
         self._begun: set[str] | None = None          # see _undoing
@@ -875,17 +876,37 @@ class Rewind:
             p = _far(c["root"]) / item
             end[c["root"] + "\0" + item] = self._print(p, SMALL) if os.path.lexists(p) else None
         self._end = (json.loads(json.dumps(end)),)
+        return self._note_end(end)
+
+    def _note_end(self, end: dict) -> bool:
         try:
             if self.binned:
                 _note(self.store / "binned.json", self.binned)
             _note(self.store / "end.json", end)
         except OSError:
             return False
+        finally:
+            self._end_at = self._end_time()
         return True
+
+    def _end_time(self) -> int:
+        try:
+            return (self.store / "end.json").stat().st_mtime_ns
+        except OSError:
+            return 0
+
+    def left_as_it_is(self, root: str, item: str) -> bool:
+        """A part of this change was taken back by the user's wish: the file as it is now counts as the task's, so that the rest can still go back."""
+        end = dict(self.ended() or {})
+        p = _far(root) / item
+        end[root + "\0" + item] = json.loads(json.dumps(self._print(p, SMALL)))
+        self._end = (end,)
+        return self._note_end(end)
 
     def ended(self) -> dict | None:
         """How the task left what it changed ("root\\0path" -> what is there), or None if that was never noted."""
-        if self._end is None:
+        if self._end is None or self._end and self._end_time() not in (0, self._end_at):      # the window "What changed" is another program, and may have taken a part back
+            self._end_at = self._end_time()
             try:
                 self._end = (json.loads((self.store / "end.json").read_text()),)
             except FileNotFoundError:

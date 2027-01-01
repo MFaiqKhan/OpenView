@@ -153,6 +153,12 @@ try:
             p.wait(5)
             wait_for(lambda: find(lambda c: c.get_name() == "What changed") is None, 5)
     check("it says what the task did", find(lambda c: (c.get_name() or "").startswith("I changed ")) is not None)
+    # one change inside a file: the new row goes, the new price stays
+    costs = (D / "costs.csv").read_text()
+    check("one change inside a file goes back with its own button", press("Undo line 4") and wait_for(lambda: "Phone" not in (D / "costs.csv").read_text(), 3), repr(costs))
+    check("the other change in that file stays", "950" in (D / "costs.csv").read_text())
+    check("a message says what went back", find(lambda c: (c.get_name() or "").startswith("Taken back")) is not None)
+    shot("window-one-piece-back")
     check("one file goes back with its button", press("Put back trip plan.txt") and wait_for(lambda: (D / "trip plan.txt").read_text() == plan, 3))
     check("the others stay as the task left them", (D / "logo.png").read_bytes() != logo and "950" in (D / "costs.csv").read_text() and (D / "Invoices/invoice 3.pdf").exists())
     check("the five moved files go back together", press("Put all back") and wait_for(lambda: all((L / f"invoice {i}.pdf").exists() for i in range(1, 6)), 5),

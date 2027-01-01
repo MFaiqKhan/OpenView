@@ -128,6 +128,18 @@ def long_round(path: list) -> int:
     return next((n for n in range(5, 9) if len(path) >= 2 * n and path[-n:] == path[-2 * n:-n] and len(set(path[-n:])) > 2), 0)
 
 
+ITEMS = ("slide", "list item", "table cell", "table row", "tree item", "icon")
+
+
+def new_item(act: dict, target, seen: set) -> bool:
+    """Has it gone on to the next slide, row or file? Then the same steps as for the one before are work, not a loop. (OSWorld task 85: the
+    background of the third slide was refused, because the dialog looks the same for every slide.) seen: those it has opened before."""
+    if act.get("action") not in ("click", "double_click", "select") or target is None or target.role not in ITEMS or not (target.name or "").strip():
+        return False
+    key = (target.role, target.name)
+    return key not in seen and not seen.add(key)
+
+
 def only_a_door(act: dict, target) -> bool:
     """Opening a menu or a list, going to another window and taking something back lead on to different things: doing that again is no loop yet.
     What is chosen behind the door still counts."""
@@ -3579,6 +3591,8 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose, FilesSo
         self._fresh(goal)
         ordered, pending = [], None           # orders and messages that went out
         tried: dict[tuple, int] = {}
+        items: set[tuple] = set()     # slides, rows and files it has gone to
+        ever: dict[tuple, int] = {}
         unmade: dict[tuple, int] = {}         # clicks that were called off at the last moment, because the target had moved
         away = 0      # steps taken outside a terminal: rerunning a command after work elsewhere is not a repeat
         path: list[tuple] = []        # the last actions by name instead of by number: catches longer rounds
@@ -4009,6 +4023,9 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose, FilesSo
             away += 0 if in_term else 1
             here = (sig, "read", str(self._acted)) if a in ("read_pages", "read_files") else (sig, (front or {}).get("title"), ("terminal", away) if in_term else
                     hash(tuple((e.role, e.name, e.value, "selected" in e.states, "checked" in e.states) for e in shown)))
+            ever[here] = ever.get(here, 0) + 1
+            if ever[here] <= 30 and not in_term:            # for every item anew, but not for ever
+                here = (*here, len(items))
             tried[here] = tried.get(here, 0) + 1
             lately.append(sig)
             del lately[:-8]
@@ -4069,6 +4086,7 @@ class Agent(OwnBrowser, Teach, Sheets, Documents, Hands, Pages, Compose, FilesSo
                     self._ideas = self._other_ways(history, shown)
                 continue
             last_text = (sig, ((front or {}).get("title") or "").lstrip("*")) if a in ("type", "append_text") else None
+            new_item(act, target, items)
             # an unfinished form is not worth a question to the user
             empty = self._empty_fields(target) if a == "click" and target is not None and not self.teaching and quick is None else []
             empty = [e for e in empty if e.name not in self._wants_private.get((front or {}).get("title") or "", ())]      # left empty on purpose
