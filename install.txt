@@ -1,0 +1,59 @@
++ bash scripts/install-mac.sh --autostart
+==> Installing OpenView's packages into /Users/runner/work/OpenView/OpenView/.venv (about a minute)
+==> OpenView's own voice
+OpenView is in /Users/runner/Applications (press Cmd+Space and type OpenView). Settings: /Users/runner/Library/Application Support/OpenView/config/settings.json
+
+Open OpenView from ~/Applications (Cmd+Space, type OpenView). Its first window asks for the permissions macOS wants.
++ ls -R /Users/runner/Applications/OpenView.app
+Contents
+
+/Users/runner/Applications/OpenView.app/Contents:
+_CodeSignature
+Info.plist
+MacOS
+PkgInfo
+Resources
+
+/Users/runner/Applications/OpenView.app/Contents/_CodeSignature:
+CodeResources
+
+/Users/runner/Applications/OpenView.app/Contents/MacOS:
+applet
+
+/Users/runner/Applications/OpenView.app/Contents/Resources:
+applet.icns
+applet.rsrc
+openview.applescript
+openview.icns
+Scripts
+
+/Users/runner/Applications/OpenView.app/Contents/Resources/Scripts:
+main.scpt
++ plutil -lint /Users/runner/Applications/OpenView.app/Contents/Info.plist /Users/runner/Library/LaunchAgents/org.tandem.OpenView.plist
+/Users/runner/Applications/OpenView.app/Contents/Info.plist: OK
+/Users/runner/Library/LaunchAgents/org.tandem.OpenView.plist: OK
++ codesign -v /Users/runner/Applications/OpenView.app
++ .venv/bin/openview doctor
+ok   macOS 15.8.3
+ok   allowed: Accessibility
+ok   allowed: Screen & System Audio Recording
+ok   browser (Firefox, Google Chrome for Testing, Google Chrome, Microsoft Edge, Safari, Safari)
+ok   microphone (Apple Virtual Sound Device)
+FAIL model server on this computer (http://127.0.0.1:11436)
+       run scripts/model-server.sh start (<urlopen error [Errno 61] Connection refused>)
+warn text reader for pictures (31 MB)
+       openview eyes; with it OpenView also reads windows that do not tell their text
+warn finder for things without words (Holo-3.1-4B-GGUF:Q4_K_M)
+       optional, 3.4 GB: openview eyes --find
+warn saved model services
+       optional; save one with: openview key
+warn speech to text (Parakeet, 131 MB)
+       it is fetched when OpenView starts to listen; typed tasks work without it
+ok   voice output (node + kokoro-js)
+
+1 thing(s) to fix before desktop mode works.
++ true
++ bash scripts/install-mac.sh --uninstall
+OpenView removed. Settings and keys stay in ~/Library/Application Support/OpenView; delete that folder to remove them too.
++ test '!' -e /Users/runner/Applications/OpenView.app
++ test '!' -e /Users/runner/Library/LaunchAgents/org.tandem.OpenView.plist

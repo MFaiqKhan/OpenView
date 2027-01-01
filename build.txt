@@ -1,0 +1,13 @@
+45 INFO: PyInstaller: 6.22.3, contrib hooks: 2026.11
+45 INFO: Python: 3.12.10
+59 INFO: Platform: macOS-15.8.3-arm64-arm-64bit
+59 INFO: Python environment: /Library/Frameworks/Python.framework/Versions/3.12
+60 INFO: wrote /var/folders/q5/xlpmsm3s0x30clpb_kxky0lr0000gn/T/tmp.iexGftcUI6/OpenView.spec
+26874 WARNING: Library ntdll required via ctypes not found
+26875 WARNING: Library shcore required via ctypes not found
+26876 WARNING: Library dwmapi required via ctypes not found
+26888 WARNING: Ignoring /System/Library/PrivateFrameworks/login.framework/Versions/Current/login imported from /Users/runner/work/OpenView/OpenView/tandem/mac.py - only basenames are supported with ctypes imports!
+dist/OpenView.app: replacing existing signature
+157M	dist/OpenView.app
+ 62M	dist/OpenView-mac.zip
+ 67M	dist/OpenView-mac.dmg
