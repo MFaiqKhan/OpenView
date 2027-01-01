@@ -18,12 +18,15 @@
 
 </div>
 
-## Five jobs for two cents
+## See it work
 
 <!-- FILM: a GitHub video link alone on its line becomes a player with sound -->
-<a href="https://github.com/MFaiqKhan/OpenView/raw/main/docs/media/openview-0.3.5.mp4"><img src="docs/media/openview-0.3.5.webp" width="100%" alt="Film: a nickel drops into OpenView, which does five jobs and gives change"></a>
 
-Real recordings, with the waiting cut out. The five jobs came to 2.14 cents at DeepSeek's list price. [How that was counted](docs/BENCHMARKS.md#5-what-a-task-costs).
+https://github.com/user-attachments/assets/c12b36d4-adb3-4c96-818e-8e57ae3019e1
+
+Turn the sound on. Real recordings with the waiting cut out; the phone is simulated, and in the background scene a script gives the steps and types the letter.
+
+**Cheap to run:** [five jobs came to 2.14 cents](https://github.com/MFaiqKhan/OpenView/raw/main/docs/media/openview-0.3.5.mp4) at DeepSeek's list price. [How that was counted](docs/BENCHMARKS.md#5-what-a-task-costs).
 
 ## What it does
 
@@ -46,6 +49,12 @@ OpenView is a desktop agent you talk or type to. It works in the programs you al
 </tr>
 </table>
 
+### It works in the background while you keep working
+
+<img src="docs/media/readme/clip-background.webp" width="100%" alt="Side by side: on the left a person keeps typing a letter, on the right OpenView fills in a booking form on its own hidden desktop at the same moment">
+
+It gets a desktop of its own, so your mouse and keyboard stay yours. A small live picture shows what it is doing. Linux only for now, started from the command line: `openview run "..." --background`.
+
 ### You steer it while it works
 
 <table>
@@ -54,8 +63,7 @@ OpenView is a desktop agent you talk or type to. It works in the programs you al
 <td width="50%" valign="top"><img src="docs/media/readme/clip-ask.webp" width="100%" alt="OpenView asks before it publishes a repository, and waits for the answer"><br><b>It asks before risky steps.</b> Answer by voice, key or button.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/media/readme/clip-background.webp" width="100%" alt="OpenView fills in a web page on its own hidden desktop while a person keeps typing a letter"><br><b>It works in the background.</b> You keep your mouse and keyboard. Linux, started from the command line.</td>
-<td width="50%" valign="top"><img src="docs/media/readme/clip-phone.webp" width="100%" alt="A phone on the same Wi-Fi gives the task and shows the computer screen. Simulated phone."><br><b>Use your phone as the remote.</b> Same Wi-Fi, no app to install.</td>
+<td colspan="2" align="center"><img src="docs/media/readme/clip-phone.webp" width="50%" alt="A phone on the same Wi-Fi gives the task and shows the computer screen. Simulated phone."><br><b>Use your phone as the remote.</b> Same Wi-Fi, no app to install.</td>
 </tr>
 </table>
 

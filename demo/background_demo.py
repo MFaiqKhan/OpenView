@@ -34,21 +34,37 @@ class Script:
     def judge(self, words, action): return True, "", 0.0
     def addressed(self, goal, heard): return False
     def warm(self): pass
+    PLAN = [("type", "'Name'", "Lucia Moretti"), ("type", "'Guests'", "4"), ("type", "'Date'", "Saturday"), ("type", "'Time'", "20:00"), ("click", "'Save draft'", "")]
+    step = 0
     def decide(self, obs, img=None):
         self.n += 1
-        at = lambda name: next((int(x.split("]")[0].strip(" [")) for x in obs.split("ELEMENTS:")[-1].splitlines()
-                                if x.strip().startswith("[") and name in x), None)
-        if at("'Save draft'") is None:
+        els = obs.split("ELEMENTS:")[-1].splitlines()
+        at = lambda name: next((int(x.split("]")[0].strip(" [")) for x in els if x.strip().startswith("[") and name in x), None)
+        if at("'Name'") is None:
             return ({"action": "open_app", "app": "browser", "text": self.url} if self.n < 3 else {"action": "wait"}), 0.0, ""
-        if "'Save draft' ->" not in obs:
-            return {"action": "click", "id": at("'Save draft'")}, 0.0, ""
-        if "typed" not in obs:
-            return {"action": "type", "id": at("'Name'"), "text": "Lucia Moretti"}, 0.0, ""
-        return {"action": "done", "summary": "pressed and typed"}, 0.0, ""
+        if self.step >= len(self.PLAN):
+            return {"action": "done", "summary": "Filled in and saved as a draft"}, 0.0, ""
+        time.sleep(0.9)
+        what, name, text = self.PLAN[self.step]; self.step += 1
+        return {"action": what, "id": at(name), **({"text": text} if text else {})}, 0.0, ""
 
+import threading
+from PIL import Image
+began = background.Preview.__init__
+def filmed(self, backend, *a, **k):
+    began(self, backend, *a, **k)
+    def film():
+        n = 0
+        while True:
+            try:
+                Image.fromarray(backend.frame()[0]).save(f"{sys.argv[3]}/{n:04d}-{time.time():.2f}.jpg", quality=92); n += 1
+            except Exception: pass
+            time.sleep(0.06)
+    threading.Thread(target=film, daemon=True).start()
+background.Preview.__init__ = filmed
 home = os.environ["HOME"]
-r = background.run("open the page, press the button and type Lucia Moretti", Script(sys.argv[2]),
-                   Options(mode="drive", done_check=False, max_steps=12, hard_steps=12), dict(os.environ),
+r = background.run("fill in the booking for Lucia Moretti, 4 guests, Saturday at 20:00, and save the draft", Script(sys.argv[2]),
+                   Options(mode="drive", done_check=False, max_steps=16, hard_steps=16), dict(os.environ),
                    [os.path.join(home, "Documents")], home=home, on_status=lambda s, t="": print(f"[{time.strftime('%X')}] [{s}] {t}", flush=True))
 print("RESULT " + json.dumps({k: r.get(k) for k in ("status", "summary", "background", "steps")}), flush=True)
 '''
@@ -79,7 +95,7 @@ w.maximize()
 w.show_all()
 Gtk.main()
 '''
-PAGE = (ROOT / "demo/site/table.html").read_bytes().replace(b"</html>", b"<script>const say=(k,v)=>fetch('/e',{method:'POST',body:JSON.stringify({k,v}),keepalive:true});addEventListener('click',()=>say('click',''));addEventListener('input',e=>say('input',e.target.value))</script></html>")
+PAGE = (ROOT / "demo/site/table.html").read_bytes().replace(b' value="2"', b'').replace(b' value="Friday"', b'').replace(b' value="19:00"', b'').replace(b"</html>", b"<script>const say=(k,v)=>fetch('/e',{method:'POST',body:JSON.stringify({k,v}),keepalive:true});addEventListener('click',()=>say('click',''));addEventListener('input',e=>say('input',e.target.value))</script></html>")
 events = []
 
 
@@ -139,7 +155,9 @@ try:
     env.update(HOME=str(front.home), PYTHONPATH=str(ROOT), TANDEM_DATA=str(front.dir / "data"),
                XDG_DATA_HOME=str(front.home / ".local/share"), PYTHONUSERBASE=site.getuserbase())   # the packages stay where they are
     child_log = front.dir / "child.log"
-    child = subprocess.Popen([str(ROOT / ".venv/bin/python"), "-u", "-c", CHILD, str(ROOT), f"http://127.0.0.1:{srv.server_address[1]}/"],
+    from PIL import Image
+    shots = Path(sys.argv[1]).resolve(); [(shots / d).mkdir(parents=True, exist_ok=True) for d in ("front", "back")]
+    child = subprocess.Popen([str(ROOT / ".venv/bin/python"), "-u", "-c", CHILD, str(ROOT), f"http://127.0.0.1:{srv.server_address[1]}/", str(shots / "back")],
                              env=env, stdout=open(child_log, "w"), stderr=subprocess.STDOUT, text=True)
     island = []
 
@@ -151,15 +169,13 @@ try:
                 island.append(a.overlay_boxes()[0])
             time.sleep(0.3)
     threading.Thread(target=look_for_island, daemon=True).start()
-    from PIL import Image
-    shots = Path(sys.argv[1]).resolve(); shots.mkdir(parents=True, exist_ok=True)
 
     def film():
         n = 0
         while child.poll() is None:
             fr = a.frame()[0]
-            Image.fromarray(fr).save(shots / f"{n:04d}-{time.time():.2f}.jpg", quality=92); n += 1
-            time.sleep(0.2)
+            Image.fromarray(fr).save(shots / "front" / f"{n:04d}-{time.time():.2f}.jpg", quality=92); n += 1
+            time.sleep(0.06)
     threading.Thread(target=film, daemon=True).start()
     try:
         child.wait(timeout=150)
