@@ -5,13 +5,13 @@ build-backend = "hatchling.build"
 [project]
 name = "tandem-desktop"
 version = "0.3.5"
-description = "OpenView: a voice agent that works your desktop (KDE Plasma on Wayland, Windows 10 and 11) with a local model: it checks its own work and can undo file changes."
+description = "OpenView: an open-source voice computer use agent for Linux, Windows and macOS (preview). Any model or a local one, with undo for file changes."
 readme = "README.md"
 requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE", "tandem/silero_vad.LICENSE.txt"]
 authors = [{ name = "Muhammad Faiq Khan" }]
-keywords = ["computer-use", "voice", "agent", "kde", "wayland", "windows", "accessibility", "local-llm"]
+keywords = ["computer-use", "computer-use-agent", "ai-agent", "desktop-automation", "gui-agent", "voice-assistant", "skydive-alternative", "linux", "kde", "wayland", "windows", "macos", "ollama", "local-llm", "mcp-server", "accessibility"]
 # PyGObject, GStreamer, GTK 3 and gtk-layer-shell come from the distribution (see README)
 dependencies = ["numpy", "pillow", "comtypes>=1.4.8; sys_platform == 'win32'",
                 "pyobjc-framework-Cocoa>=11,<13; sys_platform == 'darwin'", "pyobjc-framework-Quartz>=11,<13; sys_platform == 'darwin'",

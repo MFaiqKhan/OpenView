@@ -1460,8 +1460,8 @@ def main():
         if d.get("say"):
             state["rest"] = False
             tell(d["say"])
-            if state["state"] == "idle":
-                rest_later(max(REST, len(d["say"]) / 14))
+            if state["state"] in ("idle", "done", "blocked"):     # also after a task: its own time may be over in a moment, and would take a reminder with it
+                rest_later(max(REST if state["state"] == "idle" else STAYS, len(d["say"]) / 14))
         if "timer" in d:
             state["timer"] = d["timer"]
             clock.set_visible(bool(d["timer"]))

@@ -91,6 +91,15 @@ class Words(unittest.TestCase):
 class Rules(unittest.TestCase):
     """What the island shows when (the Windows side; the Linux side follows the same rules in GTK, tests/island_move.py)."""
 
+    def test_a_reminder_after_a_task_has_its_own_time(self):
+        m = Shown()
+        m.handle({"state": "done", "text": "Clicked Book."}, 1000.0)
+        m.handle({"say": "Reminder: take the bread out."}, 1000.0 + O.STAYS - 0.1)
+        m.step(1000.0 + O.STAYS + 1)
+        self.assertEqual((m.rest, m.words), (False, "Reminder: take the bread out."))
+        m.step(1000.0 + 3 * O.STAYS)
+        self.assertTrue(m.rest)
+
     def after(self, *msgs, wait=0.0):
         m, now = Shown(), 1000.0
         for d in msgs:

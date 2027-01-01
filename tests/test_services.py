@@ -618,6 +618,13 @@ class TryOutTest(Case):
         self.assertEqual(s.heads[0]["authorization"], "Bearer k-secret")
         self.assertIn(b"image/jpeg", s.asked[0])
 
+    def test_any_server_on_this_computer_needs_no_key(self):
+        e = providers.entry("custom", None, "my-model", url="http://127.0.0.1:8080/v1", name="llamacpp")
+        self.assertEqual(e["key"], "local")
+        for url in ("https://api.example.com/v1", "https://localhost.example.com/v1"):
+            with self.assertRaises(Exception):
+                providers.entry("custom", None, "my-model", url=url)
+
     def test_a_key_of_another_service_is_named(self):
         """A key from Google AI Studio was pasted for OpenRouter (a user's Mac, 26 December 2026)."""
         s = self.service(lambda n, body: no(401, "Missing Authentication header"))

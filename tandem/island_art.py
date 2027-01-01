@@ -136,8 +136,8 @@ class Shown:
             if d.get(k):
                 self.rest = False
                 self.tell(form.format(d[k]))
-                if self.state == "idle":
-                    self.rest_at = now + max(REST, len(str(d[k])) / 14)
+                if self.state == "idle" or k == "say" and self.state in ("done", "blocked"):     # also after a task: its own time may be over in a moment
+                    self.rest_at = now + max(REST if self.state == "idle" else STAYS, len(str(d[k])) / 14)
         if "timer" in d:
             self.timer = d["timer"]
         if "keys" in d:

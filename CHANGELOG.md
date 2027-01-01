@@ -8,6 +8,9 @@
 - **The same steps for the next slide, row or file are no longer refused as a loop.** After three times "Background, Color, OK" OpenView was told that it is going
   round in circles, although each time was for another slide.
 
+- **A reminder stays on the island.** One that came up to twelve seconds after a finished task could be wiped off again at once; it was still spoken and sent as a
+  notification.
+- **Any model server on this computer without a key.** llama.cpp, vLLM and others under "Another service", like Ollama and LM Studio.
 - **New logo:** a white eye with three sound bars on violet, with its own drawings for very small sizes.
 
 ## 0.3.5 (30 December 2026)

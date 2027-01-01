@@ -10,9 +10,10 @@ import http.client
 import json
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 
-from .cloud import CloudError, _NoRedirect, clean_url, save_extra, _name_ok
+from .cloud import HERE, CloudError, _NoRedirect, clean_url, save_extra, _name_ok
 from .wire import still_wanted
 
 # id -> label, address, kind, where to get a key, tested with real tasks, models suggested before the live list is read
@@ -56,7 +57,7 @@ CATALOG: dict[str, dict] = {
     "lmstudio": {"label": "LM Studio on this computer", "url": "http://localhost:1234/v1", "kind": "openai", "local": True,
                  "key_from": "no key needed", "tested": False},
     "custom": {"label": "Another service (OpenAI-style address)", "url": "", "kind": "openai",
-               "key_from": "that service's dashboard", "tested": False},
+               "key_from": "that service's dashboard; none for a server on this computer", "tested": False},
 }
 
 # Not chat models: these names come back from /models too
@@ -141,10 +142,11 @@ def entry(pid: str, key: str | None, model: str, pictures: bool | None = None, n
         raise CloudError("this service needs its address: --api-url https://...")
     if not model:
         raise CloudError("pick a model")
-    if needs_key(p) and not key:
+    here = p.get("local") or p["id"] == "custom" and urllib.parse.urlsplit(url).hostname in HERE      # llama.cpp, vLLM ... on this computer: no key either
+    if needs_key(p) and not key and not here:
         raise CloudError(f"{p['label']} needs an API key ({p['key_from']})")
     return {"name": name, "url": url, "model": model, "kind": p["kind"], "provider": p["id"], "pictures": sees_guess(model) if pictures is None else pictures,
-            "auth": "profile" if p["kind"] == "anthropic" and not key else "key", "key": key or ("local" if p.get("local") else "")}
+            "auth": "profile" if p["kind"] == "anthropic" and not key else "key", "key": key or ("local" if here else "")}
 
 
 def add(pid: str, key: str | None, model: str, pictures: bool | None = None, name: str | None = None, url: str | None = None) -> dict:
